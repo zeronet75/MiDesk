@@ -1,0 +1,413 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using MiDesk.Services;
+using WinForms = System.Windows.Forms;
+
+namespace MiDesk;
+
+public partial class SessionWindow : Window
+{
+    private readonly RemoteGuest _guest;
+    private readonly string _address;
+    private readonly DispatcherTimer _clipTimer;
+    private readonly DispatcherTimer _statusTimer;
+    private string _lastClip = "";
+    private int _frames;
+    private long _lastTick;
+    private double _fps;
+    private BitmapSource? _currentFrame;
+    private Popup? _popup;
+    private bool _fullscreen;
+
+    public SessionWindow(RemoteGuest guest, string address, string hostName)
+    {
+        InitializeComponent();
+        _guest = guest;
+        _address = address;
+
+        RemoteName.Text = string.IsNullOrWhiteSpace(hostName) ? address : hostName;
+        RemoteId.Text = MainWindow.FormatId(guest.HostId);
+        Title = $"MiDesk — {RemoteName.Text}";
+
+        _guest.FrameReceived += OnFrame;
+        _guest.Disconnected += OnDisconnected;
+        _guest.ChatReceived += OnChat;
+        _guest.ClipboardReceived += OnClipboard;
+        _guest.MonitorsReceived += () => Dispatcher.BeginInvoke(UpdateStatus);
+
+        try { if (Clipboard.ContainsText()) _lastClip = Clipboard.GetText(); } catch { }
+        _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        _clipTimer.Tick += ClipTimer_Tick;
+        if (ConfigStore.Config.ClipboardSync) _clipTimer.Start();
+
+        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _statusTimer.Tick += (_, _) => UpdateStatus();
+        _statusTimer.Start();
+
+        Loaded += (_, _) => Keyboard.Focus(RemoteImage);
+        Closed += OnClosed;
+        PreviewKeyDown += OnPreviewKeyDown;
+        PreviewKeyUp += OnPreviewKeyUp;
+    }
+
+    // ---------- Vídeo ----------
+
+    private void OnFrame(BitmapImage img, FrameInfo info)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _currentFrame = img;
+            RemoteImage.Source = img;
+            Interlocked.Increment(ref _frames);
+        });
+    }
+
+    private void UpdateStatus()
+    {
+        var now = Environment.TickCount64;
+        if (_lastTick == 0) _lastTick = now;
+        if (now - _lastTick >= 1000)
+        {
+            _fps = _frames * 1000.0 / Math.Max(1, now - _lastTick);
+            _frames = 0;
+            _lastTick = now;
+        }
+        var size = _currentFrame is null ? "—" : $"{_currentFrame.PixelWidth}x{_currentFrame.PixelHeight}";
+        StatusText.Text = $"Conectado · {_fps:0} fps · {size} · {RemoteName.Text}";
+    }
+
+    private void OnDisconnected()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            StatusText.Text = "Sesión finalizada";
+            MessageBox.Show(this, "La sesión remota ha finalizado.", "MiDesk",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            Close();
+        });
+    }
+
+    // ---------- Ratón ----------
+
+    private (double X, double Y)? MapPoint(Point p)
+    {
+        if (RemoteImage.Source is not BitmapSource src) return null;
+        var w = RemoteImage.ActualWidth;
+        var h = RemoteImage.ActualHeight;
+        if (w <= 0 || h <= 0) return null;
+        var scale = Math.Min(w / src.PixelWidth, h / src.PixelHeight);
+        var dw = src.PixelWidth * scale;
+        var dh = src.PixelHeight * scale;
+        var ox = (w - dw) / 2;
+        var oy = (h - dh) / 2;
+        var x = (p.X - ox) / dw;
+        var y = (p.Y - oy) / dh;
+        if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+        return (x, y);
+    }
+
+    private void RemoteImage_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (MapPoint(e.GetPosition(RemoteImage)) is { } p)
+            _ = _guest.SendMove(p.X, p.Y);
+    }
+
+    private void RemoteImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        Keyboard.Focus(RemoteImage);
+        RemoteImage.CaptureMouse();
+        if (MapPoint(e.GetPosition(RemoteImage)) is { } p) _ = _guest.SendMove(p.X, p.Y);
+        _ = _guest.SendButton("left", true);
+        e.Handled = true;
+    }
+
+    private void RemoteImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        RemoteImage.ReleaseMouseCapture();
+        _ = _guest.SendButton("left", false);
+        e.Handled = true;
+    }
+
+    private void RemoteImage_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (MapPoint(e.GetPosition(RemoteImage)) is { } p) _ = _guest.SendMove(p.X, p.Y);
+        _ = _guest.SendButton("right", true);
+        e.Handled = true;
+    }
+
+    private void RemoteImage_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _ = _guest.SendButton("right", false);
+        e.Handled = true;
+    }
+
+    private void RemoteImage_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        _ = _guest.SendWheel(e.Delta > 0 ? 120 : -120);
+        e.Handled = true;
+    }
+
+    // ---------- Teclado ----------
+
+    private static bool IsTypingInTextBox() =>
+        Keyboard.FocusedElement is TextBoxBase;
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F11)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && _fullscreen)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+        if (IsTypingInTextBox()) return;
+
+        var vk = KeyInterop.VirtualKeyFromKey(e.Key);
+        if (vk == 0) return;
+        _ = _guest.SendKey(vk, true);
+        e.Handled = true;
+    }
+
+    private void OnPreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        if (IsTypingInTextBox()) return;
+        var vk = KeyInterop.VirtualKeyFromKey(e.Key);
+        if (vk == 0) return;
+        _ = _guest.SendKey(vk, false);
+        e.Handled = true;
+    }
+
+    // ---------- Portapapeles ----------
+
+    private void ClipTimer_Tick(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (!Clipboard.ContainsText()) return;
+            var text = Clipboard.GetText();
+            if (string.IsNullOrEmpty(text) || text == _lastClip) return;
+            _lastClip = text;
+            _ = _guest.SendClipboard(text);
+        }
+        catch { }
+    }
+
+    private void OnClipboard(string text)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                _lastClip = text;
+                Clipboard.SetText(text);
+            }
+            catch { }
+        });
+    }
+
+    // ---------- Chat ----------
+
+    private void Chat_Click(object sender, RoutedEventArgs e)
+    {
+        ChatPanel.Visibility = ChatPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (ChatPanel.Visibility == Visibility.Visible) ChatInput.Focus();
+    }
+
+    private void ChatSend_Click(object sender, RoutedEventArgs e) => SendChat();
+
+    private void ChatInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { SendChat(); e.Handled = true; }
+    }
+
+    private void SendChat()
+    {
+        var text = ChatInput.Text.Trim();
+        if (text.Length == 0) return;
+        _ = _guest.SendChat(text);
+        AddChat("Yo: " + text);
+        ChatInput.Clear();
+    }
+
+    private void OnChat(string text) => Dispatcher.BeginInvoke(() => AddChat(RemoteName.Text + ": " + text));
+
+    private void AddChat(string line)
+    {
+        ChatList.Items.Add(line);
+        if (ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
+    }
+
+    // ---------- Archivos ----------
+
+    private void Files_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new WinForms.OpenFileDialog
+        {
+            Title = "Enviar archivo al equipo remoto",
+            Filter = "Todos los archivos|*.*"
+        };
+        if (dlg.ShowDialog() != WinForms.DialogResult.OK) return;
+
+        var info = new FileInfo(dlg.FileName);
+        try
+        {
+            _ = _guest.SendFile(dlg.FileName);
+            AddChat($"[Archivo enviado: {info.Name}]");
+            StatusText.Text = $"Enviando {info.Name} ({info.Length / 1024} KB)";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "MiDesk");
+        }
+    }
+
+    // ---------- Captura ----------
+
+    private void SaveScreenshot()
+    {
+        if (_currentFrame is null) return;
+        var dir = ConfigStore.Config.ScreenshotPath;
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, $"midesk_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(_currentFrame));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+        MessageBox.Show(this, $"Captura guardada en:\n{path}", "MiDesk");
+    }
+
+    // ---------- Menús ----------
+
+    private void ShowMenu(FrameworkElement anchor, params (string Text, Action Action)[] items)
+    {
+        _popup?.SetCurrentValue(Popup.IsOpenProperty, false);
+        var panel = new StackPanel();
+        foreach (var (text, action) in items)
+        {
+            var b = new Button
+            {
+                Content = text,
+                Style = (Style)FindResource("GhostBtn"),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 7, 10, 7),
+                MinWidth = 220
+            };
+            b.Click += (_, _) =>
+            {
+                _popup!.IsOpen = false;
+                action();
+            };
+            panel.Children.Add(b);
+        }
+
+        var border = new Border
+        {
+            Background = (System.Windows.Media.Brush)FindResource("Panel2"),
+            BorderBrush = (System.Windows.Media.Brush)FindResource("Border"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(6),
+            Child = panel
+        };
+
+        _popup = new Popup
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            Child = border
+        };
+        _popup.IsOpen = true;
+    }
+
+    private void Actions_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
+        ("Crear captura de pantalla", SaveScreenshot),
+        ("Transferir archivos", () => Files_Click(this, new RoutedEventArgs())),
+        ("Insertar desde el portapapeles", () => NotAvailable("Insertar portapapeles")),
+        ("Bloquear dispositivo", () => NotAvailable("Bloquear dispositivo")),
+        ("Cerrar la sesión del usuario", () => NotAvailable("Cerrar sesión del usuario")),
+        ("Reiniciar ordenador", () => NotAvailable("Reiniciar ordenador")),
+        ("Remote Shell", () => NotAvailable("Remote Shell")),
+        ("Configurar túnel TCP", () => NotAvailable("Túnel TCP")),
+        ("VPN", () => NotAvailable("VPN")));
+
+    private void Monitors_Click(object sender, RoutedEventArgs e)
+    {
+        if (_guest.Monitors.Count == 0)
+        {
+            NotAvailable("Lista de monitores aún no recibida");
+            return;
+        }
+        var items = _guest.Monitors
+            .Select(m => ($"Monitor {m.Index + 1} ({m.Width}x{m.Height})", (Action)(() => _ = _guest.SelectMonitor(m.Index))))
+            .ToArray();
+        ShowMenu((FrameworkElement)sender, items);
+    }
+
+    private void View_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
+        ("Ajustar (mantener proporción)", () => RemoteImage.Stretch = System.Windows.Media.Stretch.Uniform),
+        ("Estirar", () => RemoteImage.Stretch = System.Windows.Media.Stretch.Fill),
+        ("Tamaño original", () => RemoteImage.Stretch = System.Windows.Media.Stretch.None),
+        ("Pantalla completa (F11)", ToggleFullscreen));
+
+    private void Quality_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
+        ("De rápida reacción (40 %, 20 fps)", () => SetQuality(40, 20)),
+        ("Equilibrado (60 %, 15 fps)", () => SetQuality(60, 15)),
+        ("Fiel al original (80 %, 10 fps)", () => SetQuality(80, 10)),
+        ("Conservar detalles (90 %, 6 fps)", () => SetQuality(90, 6)),
+        ("Adaptativo (70 %, 15 fps)", () => SetQuality(70, 15)));
+
+    private void SetQuality(int quality, int fps)
+    {
+        ConfigStore.Config.JpegQuality = quality;
+        ConfigStore.Config.Fps = fps;
+        _ = _guest.SetQuality(quality, fps);
+        StatusText.Text = $"Calidad: {quality} % · {fps} fps";
+    }
+
+    private void Input_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
+        ("Captura del ratón (CTRL+SHIFT+ALT+SPACE)", () => NotAvailable("Captura del ratón")),
+        ("Modo táctil", () => NotAvailable("Modo táctil")),
+        ("Modo con panel táctil", () => NotAvailable("Panel táctil")));
+
+    private void Keyboard_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
+        ("Ctrl + Alt + Del", () => NotAvailable("Ctrl+Alt+Del (requiere servicio)")),
+        ("Mostrar teclado", () => NotAvailable("Teclado especial")),
+        ("Teclado del chat", () => NotAvailable("Teclado del chat")));
+
+    private void NotAvailable(string feature) =>
+        MessageBox.Show(this, $"«{feature}» no está disponible en esta versión de MiDesk.",
+            "MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+
+    // ---------- Ventana ----------
+
+    private void Fullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
+
+    private void ToggleFullscreen()
+    {
+        _fullscreen = !_fullscreen;
+        WindowState = _fullscreen ? WindowState.Maximized : WindowState.Normal;
+        WindowStyle = _fullscreen ? WindowStyle.None : WindowStyle.None;
+        ResizeMode = _fullscreen ? ResizeMode.NoResize : ResizeMode.CanResize;
+    }
+
+    private void CloseSession_Click(object sender, RoutedEventArgs e) => Close();
+
+    private async void OnClosed(object? sender, EventArgs e)
+    {
+        _clipTimer.Stop();
+        _statusTimer.Stop();
+        try { await _guest.DisposeAsync(); } catch { }
+    }
+}

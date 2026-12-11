@@ -1,0 +1,73 @@
+<Window x:Class="MiDesk.SessionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="MiDesk — Sesión" Height="760" Width="1200" MinWidth="640" MinHeight="420"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="Black" ShowInTaskbar="True">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="44" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="24" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="{StaticResource Bg2}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
+            <Grid Margin="8,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource IconBtn}" Content="←" FontSize="15" Click="CloseSession_Click" ToolTip="Cerrar sesión" />
+                    <TextBlock x:Name="RemoteName" Text="Equipo remoto" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RemoteId" Text="" Foreground="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource GhostBtn}" Content="Acciones ▾" Click="Actions_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource GhostBtn}" Content="Pantallas ▾" Click="Monitors_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource GhostBtn}" Content="Vista ▾" Click="View_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource GhostBtn}" Content="Calidad ▾" Click="Quality_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource GhostBtn}" Content="Entrada ▾" Click="Input_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource GhostBtn}" Content="Teclado ▾" Click="Keyboard_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource GhostBtn}" Content="Chat" Click="Chat_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource GhostBtn}" Content="Archivos" Click="Files_Click" Margin="0,0,2,0" />
+                    <Button Style="{StaticResource IconBtn}" Content="⛶" FontSize="15" Click="Fullscreen_Click" ToolTip="Pantalla completa" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Image x:Name="RemoteImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                   Focusable="True" MouseMove="RemoteImage_MouseMove"
+                   MouseLeftButtonDown="RemoteImage_MouseLeftButtonDown" MouseLeftButtonUp="RemoteImage_MouseLeftButtonUp"
+                   MouseRightButtonDown="RemoteImage_MouseRightButtonDown" MouseRightButtonUp="RemoteImage_MouseRightButtonUp"
+                   MouseWheel="RemoteImage_MouseWheel" />
+
+            <Border x:Name="ChatPanel" Width="300" HorizontalAlignment="Right" Background="{StaticResource Bg2}"
+                    BorderBrush="{StaticResource Border}" BorderThickness="1,0,0,0" Visibility="Collapsed"
+                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <DockPanel Margin="8">
+                    <TextBlock DockPanel.Dock="Top" Text="Chat" Style="{StaticResource H2}" Margin="0,0,0,6" />
+                    <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="ChatInput" Style="{StaticResource Tb}" KeyDown="ChatInput_KeyDown" />
+                        <Button Grid.Column="1" Style="{StaticResource AccentBtn}" Content="Enviar" Margin="6,0,0,0" Click="ChatSend_Click" />
+                    </Grid>
+                    <ListBox x:Name="ChatList" Style="{StaticResource ListB}" ItemContainerStyle="{StaticResource ListBI}" />
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="2" Background="{StaticResource Bg2}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0">
+            <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" Margin="10,0" VerticalAlignment="Center"
+                       Text="Conectando…" />
+        </Border>
+    </Grid>
+</Window>

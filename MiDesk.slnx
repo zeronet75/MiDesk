@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="MiDesk.Relay/MiDesk.Relay.csproj" />
+  <Project Path="MiDesk.Tests/MiDesk.Tests.csproj" />
+  <Project Path="MiDesk/MiDesk.csproj" />
+</Solution>

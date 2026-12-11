@@ -1,0 +1,50 @@
+<Window x:Class="MiDesk.AddressBookWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Libreta de direcciones" Width="860" Height="560" MinWidth="700" MinHeight="460"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource Bg}" ShowInTaskbar="False">
+    <Grid Margin="18">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="300" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                <TextBlock Text="Libreta de direcciones" Style="{StaticResource H1}" />
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Style="{StaticResource Btn}" Content="Nuevo" Click="New_Click" Margin="0,0,6,0" />
+                    <Button Style="{StaticResource Btn}" Content="Eliminar" Click="Delete_Click" />
+                </StackPanel>
+            </StackPanel>
+            <ListBox x:Name="ContactsList" Style="{StaticResource ListB}" ItemContainerStyle="{StaticResource ListBI}"
+                     SelectionChanged="ContactsList_SelectionChanged" />
+        </DockPanel>
+
+        <StackPanel Grid.Column="1" Margin="20,0,0,0">
+            <TextBlock Text="Contacto" Style="{StaticResource H1}" Margin="0,0,0,12" />
+
+            <TextBlock Text="Nombre" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+            <TextBox x:Name="NameBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />
+
+            <TextBlock Text="ID de MiDesk" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+            <TextBox x:Name="IdBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />
+
+            <TextBlock Text="Alias" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+            <TextBox x:Name="AliasBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />
+
+            <TextBlock Text="Dirección MAC (para Wake-On-LAN)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+            <TextBox x:Name="MacBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />
+
+            <TextBlock Text="Etiquetas" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+            <TextBox x:Name="TagsBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />
+
+            <CheckBox x:Name="FavoriteBox" Content="Añadir a favoritos" Style="{StaticResource Chk}" Margin="0,4,0,14" />
+
+            <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource AccentBtn}" Content="Guardar" Click="Save_Click" Margin="0,0,8,0" />
+                <Button Style="{StaticResource Btn}" Content="Conectar" Click="Connect_Click" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

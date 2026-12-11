@@ -1,0 +1,485 @@
+using System.Windows;
+using System.Windows.Controls;
+using MiDesk.Services;
+using WinForms = System.Windows.Forms;
+
+namespace MiDesk;
+
+public partial class SettingsWindow : Window
+{
+    private readonly AppConfig _cfg = ConfigStore.Config;
+
+    private static readonly string[] LangItems = { "Español" };
+    private static readonly string[] ThemeItems = { "Oscuro", "Claro (no implementado)", "Usar la configuración del sistema" };
+    private static readonly string[] ProxyItems = { "Reconocer automáticamente", "Desactivar proxy", "Determinar proxy" };
+    private static readonly string[] AccessItems =
+    {
+        "Permitir siempre solicitudes de conexión",
+        "Solo aceptar si la ventana de MiDesk está visible",
+        "Rechazar siempre solicitudes de conexión"
+    };
+    private static readonly string[] QualityItems = { "De rápida reacción", "Equilibrado", "Fiel al original", "Conservar detalles", "Adaptativo" };
+    private static readonly string[] ViewItems = { "Ajustar", "Estirar", "Tamaño original" };
+
+
+    public SettingsWindow()
+    {
+        InitializeComponent();
+        BuildSidebar();
+        Closing += (_, _) => ConfigStore.Save();
+    }
+
+    private void BuildSidebar()
+    {
+        AddHeader("Aplicación");
+        AddPage("Interfaz de usuario", "ui");
+        AddPage("Conexión", "conn");
+        AddPage("Wake-On-LAN", "wol");
+        AddPage("Grabación de pantalla", "screenrec");
+
+        AddHeader("Seguridad");
+        AddPage("Acceso", "access");
+        AddPage("Permisos", "perms");
+        AddPage("Privacidad", "privacy");
+
+        AddHeader("Sesión");
+        AddPage("Presentación", "display");
+        AddPage("Sonido", "sound");
+        AddPage("Grabación", "record");
+        AddPage("Impresora", "printer");
+
+        AddHeader("Cuenta");
+        AddPage("Cuenta y licencia", "account");
+
+        if (Sidebar.Items.Count > 0)
+            Sidebar.SelectedIndex = 1;
+    }
+
+    private void AddHeader(string text)
+    {
+        Sidebar.Items.Add(new ListBoxItem
+        {
+            IsEnabled = false,
+            Content = new TextBlock
+            {
+                Text = text,
+                FontSize = 11,
+                Foreground = (System.Windows.Media.Brush)FindResource("Muted"),
+                Margin = new Thickness(0, 10, 0, 2)
+            }
+        });
+    }
+
+    private void AddPage(string text, string key)
+    {
+        Sidebar.Items.Add(new ListBoxItem { Content = text, Tag = key });
+    }
+
+    private void Sidebar_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Sidebar.SelectedItem is not ListBoxItem item || item.Tag is not string key) return;
+        ContentPanel.Children.Clear();
+        switch (key)
+        {
+            case "ui": BuildUi(); break;
+            case "conn": BuildConnection(); break;
+            case "wol": BuildWol(); break;
+            case "screenrec": BuildScreenRecording(); break;
+            case "access": BuildAccess(); break;
+            case "perms": BuildPermissions(); break;
+            case "privacy": BuildPrivacy(); break;
+            case "display": BuildDisplay(); break;
+            case "sound": BuildSound(); break;
+            case "record": BuildRecord(); break;
+            case "printer": BuildPrinter(); break;
+            case "account": BuildAccount(); break;
+        }
+    }
+
+    // ---------- Constructores de página ----------
+
+    private void BuildUi()
+    {
+        PageTitle("Interfaz de usuario");
+
+        Section("General");
+        Combo("Idioma", LangItems, () => "Español", _ => { });
+        Combo("Tema", ThemeItems,
+            () => _cfg.Theme == "oscuro" ? "Oscuro" : "Usar la configuración del sistema",
+            v => _cfg.Theme = v == "Oscuro" ? "oscuro" : "sistema");
+
+        Section("Diversos");
+        Check("Abrir la libreta de direcciones al iniciar el programa",
+            () => _cfg.OpenAddressBookOnStart, v => _cfg.OpenAddressBookOnStart = v);
+        Check("Mostrar notificaciones sobre invitaciones a sesiones entrantes",
+            () => _cfg.NotifyInvitations, v => _cfg.NotifyInvitations = v);
+        Check("Cerrar automáticamente la ventana Aceptar al terminar las conexiones", () => false, _ => { });
+
+        Section("Lista de capturas de pantalla");
+        Text("Ruta", () => _cfg.ScreenshotPath, v => _cfg.ScreenshotPath = v);
+        Button("Seleccionar carpeta…", () =>
+        {
+            using var dlg = new WinForms.FolderBrowserDialog();
+            if (dlg.ShowDialog() == WinForms.DialogResult.OK)
+            {
+                _cfg.ScreenshotPath = dlg.SelectedPath;
+                Rebuild();
+            }
+        });
+    }
+
+    private void BuildConnection()
+    {
+        PageTitle("Conexión");
+
+        Section("General");
+        Check("Permitir conexiones directas", () => _cfg.AllowDirect, v => _cfg.AllowDirect = v);
+        Text("Puerto local (para conexiones entrantes)", () => _cfg.ListenPort.ToString(),
+            v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.ListenPort = p; });
+        Note("Si cambia el puerto, reinicie MiDesk para que el host vuelva a escuchar.");
+
+        Section("Relay (conexiones por internet)");
+        Text("Servidor relay (host o IP)", () => _cfg.RelayHost, v => _cfg.RelayHost = v.Trim());
+        Text("Puerto del relay", () => _cfg.RelayPort.ToString(),
+            v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.RelayPort = p; });
+        Check("Usar relay cuando el equipo no esté en la red local", () => _cfg.UseRelay, v => _cfg.UseRelay = v);
+        Note("El relay permite conectar dos equipos por ID a través de internet. " +
+             "Ejecute MiDesk.Relay en un servidor con IP pública y use aquí su host y puerto. " +
+             "Reinicie MiDesk tras cambiar el relay.");
+
+        Section("HTTP-Proxy");
+        Combo("Modo de proxy", ProxyItems,
+            () => _cfg.ProxyMode switch
+            {
+                "off" => "Desactivar proxy",
+                "manual" => "Determinar proxy",
+                _ => "Reconocer automáticamente"
+            },
+            v => _cfg.ProxyMode = v.StartsWith("Desactivar") ? "off" : v.StartsWith("Determinar") ? "manual" : "auto");
+        Note("La configuración de proxy no se aplica en esta versión; las conexiones son directas o por relay.");
+    }
+
+    private void BuildWol()
+    {
+        PageTitle("Wake-On-LAN");
+
+        Section("Activar otro equipo");
+        Text("Dirección MAC del equipo remoto", () => "", _ => { }, "AABBCCDDEEFF");
+        Note("Introduzca la MAC y pulse el botón para enviar el paquete mágico en la red local.");
+        Button("Enviar Wake-On-LAN", () =>
+        {
+            var mac = Prompt("Dirección MAC", "AABBCCDDEEFF");
+            if (string.IsNullOrWhiteSpace(mac)) return;
+            try
+            {
+                WakeOnLan.Send(mac);
+                MessageBox.Show(this, "Paquete mágico enviado.", "MiDesk");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "MiDesk");
+            }
+        });
+
+        Section("Permitir que este equipo active a otros");
+        Check("Permitir que este dispositivo active a otros equipos", () => true, _ => { });
+        Note("El equipo debe tener Wake-On-LAN habilitado en la BIOS y en la tarjeta de red.");
+    }
+
+    private void BuildScreenRecording()
+    {
+        PageTitle("Grabación de pantalla");
+        Section("General");
+        Check("Activar la función de grabación de pantalla", () => _cfg.RecordOutgoing, v => _cfg.RecordOutgoing = v);
+        Text("Ruta de grabación", () => _cfg.RecordingPath, v => _cfg.RecordingPath = v);
+        Button("Seleccionar carpeta…", () =>
+        {
+            using var dlg = new WinForms.FolderBrowserDialog();
+            if (dlg.ShowDialog() == WinForms.DialogResult.OK)
+            {
+                _cfg.RecordingPath = dlg.SelectedPath;
+                Rebuild();
+            }
+        });
+        Note("La grabación de pantalla no está implementada en esta versión.");
+    }
+
+    private void BuildAccess()
+    {
+        PageTitle("Acceso");
+
+        Section("Acceso no vigilado");
+        Button("Cambiar la contraseña…", () =>
+        {
+            var w = new PasswordWindow(PasswordWindow.Mode.Set) { Owner = this };
+            w.ShowDialog();
+            Rebuild();
+        });
+        Check("Permitir el acceso no vigilado (sin confirmación)",
+            () => _cfg.Unattended, v => _cfg.Unattended = v);
+        if (string.IsNullOrEmpty(_cfg.PasswordHash))
+            Note("No hay contraseña configurada: el acceso no vigilado permanecerá desactivado.");
+
+        Section("Modo de acceso");
+        Combo("Solicitudes de conexión",
+            AccessItems,
+            () => _cfg.AccessMode switch
+            {
+                "never" => "Rechazar siempre solicitudes de conexión",
+                "visible" => "Solo aceptar si la ventana de MiDesk está visible",
+                _ => "Permitir siempre solicitudes de conexión"
+            },
+            v => _cfg.AccessMode = v.StartsWith("Rechazar") ? "never" : v.StartsWith("Solo") ? "visible" : "always");
+
+        Section("Sesión");
+        Check("Bloquear el puesto de trabajo al finalizar la sesión",
+            () => _cfg.LockAtEnd, v => _cfg.LockAtEnd = v);
+        Check("Iniciar MiDesk con Windows", () => _cfg.StartWithWindows, v => _cfg.StartWithWindows = v);
+        Note("El inicio automático con Windows no se registra en esta versión.");
+    }
+
+    private void BuildPermissions()
+    {
+        PageTitle("Permisos");
+        Section("Autorizaciones estándar");
+        Note("Otros usuarios de MiDesk pueden…");
+        foreach (var (key, label) in Permissions.All)
+            Check(label, () => _cfg.DefaultPermissions.Get(key), v => _cfg.DefaultPermissions.Set(key, v));
+    }
+
+    private void BuildPrivacy()
+    {
+        PageTitle("Privacidad");
+        Section("Modo privacidad");
+        Check("Permitir habilitar el modo privacidad",
+            () => _cfg.DefaultPermissions.Privacy, v => _cfg.DefaultPermissions.Privacy = v);
+        Note("El modo privacidad (ocultar la pantalla local) no está implementado en esta versión.");
+    }
+
+    private void BuildDisplay()
+    {
+        PageTitle("Presentación");
+
+        Section("Calidad");
+        Combo("Calidad de imagen",
+            QualityItems,
+            () => _cfg.Quality switch
+            {
+                "fast" => "De rápida reacción",
+                "best" => "Fiel al original",
+                "lossless" => "Conservar detalles",
+                "adaptive" => "Adaptativo",
+                _ => "Equilibrado"
+            },
+            v =>
+            {
+                switch (v)
+                {
+                    case "De rápida reacción": _cfg.Quality = "fast"; _cfg.Fps = 20; _cfg.JpegQuality = 40; break;
+                    case "Fiel al original": _cfg.Quality = "best"; _cfg.Fps = 10; _cfg.JpegQuality = 80; break;
+                    case "Conservar detalles": _cfg.Quality = "lossless"; _cfg.Fps = 6; _cfg.JpegQuality = 90; break;
+                    case "Adaptativo": _cfg.Quality = "adaptive"; _cfg.Fps = 15; _cfg.JpegQuality = 70; break;
+                    default: _cfg.Quality = "balanced"; _cfg.Fps = 15; _cfg.JpegQuality = 60; break;
+                }
+            });
+
+        Text("Fotogramas por segundo (1-30)", () => _cfg.Fps.ToString(),
+            v => { if (int.TryParse(v, out var n)) _cfg.Fps = Math.Clamp(n, 1, 30); });
+        Text("Calidad JPEG (10-95)", () => _cfg.JpegQuality.ToString(),
+            v => { if (int.TryParse(v, out var n)) _cfg.JpegQuality = Math.Clamp(n, 10, 95); });
+
+        Section("Vista");
+        Combo("Modo de visualización", ViewItems,
+            () => _cfg.ViewMode switch
+            {
+                "fill" => "Estirar",
+                "original" => "Tamaño original",
+                _ => "Ajustar"
+            },
+            v => _cfg.ViewMode = v == "Estirar" ? "fill" : v == "Tamaño original" ? "original" : "stretch");
+        Check("Mostrar el cursor del ordenador remoto", () => _cfg.ShowRemoteCursor, v => _cfg.ShowRemoteCursor = v);
+        Check("Transferir las teclas rápidas", () => _cfg.SuppressKeys, v => _cfg.SuppressKeys = v);
+    }
+
+    private void BuildSound()
+    {
+        PageTitle("Sonido");
+        Section("Transmisión");
+        Check("Activar la transmisión de sonido", () => _cfg.TransmitSound, v => _cfg.TransmitSound = v);
+        Check("Micrófono", () => _cfg.Microphone, v => _cfg.Microphone = v);
+        Note("La transmisión de audio no está implementada en esta versión.");
+    }
+
+    private void BuildRecord()
+    {
+        PageTitle("Grabación");
+        Section("Sesiones");
+        Check("Grabar las sesiones entrantes", () => _cfg.RecordIncoming, v => _cfg.RecordIncoming = v);
+        Check("Grabar las sesiones salientes", () => _cfg.RecordOutgoing, v => _cfg.RecordOutgoing = v);
+        Text("Ruta", () => _cfg.RecordingPath, v => _cfg.RecordingPath = v);
+        Note("La grabación de sesiones no está implementada en esta versión.");
+    }
+
+    private void BuildPrinter()
+    {
+        PageTitle("Impresora");
+        Section("Trabajos de impresión");
+        Note("La impresora remota (AnyDesk Printer) no está disponible en esta versión.");
+    }
+
+    private void BuildAccount()
+    {
+        PageTitle("Cuenta y licencia");
+        Section("Identidad");
+        TextReadOnly("ID de MiDesk", () => _cfg.Id);
+        Text("Alias", () => _cfg.Alias, v => _cfg.Alias = v.Trim());
+        Button("Copiar ID", () =>
+        {
+            try { System.Windows.Clipboard.SetText(_cfg.Id); } catch { }
+            MessageBox.Show(this, "ID copiado al portapapeles.", "MiDesk");
+        });
+
+        TextReadOnly("Huella TLS (SHA-256)", () => SecureTransport.LocalFingerprint);
+        Button("Copiar huella TLS", () =>
+        {
+            try { System.Windows.Clipboard.SetText(SecureTransport.LocalFingerprint); } catch { }
+            MessageBox.Show(this, "Huella copiada al portapapeles.", "MiDesk");
+        });
+        Note("Esta huella identifica el certificado de este equipo. El invitado la exige al conectar; " +
+             "si cambia, debe volver a confiar en el equipo.");
+
+        Section("Licencia");
+        Note("Sin licencia: uso libre, sin límites de tiempo ni de funciones. " +
+             "No incluye la red global de relays de AnyDesk; use su propio servidor relay.");
+        Note($"Relay: {(App.Relay.Enabled ? App.Relay.Endpoint : "no configurado")} · " +
+             $"{(App.Relay.Connected ? "conectado" : "desconectado")}");
+    }
+
+    // ---------- Helpers ----------
+
+    private void PageTitle(string text) =>
+        ContentPanel.Children.Add(new TextBlock
+        {
+            Text = text,
+            Style = (Style)FindResource("H1"),
+            Margin = new Thickness(0, 0, 0, 10)
+        });
+
+    private void Section(string text)
+    {
+        ContentPanel.Children.Add(new TextBlock
+        {
+            Text = text,
+            Style = (Style)FindResource("H2"),
+            Margin = new Thickness(0, 16, 0, 6)
+        });
+        ContentPanel.Children.Add(new Border { Style = (Style)FindResource("Sep"), Margin = new Thickness(0, 0, 0, 10) });
+    }
+
+    private void Note(string text) =>
+        ContentPanel.Children.Add(new TextBlock
+        {
+            Text = text,
+            Style = (Style)FindResource("Hint"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 10)
+        });
+
+    private void Check(string label, Func<bool> get, Action<bool> set)
+    {
+        var cb = new CheckBox
+        {
+            Content = label,
+            Style = (Style)FindResource("Chk"),
+            IsChecked = get(),
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        cb.Checked += (_, _) => set(true);
+        cb.Unchecked += (_, _) => set(false);
+        ContentPanel.Children.Add(cb);
+    }
+
+    private void Text(string label, Func<string> get, Action<string> set, string? placeholder = null)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Hint"), Margin = new Thickness(0, 0, 0, 4) });
+        var tb = new TextBox { Text = get(), Style = (Style)FindResource("Tb") };
+        if (placeholder is not null) tb.ToolTip = placeholder;
+        tb.TextChanged += (_, _) => set(tb.Text);
+        panel.Children.Add(tb);
+        ContentPanel.Children.Add(panel);
+    }
+
+    private void TextReadOnly(string label, Func<string> get)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Hint"), Margin = new Thickness(0, 0, 0, 4) });
+        panel.Children.Add(new TextBox { Text = get(), Style = (Style)FindResource("Tb"), IsReadOnly = true });
+        ContentPanel.Children.Add(panel);
+    }
+
+    private void Combo(string label, string[] items, Func<string> get, Action<string> set)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Hint"), Margin = new Thickness(0, 0, 0, 4) });
+        var cb = new ComboBox { Style = (Style)FindResource("Cb"), ItemsSource = items };
+        var current = get();
+        cb.SelectedItem = items.FirstOrDefault(i => i == current) ?? items.FirstOrDefault();
+        cb.SelectionChanged += (_, _) =>
+        {
+            if (cb.SelectedItem is string s) set(s);
+        };
+        panel.Children.Add(cb);
+        ContentPanel.Children.Add(panel);
+    }
+
+    private void Button(string label, Action action)
+    {
+        var b = new Button
+        {
+            Content = label,
+            Style = (Style)FindResource("Btn"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        b.Click += (_, _) => action();
+        ContentPanel.Children.Add(b);
+    }
+
+    private void Rebuild()
+    {
+        var key = (Sidebar.SelectedItem as ListBoxItem)?.Tag as string;
+        ContentPanel.Children.Clear();
+        if (key is not null) Sidebar_SelectionChanged(Sidebar, null!);
+    }
+
+    private static string? Prompt(string title, string hint)
+    {
+        var w = new Window
+        {
+            Title = title,
+            Width = 400,
+            Height = 170,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)Application.Current.FindResource("Bg"),
+            ResizeMode = ResizeMode.NoResize
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = title, Margin = new Thickness(0, 0, 0, 8) });
+        var tb = new TextBox { Text = hint, Style = (Style)Application.Current.FindResource("Tb") };
+        panel.Children.Add(tb);
+        var ok = new Button
+        {
+            Content = "Aceptar",
+            Style = (Style)Application.Current.FindResource("AccentBtn"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        string? result = null;
+        ok.Click += (_, _) => { result = tb.Text; w.Close(); };
+        panel.Children.Add(ok);
+        w.Content = panel;
+        w.ShowDialog();
+        return result;
+    }
+}

@@ -1,0 +1,66 @@
+﻿using System.Threading;
+using System.Windows;
+using MiDesk.Services;
+
+namespace MiDesk;
+
+public partial class App : Application
+{
+    private static Mutex? _mutex;
+    public static RemoteHost Host { get; private set; } = null!;
+    public static RelayClient Relay { get; private set; } = null!;
+    public static DiscoveryService Discovery { get; private set; } = null!;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        if (e.Args.Contains("--selftest"))
+        {
+            ConfigStore.Load();
+            // En un hilo del pool para no bloquear el Dispatcher (evita el deadlock de continuaciones).
+            var code = Task.Run(() => SelfTest.RunAsync()).GetAwaiter().GetResult();
+            Shutdown(code);
+            return;
+        }
+
+        _mutex = new Mutex(true, "MiDesk.SingleInstance", out var created);
+        if (!created)
+        {
+            MessageBox.Show("MiDesk ya se está ejecutando.", "MiDesk",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Write("Error no controlado: " + args.Exception);
+            MessageBox.Show(args.Exception.Message, "MiDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+            args.Handled = true;
+        };
+
+        ConfigStore.Load();
+
+        Host = new RemoteHost(ConfigStore.Config);
+        Host.Start();
+
+        Relay = new RelayClient(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
+        Relay.Start();
+
+        Discovery = new DiscoveryService(ConfigStore.Config);
+        Discovery.Start();
+
+        var main = new MainWindow();
+        MainWindow = main;
+        main.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { Relay?.DisposeAsync().AsTask().Wait(800); } catch { }
+        try { Host?.DisposeAsync().AsTask().Wait(800); } catch { }
+        _mutex?.Dispose();
+        base.OnExit(e);
+    }
+}

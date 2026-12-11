@@ -1,0 +1,454 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Windows.Media.Imaging;
+
+namespace MiDesk.Services;
+
+public sealed class HelloInfo { public string Id { get; set; } = ""; public string Alias { get; set; } = ""; }
+public sealed class ChallengeInfo { public string Salt { get; set; } = ""; public bool NeedPassword { get; set; } }
+public sealed class AuthInfo { public string Hash { get; set; } = ""; }
+public sealed class RejectInfo { public string Reason { get; set; } = ""; }
+public sealed class AcceptedInfo
+{
+    public Permissions Permissions { get; set; } = new();
+    public string Id { get; set; } = "";
+    public string Alias { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+public sealed class FrameInfo { public int Monitor { get; set; } public int Width { get; set; } public int Height { get; set; } }
+public sealed class ChatMsg { public string Text { get; set; } = ""; }
+public sealed class FileStartDto { public string Name { get; set; } = ""; public long Size { get; set; } }
+public sealed class FileChunkDto { public long Offset { get; set; } }
+public sealed class InputEvent
+{
+    public string Kind { get; set; } = "";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public string Button { get; set; } = "left";
+    public int Delta { get; set; }
+    public int Vk { get; set; }
+    public bool Down { get; set; }
+}
+public sealed class MonitorDto { public int Index { get; set; } public string Name { get; set; } = ""; public int Width { get; set; } public int Height { get; set; } }
+
+public sealed class IncomingRequest
+{
+    public string RemoteId { get; set; } = "";
+    public string RemoteAlias { get; set; } = "";
+    public string RemoteAddress { get; set; } = "";
+    public HostSession Session { get; set; } = null!;
+    public TaskCompletionSource<(bool Accept, Permissions Permissions)> Decision { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Accept(Permissions p) => Decision.TrySetResult((true, p));
+    public void Reject() => Decision.TrySetResult((false, new Permissions()));
+}
+
+public sealed class HostSession
+{
+    private readonly Stream _stream;
+    private readonly SemaphoreSlim _send;
+    public string RemoteId { get; set; } = "";
+    public string RemoteAlias { get; set; } = "";
+    public Permissions Permissions { get; set; } = new();
+    public event Action<string>? ChatReceived;
+    public event Action? Closed;
+
+    internal HostSession(Stream stream, SemaphoreSlim send)
+    {
+        _stream = stream;
+        _send = send;
+    }
+
+    public async Task SendChatAsync(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        await _send.WaitAsync();
+        try { await Protocol.SendAsync(_stream, "chat", new ChatMsg { Text = text }); }
+        finally { _send.Release(); }
+    }
+
+    public async Task SendClipboardAsync(string text)
+    {
+        await _send.WaitAsync();
+        try { await Protocol.SendAsync(_stream, "clipboard", new ChatMsg { Text = text }); }
+        finally { _send.Release(); }
+    }
+
+    internal void RaiseChat(string text) => ChatReceived?.Invoke(text);
+    internal void RaiseClosed() => Closed?.Invoke();
+}
+
+public sealed class RemoteHost : IAsyncDisposable
+{
+    private readonly AppConfig _config;
+    private TcpListener? _listener;
+    private CancellationTokenSource? _cts;
+    private Task? _acceptTask;
+    private readonly SemaphoreSlim _sessionGate = new(1, 1);
+
+    public event Action<IncomingRequest>? Incoming;
+    public event Action<InputEvent>? InputReceived;
+    public event Action<string>? ClipboardReceived;
+    public event Action<string>? ChatReceived;
+    public event Action? SessionClosed;
+    public string Endpoint => $"{NetUtil.LocalIPv4()}:{_config.ListenPort}";
+    public bool Busy => _sessionGate.CurrentCount == 0;
+
+    public RemoteHost(AppConfig config) => _config = config;
+
+    public void Start()
+    {
+        _cts = new CancellationTokenSource();
+        _listener = new TcpListener(IPAddress.Any, _config.ListenPort);
+        try
+        {
+            _listener.Start();
+            _acceptTask = Task.Run(() => AcceptLoopAsync(_cts.Token));
+            Log.Write($"Host escuchando en {_config.ListenPort}");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("No se pudo abrir el puerto: " + ex.Message);
+        }
+    }
+
+    private async Task AcceptLoopAsync(CancellationToken ct)
+    {
+        var listener = _listener!;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var tcp = await listener.AcceptTcpClientAsync(ct);
+                var label = tcp.Client.RemoteEndPoint?.ToString() ?? "desconocido";
+                _ = Task.Run(async () =>
+                {
+                    using (tcp)
+                    {
+                        try { await HandleStreamAsync(tcp.GetStream(), label, ct); }
+                        catch (Exception ex) { Log.Write($"Sesión {label}: {ex.Message}"); }
+                    }
+                }, ct);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex) { Log.Write("Accept: " + ex.Message); }
+        }
+    }
+
+    /// <summary>Acepta un flujo ya establecido (TCP directo o conexión emparejada por relay).</summary>
+    public async Task HandleStreamAsync(Stream stream, string label, CancellationToken outer = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        var sendLock = new SemaphoreSlim(1, 1);
+
+        if (stream is not System.Net.Security.SslStream)
+        {
+            using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
+            stream = await SecureTransport.ServerAsync(stream, tlsCts.Token);
+        }
+
+        // Ventana para el handshake; se desactiva antes de esperar la aceptación del usuario.
+        cts.CancelAfter(TimeSpan.FromSeconds(15));
+
+        var hello = await Protocol.ReceiveAsync(stream, cts.Token);
+        if (hello.Type != "hello")
+        {
+            await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "protocolo" }, ct: cts.Token);
+            return;
+        }
+        var hi = hello.Get<HelloInfo>() ?? new HelloInfo();
+
+        await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
+        {
+            Salt = _config.PasswordSalt,
+            NeedPassword = IdentityService.HasPassword(_config)
+        }, ct: cts.Token);
+
+        var auth = await Protocol.ReceiveAsync(stream, cts.Token);
+        var ah = auth.Get<AuthInfo>() ?? new AuthInfo();
+
+        var ok = true;
+        if (IdentityService.HasPassword(_config))
+        {
+            try
+            {
+                ok = CryptographicOperations.FixedTimeEquals(
+                    Convert.FromBase64String(ah.Hash),
+                    Convert.FromBase64String(_config.PasswordHash));
+            }
+            catch { ok = false; }
+        }
+
+        if (!ok)
+        {
+            await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
+            return;
+        }
+
+        if (!_sessionGate.Wait(0, cts.Token))
+        {
+            await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "el equipo ya tiene una sesión activa" }, ct: cts.Token);
+            return;
+        }
+
+        try
+        {
+            cts.CancelAfter(Timeout.Infinite);
+
+            var session = new HostSession(stream, sendLock)
+            {
+                RemoteId = hi.Id,
+                RemoteAlias = hi.Alias
+            };
+
+            Permissions perms;
+            var auto = _config.Unattended && _config.AccessMode == "always"
+                       && IdentityService.HasPassword(_config);
+            if (auto)
+            {
+                perms = _config.DefaultPermissions.Clone();
+            }
+            else
+            {
+                var request = new IncomingRequest
+                {
+                    RemoteId = hi.Id,
+                    RemoteAlias = hi.Alias,
+                    RemoteAddress = label,
+                    Session = session
+                };
+                var handler = Incoming;
+                if (handler is null)
+                {
+                    await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "sin interfaz" }, ct: cts.Token);
+                    return;
+                }
+                handler(request);
+                (bool Accept, Permissions Permissions) result;
+                try { result = await request.Decision.Task.WaitAsync(TimeSpan.FromSeconds(120), cts.Token); }
+                catch { await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "sin respuesta" }, ct: cts.Token); return; }
+                if (!result.Accept)
+                {
+                    await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "rechazado" }, ct: cts.Token);
+                    return;
+                }
+                perms = result.Permissions;
+            }
+
+            session.Permissions = perms;
+            await Protocol.SendAsync(stream, "accepted", new AcceptedInfo
+            {
+                Permissions = perms,
+                Id = _config.Id,
+                Alias = _config.Alias,
+                Name = Environment.MachineName
+            }, ct: cts.Token);
+
+            var monitors = ScreenCapturer.Monitors;
+            await Protocol.SendAsync(stream, "monitors",
+                monitors.Select(m => new MonitorDto { Index = m.Index, Name = m.Name, Width = m.Width, Height = m.Height }).ToList(),
+                ct: cts.Token);
+
+            var monitor = monitors.Count > 0 ? monitors[0] : new MonitorInfo(0, "pantalla", 0, 0, 1920, 1080);
+
+            using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            var capture = Task.Run(() => CaptureLoopAsync(stream, sendLock, session, () => monitor, sessionCts.Token), sessionCts.Token);
+
+            FileStream? incoming = null;
+            string? incomingName = null;
+
+            try
+            {
+                while (!sessionCts.IsCancellationRequested)
+                {
+                    var env = await Protocol.ReceiveAsync(stream, sessionCts.Token);
+                    switch (env.Type)
+                    {
+                        case "input":
+                            var ev = env.Get<InputEvent>();
+                            if (ev is not null)
+                            {
+                                InputReceived?.Invoke(ev);
+                                if (perms.Control && _config.ApplyRemoteInput) ApplyInput(ev, monitor);
+                            }
+                            break;
+                        case "chat":
+                            var chat = env.Get<ChatMsg>();
+                            if (chat is not null)
+                            {
+                                ChatReceived?.Invoke(chat.Text);
+                                session.RaiseChat(chat.Text);
+                            }
+                            break;
+                        case "clipboard":
+                            var clip = env.Get<ChatMsg>();
+                            if (clip is not null)
+                            {
+                                ClipboardReceived?.Invoke(clip.Text);
+                                if (perms.Clipboard && _config.ApplyRemoteClipboard)
+                                {
+                                    try { System.Windows.Clipboard.SetText(clip.Text); } catch { }
+                                }
+                            }
+                            break;
+                        case "select_monitor":
+                            var sel = env.Get<MonitorDto>();
+                            if (sel is not null && sel.Index >= 0 && sel.Index < monitors.Count)
+                                monitor = monitors[sel.Index];
+                            break;
+                        case "quality":
+                            var q = env.Get<QualityInfo>();
+                            if (q is not null)
+                            {
+                                _config.JpegQuality = Math.Clamp(q.JpegQuality, 10, 95);
+                                _config.Fps = Math.Clamp(q.Fps, 1, 30);
+                            }
+                            break;
+                        case "file_start":
+                            var start = env.Get<FileStartDto>();
+                            if (start is not null && perms.FileManager)
+                            {
+                                try
+                                {
+                                    incoming?.Dispose();
+                                    var dir = string.IsNullOrWhiteSpace(_config.DownloadDirectory)
+                                        ? Path.Combine(
+                                            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                                            "Downloads", "MiDesk")
+                                        : _config.DownloadDirectory;
+                                    Directory.CreateDirectory(dir);
+                                    incomingName = Path.GetFileName(start.Name);
+                                    incoming = new FileStream(Path.Combine(dir, incomingName),
+                                        FileMode.Create, FileAccess.Write, FileShare.None);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.Write("Archivo entrante: " + ex.Message);
+                                    incoming = null;
+                                }
+                            }
+                            break;
+                        case "file_chunk":
+                            if (incoming is not null && env.Binary is { Length: > 0 })
+                            {
+                                var chunkInfo = env.Get<FileChunkDto>();
+                                if (chunkInfo is not null && chunkInfo.Offset >= 0)
+                                {
+                                    incoming.Position = chunkInfo.Offset;
+                                    await incoming.WriteAsync(env.Binary, sessionCts.Token);
+                                }
+                            }
+                            break;
+                        case "file_end":
+                            if (incoming is not null)
+                            {
+                                var name = incomingName;
+                                await incoming.FlushAsync(sessionCts.Token);
+                                incoming.Dispose();
+                                incoming = null;
+                                session.RaiseChat($"[Archivo recibido: {name}]");
+                            }
+                            break;
+                        case "bye":
+                            sessionCts.Cancel();
+                            break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Write("Sesión: " + ex.Message); }
+            finally
+            {
+                sessionCts.Cancel();
+                try { await capture; } catch { }
+                try { incoming?.Dispose(); } catch { }
+                session.RaiseClosed();
+                SessionClosed?.Invoke();
+            }
+        }
+        finally
+        {
+            _sessionGate.Release();
+        }
+    }
+
+    private static void ApplyInput(InputEvent e, MonitorInfo m)
+    {
+        var x = m.X + (int)Math.Round(Math.Clamp(e.X, 0, 1) * (m.Width - 1));
+        var y = m.Y + (int)Math.Round(Math.Clamp(e.Y, 0, 1) * (m.Height - 1));
+        switch (e.Kind)
+        {
+            case "move":
+                InputInjector.MoveTo(x, y);
+                break;
+            case "down":
+            case "up":
+                InputInjector.MoveTo(x, y);
+                InputInjector.Button(e.Button, e.Kind == "down");
+                break;
+            case "wheel":
+                InputInjector.Wheel(e.Delta);
+                break;
+            case "key":
+                InputInjector.Key((ushort)e.Vk, e.Down);
+                break;
+        }
+    }
+
+    private async Task CaptureLoopAsync(Stream stream, SemaphoreSlim sendLock, HostSession session,
+        Func<MonitorInfo> monitor, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var started = Environment.TickCount64;
+            try
+            {
+                if (!session.Permissions.Screen)
+                {
+                    await Task.Delay(300, ct);
+                    continue;
+                }
+                var mon = monitor();
+                var bmp = ScreenCapturer.Capture(mon);
+                var jpg = ScreenCapturer.EncodeJpeg(bmp, _config.JpegQuality);
+                await sendLock.WaitAsync(ct);
+                try
+                {
+                    await Protocol.SendAsync(stream, "frame",
+                        new FrameInfo { Monitor = mon.Index, Width = mon.Width, Height = mon.Height }, jpg, ct);
+                }
+                finally { sendLock.Release(); }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                Log.Write("Captura: " + ex.Message);
+                await Task.Delay(200, ct);
+            }
+
+            var fps = Math.Clamp(_config.Fps, 1, 30);
+            var wait = 1000 / fps - (int)(Environment.TickCount64 - started);
+            if (wait > 0)
+            {
+                try { await Task.Delay(wait, ct); } catch { break; }
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts?.Cancel();
+        _listener?.Stop();
+        if (_acceptTask is not null) { try { await _acceptTask; } catch { } }
+        _cts?.Dispose();
+    }
+}
+
+public sealed class QualityInfo
+{
+    public int JpegQuality { get; set; }
+    public int Fps { get; set; }
+}

@@ -1,0 +1,181 @@
+using System.Text.Json.Serialization;
+
+namespace MiDesk;
+
+public sealed class AppConfig
+{
+    public string Id { get; set; } = "";
+    public string Alias { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public string PasswordSalt { get; set; } = "";
+    public bool Unattended { get; set; }
+    public int ListenPort { get; set; } = 7070;
+    public int DiscoveryPort { get; set; } = 7071;
+
+    public string Theme { get; set; } = "oscuro";
+    public string Language { get; set; } = "es";
+
+    public bool AllowDirect { get; set; } = true;
+    public string RelayHost { get; set; } = "";
+    public int RelayPort { get; set; } = 7080;
+    public bool UseRelay { get; set; } = true;
+    public string ProxyMode { get; set; } = "auto";
+    public string ProxyServer { get; set; } = "";
+    public int ProxyPort { get; set; }
+
+    public int Fps { get; set; } = 15;
+    public int JpegQuality { get; set; } = 60;
+    public string Quality { get; set; } = "balanced";
+    public string ViewMode { get; set; } = "stretch";
+    public bool ShowRemoteCursor { get; set; } = true;
+    public bool FollowRemoteFocus { get; set; } = false;
+    public bool SuppressKeys { get; set; } = false;
+    public bool ClipboardSync { get; set; } = true;
+    public bool ApplyRemoteInput { get; set; } = true;
+    public bool ApplyRemoteClipboard { get; set; } = true;
+    public string DownloadDirectory { get; set; } = "";
+    public bool TransmitSound { get; set; } = false;
+    public bool Microphone { get; set; } = false;
+
+    public string RecordingPath { get; set; } = "";
+    public bool RecordIncoming { get; set; } = false;
+    public bool RecordOutgoing { get; set; } = false;
+    public string ScreenshotPath { get; set; } = "";
+
+    public bool OpenAddressBookOnStart { get; set; } = true;
+    public bool NotifyInvitations { get; set; } = true;
+    public bool StartWithWindows { get; set; } = false;
+    public bool LockAtEnd { get; set; } = false;
+    public string AccessMode { get; set; } = "always"; // always | visible | never
+
+    public Permissions DefaultPermissions { get; set; } = new();
+}
+
+public sealed class Permissions
+{
+    public bool Screen { get; set; } = true;
+    public bool Sound { get; set; }
+    public bool Control { get; set; } = true;
+    public bool Clipboard { get; set; } = true;
+    public bool ClipboardFiles { get; set; } = true;
+    public bool FileManager { get; set; } = true;
+    public bool BlockInput { get; set; }
+    public bool Record { get; set; }
+    public bool Whiteboard { get; set; } = true;
+    public bool TcpTunnel { get; set; }
+    public bool Vpn { get; set; }
+    public bool RemoteShell { get; set; }
+    public bool Privacy { get; set; }
+    public bool Restart { get; set; }
+    public bool SysInfo { get; set; } = true;
+    public bool Sas { get; set; } = true;
+    public bool LockAccount { get; set; }
+
+    public Permissions Clone() => (Permissions)MemberwiseClone();
+
+    public static readonly (string Key, string Label)[] All =
+    {
+        (nameof(Screen), "Permitir ver la pantalla"),
+        (nameof(Sound), "Permitir escuchar el sonido"),
+        (nameof(Control), "Permitir usar el teclado y el ratón"),
+        (nameof(Clipboard), "Permitir usar el portapapeles"),
+        (nameof(ClipboardFiles), "Permitir portapapeles de archivos"),
+        (nameof(FileManager), "Autorizado para usar el gestor de archivos"),
+        (nameof(BlockInput), "Autorizado para bloquear teclado y ratón"),
+        (nameof(Record), "Autorizado para grabar la sesión"),
+        (nameof(Whiteboard), "Permitir dibujar en la pantalla"),
+        (nameof(TcpTunnel), "Permitir crear túneles TCP"),
+        (nameof(Vpn), "Permitir crear túneles VPN"),
+        (nameof(RemoteShell), "Permitir acceso a Remote Shell"),
+        (nameof(Privacy), "Permitir habilitar modo privacidad"),
+        (nameof(Restart), "Permitir reiniciar el equipo"),
+        (nameof(SysInfo), "Permitir solicitar información del sistema"),
+        (nameof(Sas), "Permitir Ctrl+Alt+Del"),
+        (nameof(LockAccount), "Autorizado para bloquear el puesto al finalizar"),
+    };
+
+    public bool Get(string key) => key switch
+    {
+        nameof(Screen) => Screen,
+        nameof(Sound) => Sound,
+        nameof(Control) => Control,
+        nameof(Clipboard) => Clipboard,
+        nameof(ClipboardFiles) => ClipboardFiles,
+        nameof(FileManager) => FileManager,
+        nameof(BlockInput) => BlockInput,
+        nameof(Record) => Record,
+        nameof(Whiteboard) => Whiteboard,
+        nameof(TcpTunnel) => TcpTunnel,
+        nameof(Vpn) => Vpn,
+        nameof(RemoteShell) => RemoteShell,
+        nameof(Privacy) => Privacy,
+        nameof(Restart) => Restart,
+        nameof(SysInfo) => SysInfo,
+        nameof(Sas) => Sas,
+        nameof(LockAccount) => LockAccount,
+        _ => false
+    };
+
+    public void Set(string key, bool value)
+    {
+        switch (key)
+        {
+            case nameof(Screen): Screen = value; break;
+            case nameof(Sound): Sound = value; break;
+            case nameof(Control): Control = value; break;
+            case nameof(Clipboard): Clipboard = value; break;
+            case nameof(ClipboardFiles): ClipboardFiles = value; break;
+            case nameof(FileManager): FileManager = value; break;
+            case nameof(BlockInput): BlockInput = value; break;
+            case nameof(Record): Record = value; break;
+            case nameof(Whiteboard): Whiteboard = value; break;
+            case nameof(TcpTunnel): TcpTunnel = value; break;
+            case nameof(Vpn): Vpn = value; break;
+            case nameof(RemoteShell): RemoteShell = value; break;
+            case nameof(Privacy): Privacy = value; break;
+            case nameof(Restart): Restart = value; break;
+            case nameof(SysInfo): SysInfo = value; break;
+            case nameof(Sas): Sas = value; break;
+            case nameof(LockAccount): LockAccount = value; break;
+        }
+    }
+}
+
+public sealed class Contact
+{
+    public string Name { get; set; } = "";
+    public string Id { get; set; } = "";
+    public string Alias { get; set; } = "";
+    public string Mac { get; set; } = "";
+    public bool Favorite { get; set; }
+    public string Tags { get; set; } = "";
+    public DateTime LastSeen { get; set; }
+
+    [JsonIgnore]
+    public string Display => string.IsNullOrWhiteSpace(Name) ? Id : Name;
+}
+
+public sealed class RecentSession
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public DateTime When { get; set; }
+    public string Display => string.IsNullOrWhiteSpace(Name) ? Id : Name;
+}
+
+public sealed class PeerInfo
+{
+    public string Id { get; set; } = "";
+    public string Alias { get; set; } = "";
+    public string Address { get; set; } = "";
+    public int Port { get; set; }
+    public string Fingerprint { get; set; } = "";
+    public DateTime Seen { get; set; } = DateTime.Now;
+}
+
+public sealed class RemoteInfo
+{
+    public string Id { get; set; } = "";
+    public string Alias { get; set; } = "";
+    public string Os { get; set; } = "";
+}

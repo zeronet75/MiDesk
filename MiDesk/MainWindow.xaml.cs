@@ -1,0 +1,449 @@
+﻿using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using MiDesk.Services;
+
+namespace MiDesk;
+
+public partial class MainWindow : Window
+{
+    public static MainWindow? Instance { get; private set; }
+    private readonly ObservableCollection<Contact> _contacts = new();
+    private List<RecentSession> _recents = new();
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Instance = this;
+
+        var cfg = ConfigStore.Config;
+        IdText.Text = FormatId(cfg.Id);
+        AddressPlaceholder.Visibility = Visibility.Visible;
+        BuildNews();
+        LoadFavorites();
+        LoadRecents();
+        LoadDiscovered();
+        UpdateStatus();
+
+        App.Host.Incoming += Host_Incoming;
+        App.Relay.StatusChanged += () => Dispatcher.BeginInvoke(new Action(UpdateStatus));
+        App.Discovery.PeerSeen += _ => Dispatcher.BeginInvoke(new Action(LoadDiscovered));
+    }
+
+    public static string FormatId(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return "";
+        var parts = new List<string>();
+        for (var i = id.Length; i > 0; i -= 3)
+            parts.Insert(0, id.Substring(Math.Max(0, i - 3), Math.Min(3, i)));
+        return string.Join(" ", parts);
+    }
+
+    // ---------- Interfaz ----------
+
+    private void BuildNews()
+    {
+        NewsWrap.Children.Add(NewsCard("Discover\nMiDesk", "Conexión remota de bajo coste para tu equipo.", "#2A2F4A"));
+        NewsWrap.Children.Add(NewsCard("Estado de MiDesk", "Utilice la versión más actual de MiDesk.", "#5A2B3A"));
+        NewsWrap.Children.Add(NewsCard("Descubrimiento", "Encontrar otros equipos MiDesk en su red local automáticamente.", "#274A55"));
+        NewsWrap.Children.Add(NewsCard("Grabar pantalla", "No se encontraron grabaciones de pantalla.", "#6A5520"));
+        NewsWrap.Children.Add(NewsCard("Ayúdenos a mejorar", "Con su permiso, recopilamos datos para mejorar la experiencia.", "#4A2A55"));
+        NewsWrap.Children.Add(NewsCard("¿Cómo conectar?", "Introduzca el ID del equipo remoto y pulse →.", "#3A3A3A"));
+    }
+
+    private static Border NewsCard(string title, string text, string color)
+    {
+        var brush = (Brush)new BrushConverter().ConvertFromString(color)!;
+        var border = new Border
+        {
+            Width = 215,
+            Height = 150,
+            Margin = new Thickness(0, 0, 12, 12),
+            CornerRadius = new CornerRadius(6),
+            Background = brush,
+            Padding = new Thickness(14)
+        };
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 15,
+            TextWrapping = TextWrapping.Wrap
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8)),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0)
+        });
+        border.Child = panel;
+        return border;
+    }
+
+    private void AddRow(ListBox box, string title, string subtitle, object tag, bool favorite = false)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock
+        {
+            Text = favorite ? "★" : "▣",
+            Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = favorite ? new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)) : (Brush)FindResource("Muted")
+        });
+        var texts = new StackPanel();
+        texts.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold });
+        texts.Children.Add(new TextBlock { Text = subtitle, FontSize = 11, Foreground = (Brush)FindResource("Muted") });
+        panel.Children.Add(texts);
+        box.Items.Add(new ListBoxItem { Content = panel, Tag = tag });
+    }
+
+    private void LoadFavorites()
+    {
+        _contacts.Clear();
+        foreach (var c in ConfigStore.LoadContacts())
+            _contacts.Add(c);
+
+        FavoritesList.Items.Clear();
+        foreach (var c in _contacts.Where(c => c.Favorite))
+            AddRow(FavoritesList, c.Display, $"{FormatId(c.Id)}   {c.Alias}", c, true);
+        if (FavoritesList.Items.Count == 0)
+            AddRow(FavoritesList, "Sin favoritos", "Añada contactos desde la libreta de direcciones.", new object());
+    }
+
+    private void LoadRecents()
+    {
+        _recents = ConfigStore.LoadRecents();
+        RecentsList.Items.Clear();
+        RecentCards.Children.Clear();
+
+        foreach (var r in _recents)
+        {
+            AddRow(RecentsList, r.Display, $"{FormatId(r.Id)}   {r.When:g}", r);
+            RecentCards.Children.Add(RecentCard(r));
+        }
+        if (_recents.Count == 0)
+            AddRow(RecentsList, "Sin sesiones", "Las conexiones recientes aparecerán aquí.", new object());
+    }
+
+    private Border RecentCard(RecentSession r)
+    {
+        var border = new Border
+        {
+            Width = 150,
+            Height = 96,
+            Margin = new Thickness(0, 0, 10, 0),
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0)),
+            Padding = new Thickness(10),
+            Cursor = Cursors.Hand,
+            Tag = r
+        };
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "▣",
+            FontSize = 20,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33))
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = r.Display,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22)),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = FormatId(r.Id),
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55))
+        });
+        border.Child = panel;
+        border.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount == 2) _ = ConnectAsync(r.Id);
+        };
+        return border;
+    }
+
+    private void LoadDiscovered()
+    {
+        DiscoveredList.Items.Clear();
+        foreach (var p in App.Discovery.Peers)
+            AddRow(DiscoveredList, string.IsNullOrWhiteSpace(p.Alias) ? "Equipo sin alias" : p.Alias,
+                $"{FormatId(p.Id)}   {p.Address}:{p.Port}", p);
+        if (DiscoveredList.Items.Count == 0)
+            AddRow(DiscoveredList, "Sin equipos", "Encienda MiDesk en otro equipo de la misma red.", new object());
+    }
+
+    private void UpdateStatus()
+    {
+        var cfg = ConfigStore.Config;
+        var relay = App.Relay.Enabled
+            ? (App.Relay.Connected ? "relay conectado" : "relay desconectado")
+            : "sin relay";
+        RelayDot.Fill = App.Relay.Enabled
+            ? (App.Relay.Connected ? (Brush)FindResource("Green") : (Brush)FindResource("Accent"))
+            : (Brush)FindResource("Muted");
+
+        StatusBar.Text = $"En línea · {NetUtil.LocalIPv4()}:{cfg.ListenPort} · {relay}";
+    }
+
+    // ---------- Eventos de ventana ----------
+
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            return;
+        }
+        try { DragMove(); } catch { }
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void Maximize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void Close_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+
+    private void AddressBox_TextChanged(object sender, TextChangedEventArgs e) =>
+        AddressPlaceholder.Visibility = string.IsNullOrEmpty(AddressBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+
+    private void AddressBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) _ = ConnectAsync(AddressBox.Text.Trim());
+    }
+
+    private void Connect_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync(AddressBox.Text.Trim());
+
+    private void MenuButton_Click(object sender, RoutedEventArgs e) => MenuPopup.IsOpen = true;
+
+    private void Tab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (NewsPanel is null) return;
+        var tag = (sender as FrameworkElement)?.Tag as string ?? "news";
+        NewsPanel.Visibility = tag == "news" ? Visibility.Visible : Visibility.Collapsed;
+        FavoritesPanel.Visibility = tag == "favorites" ? Visibility.Visible : Visibility.Collapsed;
+        RecentsPanel.Visibility = tag == "recents" ? Visibility.Visible : Visibility.Collapsed;
+        DiscoveredPanel.Visibility = tag == "discovered" ? Visibility.Visible : Visibility.Collapsed;
+        InvitationsPanel.Visibility = tag == "invitations" ? Visibility.Visible : Visibility.Collapsed;
+        if (tag == "discovered") LoadDiscovered();
+    }
+
+    // ---------- Conexión ----------
+
+    private Task<string?> AskPasswordAsync()
+    {
+        var dlg = new PasswordWindow { Owner = this };
+        var ok = dlg.ShowDialog() == true;
+        return Task.FromResult(ok ? dlg.Password : null);
+    }
+
+    public async Task ConnectAsync(string address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return;
+        StatusBar.Text = "Conectando…";
+        try
+        {
+            var guest = await ConnectTransportAsync(address.Trim(), AskPasswordAsync, CancellationToken.None);
+            ConfigStore.AddRecent(guest.HostId, guest.HostName);
+            LoadRecents();
+            var win = new SessionWindow(guest, address.Trim(), guest.HostName);
+            win.Show();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "No se pudo conectar", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            UpdateStatus();
+        }
+    }
+
+    private async Task<RemoteGuest> ConnectTransportAsync(string address,
+        Func<Task<string?>> password, CancellationToken ct)
+    {
+        // IP:puerto — la huella debe ser conocida o introducida por el usuario.
+        if (address.Contains(':'))
+        {
+            var i = address.LastIndexOf(':');
+            var host = address[..i];
+            if (!int.TryParse(address[(i + 1)..], out var port))
+                throw new InvalidOperationException("Puerto no válido.");
+            var destination = $"{host}:{port}";
+            var fingerprint = KnownHosts.Get(destination) ?? AskFingerprint(host, port);
+            var guest = await RemoteGuest.ConnectDirectAsync(host, port, fingerprint, password, ct);
+            KnownHosts.Set(destination, fingerprint);
+            return guest;
+        }
+
+        // IP suelta — mismo tratamiento, con el puerto por defecto.
+        if (address.Count(c => c == '.') == 3)
+        {
+            var port = ConfigStore.Config.ListenPort;
+            var destination = $"{address}:{port}";
+            var fingerprint = KnownHosts.Get(destination) ?? AskFingerprint(address, port);
+            var guest = await RemoteGuest.ConnectDirectAsync(address, port, fingerprint, password, ct);
+            KnownHosts.Set(destination, fingerprint);
+            return guest;
+        }
+
+        // ID: primero LAN (huella en la respuesta), después relay (huella en PAIRED).
+        var peer = await App.Discovery.ResolveAsync(address, TimeSpan.FromMilliseconds(1200));
+        if (peer is not null)
+        {
+            var fingerprint = SecureTransport.IsValidFingerprint(peer.Fingerprint)
+                ? peer.Fingerprint
+                : KnownHosts.Get($"{peer.Address}:{peer.Port}")
+                  ?? throw new InvalidOperationException(
+                      "El equipo respondió sin huella de certificado. Actualice MiDesk en ambos equipos.");
+            var guest = await RemoteGuest.ConnectDirectAsync(peer.Address, peer.Port, fingerprint, password, ct);
+            KnownHosts.Set($"{peer.Address}:{peer.Port}", fingerprint);
+            return guest;
+        }
+
+        if (App.Relay.Enabled && ConfigStore.Config.UseRelay)
+        {
+            var (stream, fingerprint) = await App.Relay.ConnectAsync(address, ct);
+            return await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, ct);
+        }
+
+        throw new InvalidOperationException(
+            "No se encontró el equipo en la red local y no hay relay configurado.\n\n" +
+            "Para conexiones por internet, configure un servidor relay en Configuración → Conexión.");
+    }
+
+    private string AskFingerprint(string host, int port)
+    {
+        var text = PromptWindow.Ask(this, "Huella del certificado",
+            $"Primera conexión con {host}:{port}.\n\n" +
+            "Introduzca la huella SHA-256 que muestra el equipo remoto en Configuración → Cuenta.\n" +
+            "Si no la tiene, conéctese por ID (LAN o relay) para obtenerla automáticamente.");
+
+        if (string.IsNullOrWhiteSpace(text) || !SecureTransport.IsValidFingerprint(text))
+            throw new InvalidOperationException("Conexión cancelada: falta una huella de certificado válida.");
+
+        return SecureTransport.NormalizeFingerprint(text);
+    }
+
+    private void Host_Incoming(IncomingRequest req)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            var w = new IncomingWindow(req);
+            if (IsVisible) w.Owner = this;
+            w.Show();
+        });
+    }
+
+    // ---------- Listas ----------
+
+    private void FavoritesList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FavoritesList.SelectedItem is ListBoxItem item && item.Tag is Contact c)
+            _ = ConnectAsync(c.Id);
+    }
+
+    private void RecentsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (RecentsList.SelectedItem is ListBoxItem item && item.Tag is RecentSession r)
+            _ = ConnectAsync(r.Id);
+    }
+
+    private void DiscoveredList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (DiscoveredList.SelectedItem is ListBoxItem item && item.Tag is PeerInfo p)
+            _ = ConnectAsync(p.Id);
+    }
+
+    private void RefreshDiscovery_Click(object sender, RoutedEventArgs e) => LoadDiscovered();
+
+    private void ShowAllRecents_Click(object sender, RoutedEventArgs e) => TabRecent.IsChecked = true;
+
+    private void AddFavorite_Click(object sender, RoutedEventArgs e) => OpenAddressBook_Click(sender, e);
+
+    // ---------- Menú ----------
+
+    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        var w = new SettingsWindow { Owner = this };
+        w.ShowDialog();
+        UpdateStatus();
+    }
+
+    private void ChangePassword_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        var w = new PasswordWindow(PasswordWindow.Mode.Set) { Owner = this };
+        w.ShowDialog();
+    }
+
+    private void OpenAddressBook_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        var w = new AddressBookWindow { Owner = this };
+        w.ShowDialog();
+        LoadFavorites();
+    }
+
+    private void Recordings_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        var dir = ConfigStore.Config.RecordingPath;
+        Directory.CreateDirectory(dir);
+        System.Diagnostics.Process.Start("explorer.exe", $"\"{dir}\"");
+    }
+
+    private void Help_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        MessageBox.Show(this,
+            "1. Instale MiDesk en ambos equipos.\n" +
+            "2. En la misma red: introduzca el ID del equipo remoto y pulse →.\n" +
+            "3. Por internet: configure un servidor relay en Configuración → Conexión\n" +
+            "   y asegúrese de que ambos equipos usan el mismo relay.\n\n" +
+            "El equipo remoto debe aceptar la conexión (o tener acceso desatendido).",
+            "Ayuda", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void About_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        MessageBox.Show(this,
+            "MiDesk 0.1\nClon educativo inspirado en la estructura de AnyDesk.\n\n" +
+            "Captura de pantalla, teclado y ratón por LAN o relay.\n" +
+            "C# + WPF · .NET 11",
+            "Sobre MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void Quit_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        Application.Current.Shutdown();
+    }
+
+    private void CopyId_Click(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(ConfigStore.Config.Id); } catch { }
+        StatusBar.Text = "ID copiado al portapapeles";
+    }
+
+    private void Invite_Click(object sender, RoutedEventArgs e)
+    {
+        var cfg = ConfigStore.Config;
+        var relay = App.Relay.Enabled ? App.Relay.Endpoint : "(sin relay)";
+        var text = $"Conéctate a mi equipo con MiDesk\n\nID: {FormatId(cfg.Id)}\n" +
+                   $"Red local: {NetUtil.LocalIPv4()}:{cfg.ListenPort}\nRelay: {relay}\n" +
+                   $"Huella TLS: {SecureTransport.LocalFingerprint}";
+        try { Clipboard.SetText(text); } catch { }
+        MessageBox.Show(this, text + "\n\n(Texto copiado al portapapeles)", "Invitar",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+}

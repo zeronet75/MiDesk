@@ -1,0 +1,51 @@
+<Window x:Class="MiDesk.IncomingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Solicitud de conexión" Width="540" Height="660" MinHeight="480"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource Bg}" ShowInTaskbar="False">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="Solicitud de conexión entrante" Style="{StaticResource H1}" />
+            <TextBlock x:Name="RemoteText" Text="Equipo remoto" FontSize="16" FontWeight="SemiBold" Margin="0,12,0,0" />
+            <TextBlock x:Name="IdText" Text="" Style="{StaticResource Hint}" />
+            <TextBlock x:Name="AddressText" Text="" Style="{StaticResource Hint}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="#3A2020" CornerRadius="4" Padding="10" Margin="0,12,0,10">
+            <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#F0D0D2"
+                       Text="Acepte esta solicitud solo si confía plenamente en el usuario. Concederá acceso remoto a su equipo." />
+        </Border>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="Permisos de conexión" Style="{StaticResource H2}" Margin="0,0,0,8" />
+                <StackPanel x:Name="PermissionsPanel" />
+
+                <TextBlock Text="Chat" Style="{StaticResource H2}" Margin="0,14,0,6" />
+                <ListBox x:Name="ChatList" Style="{StaticResource ListB}" Height="110" />
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="ChatInput" Style="{StaticResource Tb}" KeyDown="ChatInput_KeyDown" />
+                    <Button Grid.Column="1" Style="{StaticResource Btn}" Content="Enviar" Margin="6,0,0,0" Click="ChatSend_Click" />
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button x:Name="RejectButton" Style="{StaticResource Btn}" Content="Rechazar" Margin="0,0,8,0" Click="Reject_Click" />
+            <Button x:Name="AcceptButton" Style="{StaticResource AccentBtn}" Content="Aceptar" Click="Accept_Click" />
+            <Button x:Name="CloseButton" Style="{StaticResource Btn}" Content="Finalizar sesión" Click="CloseSession_Click"
+                    Visibility="Collapsed" Margin="0,0,8,0" />
+        </StackPanel>
+    </Grid>
+</Window>

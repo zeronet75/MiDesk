@@ -1,0 +1,108 @@
+using System.Windows;
+using System.Windows.Controls;
+using MiDesk.Services;
+
+namespace MiDesk;
+
+public partial class IncomingWindow : Window
+{
+    private readonly IncomingRequest _request;
+    private readonly Dictionary<string, CheckBox> _checks = new();
+    private bool _accepted;
+
+    public IncomingWindow(IncomingRequest request)
+    {
+        InitializeComponent();
+        _request = request;
+
+        RemoteText.Text = string.IsNullOrWhiteSpace(request.RemoteAlias)
+            ? "Equipo " + MainWindow.FormatId(request.RemoteId)
+            : request.RemoteAlias;
+        IdText.Text = "ID: " + MainWindow.FormatId(request.RemoteId);
+        AddressText.Text = "Desde: " + request.RemoteAddress;
+
+        BuildPermissions();
+
+        request.Session.ChatReceived += OnChat;
+        request.Session.Closed += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (_accepted) Close();
+        });
+
+        Closed += (_, _) =>
+        {
+            if (!_accepted) _request.Reject();
+        };
+    }
+
+    private void BuildPermissions()
+    {
+        var defaults = ConfigStore.Config.DefaultPermissions;
+        foreach (var (key, label) in Permissions.All)
+        {
+            var check = new CheckBox
+            {
+                Content = label,
+                Style = (Style)FindResource("Chk"),
+                IsChecked = defaults.Get(key),
+                Margin = new Thickness(0, 0, 0, 7)
+            };
+            _checks[key] = check;
+            PermissionsPanel.Children.Add(check);
+        }
+    }
+
+    private void Accept_Click(object sender, RoutedEventArgs e)
+    {
+        var perms = new Permissions();
+        foreach (var (key, _) in Permissions.All)
+            perms.Set(key, _checks[key].IsChecked == true);
+
+        _accepted = true;
+        _request.Accept(perms);
+
+        AcceptButton.Visibility = Visibility.Collapsed;
+        RejectButton.Visibility = Visibility.Collapsed;
+        CloseButton.Visibility = Visibility.Visible;
+        Title = "Sesión activa";
+        RemoteText.Text = "Sesión activa con " + RemoteText.Text;
+        StatusMessage("Sesión aceptada. Puede chatear con el usuario remoto.");
+    }
+
+    private void Reject_Click(object sender, RoutedEventArgs e)
+    {
+        _request.Reject();
+        Close();
+    }
+
+    private void CloseSession_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void StatusMessage(string text) =>
+        ChatList.Items.Add("• " + text);
+
+    private void OnChat(string text) => Dispatcher.BeginInvoke(() =>
+    {
+        ChatList.Items.Add(RemoteText.Text + ": " + text);
+        if (ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
+    });
+
+    private void ChatSend_Click(object sender, RoutedEventArgs e) => SendChat();
+
+    private void ChatInput_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter)
+        {
+            SendChat();
+            e.Handled = true;
+        }
+    }
+
+    private void SendChat()
+    {
+        var text = ChatInput.Text.Trim();
+        if (text.Length == 0) return;
+        _ = _request.Session.SendChatAsync(text);
+        ChatList.Items.Add("Yo: " + text);
+        ChatInput.Clear();
+    }
+}
