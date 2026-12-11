@@ -10,6 +10,7 @@ public partial class App : Application
     public static RemoteHost Host { get; private set; } = null!;
     public static RelayClient Relay { get; private set; } = null!;
     public static DiscoveryService Discovery { get; private set; } = null!;
+    public static PrivacyOverlay Privacy { get; } = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -43,6 +44,12 @@ public partial class App : Application
         ConfigStore.Load();
 
         Host = new RemoteHost(ConfigStore.Config);
+        Host.PrivacyRequested += enabled => Dispatcher.Invoke(() =>
+        {
+            if (enabled) Privacy.Show();
+            else Privacy.Hide();
+        });
+        Host.SessionClosed += () => Dispatcher.Invoke(() => Privacy.Hide());
         Host.Start();
 
         Relay = new RelayClient(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
@@ -58,6 +65,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { Privacy.Dispose(); } catch { }
         try { Relay?.DisposeAsync().AsTask().Wait(800); } catch { }
         try { Host?.DisposeAsync().AsTask().Wait(800); } catch { }
         _mutex?.Dispose();

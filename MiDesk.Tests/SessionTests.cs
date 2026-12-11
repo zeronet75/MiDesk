@@ -16,7 +16,9 @@ public sealed class SessionTests
 
         var saved = (cfg.ListenPort, cfg.Unattended, cfg.AccessMode,
             cfg.PasswordHash, cfg.PasswordSalt, cfg.ApplyRemoteInput,
-            cfg.ApplyRemoteClipboard, cfg.DownloadDirectory);
+            cfg.ApplyRemoteClipboard, cfg.DownloadDirectory,
+            cfg.TwoFactorEnabled, cfg.TwoFactorSecret);
+        var privacyDefault = cfg.DefaultPermissions.Privacy;
 
         try
         {
@@ -26,6 +28,8 @@ public sealed class SessionTests
             cfg.ApplyRemoteInput = false;
             cfg.ApplyRemoteClipboard = false;
             cfg.DownloadDirectory = downloadDir;
+            cfg.TwoFactorEnabled = false;
+            cfg.DefaultPermissions.Privacy = true;
             IdentityService.SetPassword(cfg, "test1234");
 
             await using var host = new RemoteHost(cfg);
@@ -47,7 +51,7 @@ public sealed class SessionTests
 
             await using var guest = await RemoteGuest.ConnectDirectAsync(
                 "127.0.0.1", port, SecureTransport.LocalFingerprint,
-                () => Task.FromResult<string?>("test1234"), cts.Token);
+                () => Task.FromResult<string?>("test1234"), null, cts.Token);
 
             Assert.Equal(cfg.Id, guest.HostId);
             Assert.True(guest.Permissions.Control);
@@ -88,6 +92,20 @@ public sealed class SessionTests
             Assert.Equal("clip del host",
                 await hostClipboard.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
 
+            // Modo privacidad (permiso concedido): el host recibe el cambio.
+            var privacyOn = NewSignal<bool>();
+            var privacyOff = NewSignal<bool>();
+            host.PrivacyRequested += enabled =>
+            {
+                if (enabled) privacyOn.TrySetResult(true);
+                else privacyOff.TrySetResult(true);
+            };
+
+            await guest.SendPrivacy(true);
+            await privacyOn.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+            await guest.SendPrivacy(false);
+            await privacyOff.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+
             var source = Path.Combine(Path.GetTempPath(), $"midesk-send-{Guid.NewGuid():N}.txt");
             var content = "contenido " + Guid.NewGuid();
             await File.WriteAllTextAsync(source, content, cts.Token);
@@ -114,8 +132,61 @@ public sealed class SessionTests
             cfg.ApplyRemoteInput = saved.ApplyRemoteInput;
             cfg.ApplyRemoteClipboard = saved.ApplyRemoteClipboard;
             cfg.DownloadDirectory = saved.DownloadDirectory;
+            cfg.TwoFactorEnabled = saved.TwoFactorEnabled;
+            cfg.TwoFactorSecret = saved.TwoFactorSecret;
+            cfg.DefaultPermissions.Privacy = privacyDefault;
 
             try { Directory.Delete(downloadDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task TwoFactor_Valid_Code_Connects_And_Wrong_Code_Is_Rejected()
+    {
+        var cfg = ConfigStore.Config;
+        var port = FreePort();
+        var saved = (cfg.ListenPort, cfg.Unattended, cfg.AccessMode, cfg.PasswordHash,
+            cfg.PasswordSalt, cfg.TwoFactorEnabled, cfg.TwoFactorSecret);
+
+        try
+        {
+            cfg.ListenPort = port;
+            cfg.Unattended = true;
+            cfg.AccessMode = "always";
+            cfg.TwoFactorEnabled = true;
+            cfg.TwoFactorSecret = TotpService.NewSecret();
+            IdentityService.SetPassword(cfg, "test1234");
+
+            await using var host = new RemoteHost(cfg);
+            host.Start();
+            await Task.Delay(300);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+            var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RemoteGuest.ConnectDirectAsync("127.0.0.1", port, SecureTransport.LocalFingerprint,
+                    () => Task.FromResult<string?>("test1234"),
+                    () => Task.FromResult<string?>("000000"), cts.Token));
+            Assert.Contains("2FA", wrong.Message);
+
+            await using var guest = await RemoteGuest.ConnectDirectAsync("127.0.0.1", port,
+                SecureTransport.LocalFingerprint,
+                () => Task.FromResult<string?>("test1234"),
+                () => Task.FromResult<string?>(TotpService.Compute(cfg.TwoFactorSecret, DateTime.UtcNow)),
+                cts.Token);
+
+            Assert.Equal(cfg.Id, guest.HostId);
+            await guest.Bye();
+        }
+        finally
+        {
+            cfg.ListenPort = saved.ListenPort;
+            cfg.Unattended = saved.Unattended;
+            cfg.AccessMode = saved.AccessMode;
+            cfg.PasswordHash = saved.PasswordHash;
+            cfg.PasswordSalt = saved.PasswordSalt;
+            cfg.TwoFactorEnabled = saved.TwoFactorEnabled;
+            cfg.TwoFactorSecret = saved.TwoFactorSecret;
         }
     }
 

@@ -244,6 +244,13 @@ public partial class MainWindow : Window
         return Task.FromResult(ok ? dlg.Password : null);
     }
 
+    private Task<string?> Ask2FaAsync()
+    {
+        var code = PromptWindow.Ask(this, "Código 2FA",
+            "Introduzca el código de 6 dígitos de su aplicación de autenticación.");
+        return Task.FromResult(code);
+    }
+
     public async Task ConnectAsync(string address)
     {
         if (string.IsNullOrWhiteSpace(address)) return;
@@ -278,7 +285,7 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Puerto no válido.");
             var destination = $"{host}:{port}";
             var fingerprint = KnownHosts.Get(destination) ?? AskFingerprint(host, port);
-            var guest = await RemoteGuest.ConnectDirectAsync(host, port, fingerprint, password, ct);
+            var guest = await RemoteGuest.ConnectDirectAsync(host, port, fingerprint, password, Ask2FaAsync, ct);
             KnownHosts.Set(destination, fingerprint);
             return guest;
         }
@@ -289,7 +296,7 @@ public partial class MainWindow : Window
             var port = ConfigStore.Config.ListenPort;
             var destination = $"{address}:{port}";
             var fingerprint = KnownHosts.Get(destination) ?? AskFingerprint(address, port);
-            var guest = await RemoteGuest.ConnectDirectAsync(address, port, fingerprint, password, ct);
+            var guest = await RemoteGuest.ConnectDirectAsync(address, port, fingerprint, password, Ask2FaAsync, ct);
             KnownHosts.Set(destination, fingerprint);
             return guest;
         }
@@ -309,7 +316,7 @@ public partial class MainWindow : Window
                   ?? throw new InvalidOperationException(
                       "El equipo respondió sin huella de certificado. Actualice MiDesk en ambos equipos.");
             KnownHosts.RequireUnchanged(id, fingerprint);
-            var guest = await RemoteGuest.ConnectDirectAsync(peer.Address, peer.Port, fingerprint, password, ct);
+            var guest = await RemoteGuest.ConnectDirectAsync(peer.Address, peer.Port, fingerprint, password, Ask2FaAsync, ct);
             KnownHosts.Set($"{peer.Address}:{peer.Port}", fingerprint);
             KnownHosts.Set("id:" + id, fingerprint);
             return guest;
@@ -319,7 +326,7 @@ public partial class MainWindow : Window
         {
             var (stream, fingerprint) = await App.Relay.ConnectAsync(id, ct);
             KnownHosts.RequireUnchanged(id, fingerprint);
-            var guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, ct);
+            var guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, Ask2FaAsync, ct);
             KnownHosts.Set("id:" + id, fingerprint);
             return guest;
         }

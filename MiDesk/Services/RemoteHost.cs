@@ -6,8 +6,14 @@ using System.Windows.Media.Imaging;
 namespace MiDesk.Services;
 
 public sealed class HelloInfo { public string Id { get; set; } = ""; public string Alias { get; set; } = ""; }
-public sealed class ChallengeInfo { public string Salt { get; set; } = ""; public bool NeedPassword { get; set; } }
-public sealed class AuthInfo { public string Hash { get; set; } = ""; }
+public sealed class ChallengeInfo
+{
+    public string Salt { get; set; } = "";
+    public bool NeedPassword { get; set; }
+    public bool NeedTwoFactor { get; set; }
+}
+public sealed class AuthInfo { public string Hash { get; set; } = ""; public string Code { get; set; } = ""; }
+public sealed class PrivacyMsg { public bool Enabled { get; set; } }
 public sealed class RejectInfo { public string Reason { get; set; } = ""; }
 public sealed class AcceptedInfo
 {
@@ -93,6 +99,7 @@ public sealed class RemoteHost : IAsyncDisposable
     public event Action<string>? ClipboardReceived;
     public event Action<string>? ChatReceived;
     public event Action? SessionClosed;
+    public event Action<bool>? PrivacyRequested;
 
     /// <summary>Sesión activa (solo una a la vez) para chat del host y diagnósticos.</summary>
     public HostSession? ActiveSession { get; private set; }
@@ -168,7 +175,8 @@ public sealed class RemoteHost : IAsyncDisposable
         await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
         {
             Salt = _config.PasswordSalt,
-            NeedPassword = IdentityService.HasPassword(_config)
+            NeedPassword = IdentityService.HasPassword(_config),
+            NeedTwoFactor = _config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret)
         }, ct: cts.Token);
 
         var auth = await Protocol.ReceiveAsync(stream, cts.Token);
@@ -189,6 +197,13 @@ public sealed class RemoteHost : IAsyncDisposable
         if (!ok)
         {
             await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
+            return;
+        }
+
+        if (_config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret)
+            && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow))
+        {
+            await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "código 2FA incorrecto" }, ct: cts.Token);
             return;
         }
 
@@ -356,6 +371,11 @@ public sealed class RemoteHost : IAsyncDisposable
                                 incoming = null;
                                 session.RaiseChat($"[Archivo recibido: {name}]");
                             }
+                            break;
+                        case "privacy":
+                            var privacy = env.Get<PrivacyMsg>();
+                            if (privacy is not null && perms.Privacy)
+                                PrivacyRequested?.Invoke(privacy.Enabled);
                             break;
                         case "bye":
                             sessionCts.Cancel();

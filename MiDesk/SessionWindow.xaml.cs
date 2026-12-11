@@ -340,6 +340,8 @@ public partial class SessionWindow : Window
         ("Reiniciar ordenador", () => NotAvailable("Reiniciar ordenador")),
         ("Remote Shell", () => NotAvailable("Remote Shell")),
         ("Configurar túnel TCP", () => NotAvailable("Túnel TCP")),
+        ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
+        ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false)),
         ("VPN", () => NotAvailable("VPN")));
 
     private void Monitors_Click(object sender, RoutedEventArgs e)

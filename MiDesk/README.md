@@ -11,6 +11,8 @@ C# + WPF (.NET 11). **Sin licencia, sin límites de tiempo ni de funciones.**
   (equivalente funcional a la red de relays de AnyDesk).
 - **Cifrado TLS** de la sesión con **fijado de certificado** (huella SHA-256).
 - **Contraseña** con PBKDF2 y **aceptación manual** o **acceso desatendido**.
+- **Autenticación de dos factores (TOTP)** además de la contraseña.
+- **Modo privacidad**: oculta la pantalla local durante la sesión.
 - **Permisos por sesión** (pantalla, control, portapapeles, archivos, etc.).
 - **Multimonitor**, calidad/FPS ajustables, pantalla completa.
 - **Chat**, **portapapeles** de texto, **transferencia de archivos** por trozos.
@@ -110,7 +112,7 @@ y la recepción de fotogramas, y escribe el resultado en
 
 - Audio bidireccional, VPN, túneles TCP, Remote Shell.
 - Grabación de sesión y de pantalla (los menús existen, muestran aviso).
-- Impresora remota, 2FA, modo privacidad.
+- Impresora remota.
 - Inicio automático con Windows.
 - El canal de control del relay (IDs/tokens) no va cifrado; el contenido de la sesión sí.
 - El certificado es autofirmado y se autentica por **pinning** (huella), no por una CA.

@@ -9,6 +9,8 @@ public sealed class AppConfig
     public string PasswordHash { get; set; } = "";
     public string PasswordSalt { get; set; } = "";
     public bool Unattended { get; set; }
+    public bool TwoFactorEnabled { get; set; }
+    public string TwoFactorSecret { get; set; } = "";
     public int ListenPort { get; set; } = 7070;
     public int DiscoveryPort { get; set; } = 7071;
 

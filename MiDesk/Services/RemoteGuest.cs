@@ -22,7 +22,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action? MonitorsReceived;
 
     public static async Task<RemoteGuest> ConnectDirectAsync(string host, int port, string fingerprint,
-        Func<Task<string?>> passwordProvider, CancellationToken ct)
+        Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
     {
         var tcp = new TcpClient();
         await tcp.ConnectAsync(host, port, ct);
@@ -32,7 +32,7 @@ public sealed class RemoteGuest : IAsyncDisposable
             using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
             var ssl = await SecureTransport.ClientAsync(tcp.GetStream(), fingerprint, tlsCts.Token);
-            await guest.AttachAsync(ssl, passwordProvider, ct);
+            await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct);
         }
         catch
         {
@@ -44,19 +44,20 @@ public sealed class RemoteGuest : IAsyncDisposable
     }
 
     public static async Task<RemoteGuest> ConnectStreamAsync(Stream stream, string fingerprint,
-        Func<Task<string?>> passwordProvider, CancellationToken ct)
+        Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
     {
         var guest = new RemoteGuest();
         using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
         var ssl = await SecureTransport.ClientAsync(stream, fingerprint, tlsCts.Token);
-        await guest.AttachAsync(ssl, passwordProvider, ct);
+        await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct);
         return guest;
     }
 
     private TcpClient? _tcp;
 
-    public async Task AttachAsync(Stream stream, Func<Task<string?>> passwordProvider, CancellationToken ct)
+    public async Task AttachAsync(Stream stream, Func<Task<string?>> passwordProvider,
+        Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
     {
         _stream = stream;
         _cts = new CancellationTokenSource();
@@ -76,12 +77,16 @@ public sealed class RemoteGuest : IAsyncDisposable
         var ch = challenge.Get<ChallengeInfo>() ?? new ChallengeInfo();
         var password = ch.NeedPassword ? await passwordProvider() : "";
         var hash = ch.NeedPassword ? IdentityService.Hash(password ?? "", ch.Salt) : "";
+        var code = ch.NeedTwoFactor && twoFactorProvider is not null
+            ? await twoFactorProvider()
+            : "";
 
         Envelope response;
         using (var hs = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             hs.CancelAfter(TimeSpan.FromSeconds(10));
-            await Protocol.SendAsync(stream, "auth", new AuthInfo { Hash = hash }, ct: hs.Token);
+            await Protocol.SendAsync(stream, "auth", new AuthInfo { Hash = hash, Code = code ?? "" },
+                ct: hs.Token);
             response = await Protocol.ReceiveAsync(stream, hs.Token);
         }
         if (response.Type == "rejected")
@@ -165,6 +170,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     public Task SendKey(int vk, bool down) => SendAsync("input", new InputEvent { Kind = "key", Vk = vk, Down = down });
     public Task SendChat(string text) => SendAsync("chat", new ChatMsg { Text = text });
     public Task SendClipboard(string text) => SendAsync("clipboard", new ChatMsg { Text = text });
+    public Task SendPrivacy(bool enabled) => SendAsync("privacy", new PrivacyMsg { Enabled = enabled });
     private async Task SendRawAsync(string type, object? payload, byte[]? binary)
     {
         var s = _stream;

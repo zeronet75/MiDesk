@@ -29,7 +29,8 @@ public static class SelfTest
 
             var frames = 0;
             var guest = await RemoteGuest.ConnectDirectAsync("127.0.0.1", 17070,
-                SecureTransport.LocalFingerprint, () => Task.FromResult<string?>("test1234"), CancellationToken.None);
+                SecureTransport.LocalFingerprint, () => Task.FromResult<string?>("test1234"), null,
+                CancellationToken.None);
             guest.FrameReceived += (_, _) => Interlocked.Increment(ref frames);
 
             await Task.Delay(2500);

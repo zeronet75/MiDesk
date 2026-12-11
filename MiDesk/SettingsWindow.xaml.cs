@@ -220,6 +220,30 @@ public partial class SettingsWindow : Window
         if (string.IsNullOrEmpty(_cfg.PasswordHash))
             Note("No hay contraseña configurada: el acceso no vigilado permanecerá desactivado.");
 
+        Section("Autenticación de dos factores (TOTP)");
+        Check("Exigir un código de 6 dígitos además de la contraseña",
+            () => _cfg.TwoFactorEnabled,
+            value =>
+            {
+                _cfg.TwoFactorEnabled = value;
+                if (value && string.IsNullOrEmpty(_cfg.TwoFactorSecret))
+                    _cfg.TwoFactorSecret = TotpService.NewSecret();
+            });
+        TextReadOnly("Secreto (base32)", () => _cfg.TwoFactorSecret);
+        Button("Regenerar secreto", () =>
+        {
+            _cfg.TwoFactorSecret = TotpService.NewSecret();
+            _cfg.TwoFactorEnabled = true;
+            Rebuild();
+        });
+        Button("Copiar secreto", () =>
+        {
+            try { System.Windows.Clipboard.SetText(_cfg.TwoFactorSecret); } catch { }
+            MessageBox.Show(this, "Secreto copiado. Añádalo a su aplicación de autenticación.", "MiDesk");
+        });
+        Note("Añada el secreto a Google Authenticator, Authy u otra app TOTP. " +
+             "El código se pedirá al conectar.");
+
         Section("Modo de acceso");
         Combo("Solicitudes de conexión",
             AccessItems,
