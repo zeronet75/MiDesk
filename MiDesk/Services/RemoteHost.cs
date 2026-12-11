@@ -48,6 +48,13 @@ public sealed class AudioPacket
     public long Sequence { get; set; }
 }
 
+public sealed class WhiteboardStroke
+{
+    public double[][] Points { get; set; } = Array.Empty<double[]>();
+    public string Color { get; set; } = "#E5484D";
+    public double Width { get; set; } = 2;
+}
+
 public sealed class SystemActionMsg { public string Action { get; set; } = ""; }
 
 public sealed class SystemActionResult
@@ -153,6 +160,8 @@ public sealed class RemoteHost : IAsyncDisposable
     public event Action<string>? SystemActionReceived;
     public event Action<string, bool>? FilesReceived;
     public event Action<string>? PrintRequested;
+    public event Action<WhiteboardStroke>? WhiteboardStrokeReceived;
+    public event Action? WhiteboardCleared;
 
     /// <summary>Sesión activa (solo una a la vez) para chat del host y diagnósticos.</summary>
     public HostSession? ActiveSession { get; private set; }
@@ -572,6 +581,16 @@ public sealed class RemoteHost : IAsyncDisposable
                         case "mic_stop":
                             micPlayer?.Dispose();
                             micPlayer = null;
+                            break;
+                        case "wb_stroke":
+                        {
+                            var stroke = env.Get<WhiteboardStroke>();
+                            if (stroke is not null && perms.Whiteboard)
+                                WhiteboardStrokeReceived?.Invoke(stroke);
+                            break;
+                        }
+                        case "wb_clear":
+                            if (perms.Whiteboard) WhiteboardCleared?.Invoke();
                             break;
                         case "system_action":
                         {

@@ -19,6 +19,9 @@ public partial class SessionWindow : Window
     private Mp4Recorder? _sessionRecorder;
     private bool _recordingSession;
     private string? _sessionRecordingPath;
+    private bool _whiteboardActive;
+    private bool _drawing;
+    private readonly List<(double X, double Y)> _strokePoints = new();
     private readonly string _address;
     private readonly DispatcherTimer _clipTimer;
     private readonly DispatcherTimer _statusTimer;
@@ -151,12 +154,28 @@ public partial class SessionWindow : Window
 
     private void RemoteImage_MouseMove(object sender, MouseEventArgs e)
     {
+        if (_whiteboardActive)
+        {
+            if (_drawing && MapPoint(e.GetPosition(RemoteImage)) is { } point)
+                _strokePoints.Add(point);
+            return;
+        }
+
         if (MapPoint(e.GetPosition(RemoteImage)) is { } p)
             _ = _guest.SendMove(p.X, p.Y);
     }
 
     private void RemoteImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (_whiteboardActive)
+        {
+            _drawing = true;
+            _strokePoints.Clear();
+            if (MapPoint(e.GetPosition(RemoteImage)) is { } point) _strokePoints.Add(point);
+            e.Handled = true;
+            return;
+        }
+
         Keyboard.Focus(RemoteImage);
         RemoteImage.CaptureMouse();
         if (MapPoint(e.GetPosition(RemoteImage)) is { } p) _ = _guest.SendMove(p.X, p.Y);
@@ -166,6 +185,14 @@ public partial class SessionWindow : Window
 
     private void RemoteImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_whiteboardActive)
+        {
+            _drawing = false;
+            FinishStroke();
+            e.Handled = true;
+            return;
+        }
+
         RemoteImage.ReleaseMouseCapture();
         _ = _guest.SendButton("left", false);
         e.Handled = true;
@@ -389,6 +416,8 @@ public partial class SessionWindow : Window
         ("Activar micrófono", StartMicrophone),
         ("Desactivar micrófono", StopMicrophone),
         ("Grabar / detener sesión (MP4)", ToggleRecording),
+        ("Pizarra: activar/desactivar", ToggleWhiteboard),
+        ("Limpiar pizarra", ClearWhiteboard),
         ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
         ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false)),
         ("VPN", () => NotAvailable("VPN")));
@@ -546,6 +575,55 @@ public partial class SessionWindow : Window
         {
             MessageBox.Show(this, ex.Message, "MiDesk");
         }
+    }
+
+    private void ToggleWhiteboard()
+    {
+        _whiteboardActive = !_whiteboardActive;
+        _drawing = false;
+        _strokePoints.Clear();
+        StatusText.Text = _whiteboardActive
+            ? "Pizarra activa: dibuje con el botón izquierdo."
+            : "Pizarra desactivada.";
+    }
+
+    private void ClearWhiteboard()
+    {
+        WhiteboardCanvas.Children.Clear();
+        _strokePoints.Clear();
+        _ = _guest.SendWhiteboardClear();
+    }
+
+    private void FinishStroke()
+    {
+        if (_strokePoints.Count < 2) return;
+
+        var stroke = new WhiteboardStroke
+        {
+            Points = _strokePoints.Select(point => new[] { point.X, point.Y }).ToArray(),
+            Color = "#E5484D",
+            Width = 2
+        };
+        _ = _guest.SendWhiteboardStroke(stroke);
+
+        if (RemoteImage.Source is not BitmapSource source) return;
+        var width = RemoteImage.ActualWidth;
+        var height = RemoteImage.ActualHeight;
+        var scale = Math.Min(width / source.PixelWidth, height / source.PixelHeight);
+        var drawWidth = source.PixelWidth * scale;
+        var drawHeight = source.PixelHeight * scale;
+        var offsetX = (width - drawWidth) / 2;
+        var offsetY = (height - drawHeight) / 2;
+
+        var polyline = new System.Windows.Shapes.Polyline
+        {
+            Stroke = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)),
+            StrokeThickness = 2,
+            Points = new PointCollection(_strokePoints.Select(point =>
+                new Point(offsetX + point.X * drawWidth, offsetY + point.Y * drawHeight)))
+        };
+        WhiteboardCanvas.Children.Add(polyline);
+        _strokePoints.Clear();
     }
 
     private void ToggleRecording()

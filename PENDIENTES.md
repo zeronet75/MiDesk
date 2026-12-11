@@ -15,7 +15,7 @@ Fecha: 2026-12-11. Build: 0 errores/0 avisos. Tests: 47/47. Autoprueba: OK.
 
 ## Pendiente (no hecho)
 
-1. **Bloque 4**: túnel TCP inverso y pizarra blanca.
+1. **Bloque 4**: túnel TCP inverso (la **pizarra blanca** ya está hecha: protocolo, overlay host click-through, dibujo en el invitado y permiso con tests).
 2. **Bloque 6**: VPN real (requiere driver TUN/WinTun; alternativa SOCKS5 no implementada) e impresora virtual (la impresión de archivos sí funciona).
 3. **Tema claro e idiomas**: solo oscuro/español.
 4. **Proxy aplicado**: ajustes presentes, no usados por el transporte.

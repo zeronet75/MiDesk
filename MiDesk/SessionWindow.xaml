@@ -47,6 +47,8 @@
                    MouseRightButtonDown="RemoteImage_MouseRightButtonDown" MouseRightButtonUp="RemoteImage_MouseRightButtonUp"
                    MouseWheel="RemoteImage_MouseWheel" />
 
+            <Canvas x:Name="WhiteboardCanvas" IsHitTestVisible="False" />
+
             <Border x:Name="ChatPanel" Width="300" HorizontalAlignment="Right" Background="{StaticResource Bg2}"
                     BorderBrush="{StaticResource Border}" BorderThickness="1,0,0,0" Visibility="Collapsed"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True">

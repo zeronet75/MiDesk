@@ -12,6 +12,7 @@ public partial class App : Application
     public static DiscoveryService Discovery { get; private set; } = null!;
     public static PrivacyOverlay Privacy { get; } = new();
     public static TrayService? Tray { get; private set; }
+    public static WhiteboardOverlay Whiteboard { get; } = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -51,7 +52,13 @@ public partial class App : Application
             if (enabled) Privacy.Show();
             else Privacy.Hide();
         });
-        Host.SessionClosed += () => Dispatcher.Invoke(() => Privacy.Hide());
+        Host.WhiteboardStrokeReceived += stroke => Dispatcher.Invoke(() => Whiteboard.AddStroke(stroke));
+        Host.WhiteboardCleared += () => Dispatcher.Invoke(() => Whiteboard.Clear());
+        Host.SessionClosed += () => Dispatcher.Invoke(() =>
+        {
+            Privacy.Hide();
+            Whiteboard.Hide();
+        });
         Host.Start();
 
         Relay = new RelayClient(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
@@ -78,6 +85,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         try { Tray?.Dispose(); } catch { }
+        try { Whiteboard.Dispose(); } catch { }
         try { Privacy.Dispose(); } catch { }
         try { Relay?.DisposeAsync().AsTask().Wait(800); } catch { }
         try { Host?.DisposeAsync().AsTask().Wait(800); } catch { }
