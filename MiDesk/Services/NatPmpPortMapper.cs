@@ -82,6 +82,9 @@ public static class NatPmpPortMapper
         return (parsed.Value.ExternalPort, parsed.Value.Lifetime);
     }
 
+    internal static Task<(int ExternalPort, int Lifetime)?> RenewAsync(IPAddress gateway, int port,
+        CancellationToken ct) => MapAsync(gateway, port, 7200, ct);
+
     private static async Task<byte[]?> RequestAsync(IPAddress gateway, byte[] request, int expected,
         CancellationToken ct)
     {
@@ -115,6 +118,7 @@ public sealed class NatPmpMapping : IPortMapping
 {
     private readonly IPAddress _gateway;
     private readonly int _internalPort;
+    private readonly Timer _renewTimer;
     private int _disposed;
 
     internal NatPmpMapping(IPAddress gateway, IPAddress externalIp, int internalPort, int externalPort)
@@ -123,14 +127,32 @@ public sealed class NatPmpMapping : IPortMapping
         ExternalIp = externalIp.ToString();
         _internalPort = internalPort;
         ExternalPort = externalPort;
+        _renewTimer = new Timer(_ => _ = RenewAsync(), null,
+            TimeSpan.FromHours(1), TimeSpan.FromHours(1));
     }
 
     public string ExternalIp { get; }
     public int ExternalPort { get; }
 
+    private async Task RenewAsync()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        try
+        {
+            var renewed = await NatPmpPortMapper.RenewAsync(_gateway, _internalPort, CancellationToken.None);
+            if (renewed is null)
+                Log.Write("NAT-PMP: no se pudo renovar el mapeo.");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("NAT-PMP renovación: " + ex.Message);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _renewTimer.Dispose();
         try
         {
             using var udp = new UdpClient(AddressFamily.InterNetwork);

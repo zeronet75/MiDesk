@@ -20,10 +20,12 @@ public static class ProxyService
         if (!useProxy)
         {
             await tcp.ConnectAsync(host, port, ct);
+            EnableKeepAlive(tcp);
             return tcp.GetStream();
         }
 
         await tcp.ConnectAsync(config.ProxyServer, config.ProxyPort, ct);
+        EnableKeepAlive(tcp);
         var stream = tcp.GetStream();
 
         var response = await SendConnectAsync(stream, host, port, null, ct);
@@ -158,6 +160,12 @@ public static class ProxyService
     {
         var parts = line.Split(' ', 3);
         return parts.Length >= 2 && int.TryParse(parts[1], out var status) ? status : 0;
+    }
+
+    private static void EnableKeepAlive(TcpClient client)
+    {
+        try { client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true); }
+        catch { }
     }
 
     private sealed class ProxyResponse

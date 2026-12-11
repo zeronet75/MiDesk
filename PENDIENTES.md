@@ -36,7 +36,8 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 105/105. Autoprueba: OK.
      el invitado intenta TLS directo con fijado de huella y cae al relay si falla.
    - Fase 2a: mapeo automático con **UPnP IGD** y **NAT-PMP**, opción `P2pUpnp` (desactivada por defecto),
      y borrado del mapeo al salir. Probado en una red con doble NAT: puerto 7075 accesible desde internet.
-   - Fase 2b (parcial): **cliente STUN** y detección de NAT (`OpenInternet`, `EndpointIndependent`,
-     `AddressDependent`, `Cgnat`), con pruebas. Falta **UDP hole punching**/TCP simultáneo y keepalive.
-   - Pendiente 2b: hole punching real y pruebas con NAT/CGNAT.
+   - Fase 2b (parcial): **cliente STUN**, detección de NAT (`OpenInternet`, `EndpointIndependent`,
+     `AddressDependent`, `Cgnat`), **keepalive TCP** y **renovación NAT-PMP**. Con pruebas.
+   - Hole punching: **BLOQUEADO en esta red** por NAT simétrico (`AddressDependent`); requiere transporte
+     fiable sobre UDP y pruebas con dos redes. La ruta directa actual usa UPnP/NAT-PMP + puerto abierto.
    - Implementación propia; no copiar código ni usar la red de AnyDesk/RustDesk.
