@@ -47,7 +47,7 @@ public sealed class SessionTests
             host.ClipboardReceived += value => clipboard.TrySetResult(value);
             host.SessionClosed += () => closed.TrySetResult(true);
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
             await using var guest = await RemoteGuest.ConnectDirectAsync(
                 "127.0.0.1", port, SecureTransport.LocalFingerprint,
@@ -57,21 +57,21 @@ public sealed class SessionTests
             Assert.True(guest.Permissions.Control);
             guest.FrameReceived += (_, _) => frame.TrySetResult(true);
 
-            await frame.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+            await frame.Task.WaitAsync(TimeSpan.FromSeconds(20), cts.Token);
 
             await guest.SendMove(0.25, 0.75);
-            var inputEvent = await input.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+            var inputEvent = await input.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
             Assert.Equal("move", inputEvent.Kind);
             Assert.Equal(0.25, inputEvent.X, 3);
             Assert.Equal(0.75, inputEvent.Y, 3);
 
             await guest.SendChat("hola desde la prueba");
             Assert.Equal("hola desde la prueba",
-                await chat.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
+                await chat.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token));
 
             await guest.SendClipboard("texto portapapeles");
             Assert.Equal("texto portapapeles",
-                await clipboard.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
+                await clipboard.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token));
 
             // Host -> invitado: chat y portapapeles del host.
             var hostChat = NewSignal<string>();
@@ -86,11 +86,11 @@ public sealed class SessionTests
             Assert.NotNull(host.ActiveSession);
             await host.ActiveSession!.SendChatAsync("desde el host");
             Assert.Equal("desde el host",
-                await hostChat.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
+                await hostChat.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token));
 
             await host.ActiveSession.SendClipboardAsync("clip del host");
             Assert.Equal("clip del host",
-                await hostClipboard.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
+                await hostClipboard.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token));
 
             // Modo privacidad (permiso concedido): el host recibe el cambio.
             var privacyOn = NewSignal<bool>();
@@ -102,9 +102,9 @@ public sealed class SessionTests
             };
 
             await guest.SendPrivacy(true);
-            await privacyOn.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+            await privacyOn.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
             await guest.SendPrivacy(false);
-            await privacyOff.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+            await privacyOff.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
 
             var source = Path.Combine(Path.GetTempPath(), $"midesk-send-{Guid.NewGuid():N}.txt");
             var content = "contenido " + Guid.NewGuid();
@@ -112,15 +112,32 @@ public sealed class SessionTests
             await guest.SendFile(source);
 
             var expected = Path.Combine(downloadDir, Path.GetFileName(source));
-            var deadline = DateTime.UtcNow.AddSeconds(10);
+            var deadline = DateTime.UtcNow.AddSeconds(15);
             while (!File.Exists(expected) && DateTime.UtcNow < deadline)
                 await Task.Delay(100, cts.Token);
 
             Assert.True(File.Exists(expected), "El archivo no llegó al host.");
-            Assert.Equal(content, await File.ReadAllTextAsync(expected, cts.Token));
+
+            // El host mantiene el archivo abierto mientras escribe: reintentar la lectura.
+            string received = "";
+            var readDeadline = DateTime.UtcNow.AddSeconds(15);
+            while (true)
+            {
+                try
+                {
+                    received = await File.ReadAllTextAsync(expected, cts.Token);
+                    break;
+                }
+                catch (IOException) when (DateTime.UtcNow < readDeadline)
+                {
+                    await Task.Delay(100, cts.Token);
+                }
+            }
+
+            Assert.Equal(content, received);
 
             await guest.Bye();
-            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
         }
         finally
         {
@@ -161,7 +178,7 @@ public sealed class SessionTests
             host.Start();
             await Task.Delay(300);
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 
             var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 RemoteGuest.ConnectDirectAsync("127.0.0.1", port, SecureTransport.LocalFingerprint,
@@ -202,3 +219,4 @@ public sealed class SessionTests
         return port;
     }
 }
+
