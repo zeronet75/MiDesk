@@ -35,6 +35,7 @@ public sealed class AppConfig
     public bool ClipboardSync { get; set; } = true;
     public bool ApplyRemoteInput { get; set; } = true;
     public bool ApplyRemoteClipboard { get; set; } = true;
+    public bool ApplySystemActions { get; set; } = true;
     public string DownloadDirectory { get; set; } = "";
     public bool TransmitSound { get; set; } = false;
     public bool Microphone { get; set; } = false;
@@ -42,6 +43,7 @@ public sealed class AppConfig
     public string AudioCaptureDevice { get; set; } = "";
 
     public string RecordingPath { get; set; } = "";
+    public string RecordingNamePrefix { get; set; } = "midesk";
     public bool RecordIncoming { get; set; } = false;
     public bool RecordOutgoing { get; set; } = false;
     public string ScreenshotPath { get; set; } = "";

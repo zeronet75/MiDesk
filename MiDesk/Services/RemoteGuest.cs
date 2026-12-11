@@ -28,6 +28,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action<string>? ShellOutput;
     public event Action<AudioFormatMsg>? AudioFormatReceived;
     public event Action<AudioPacket, byte[]>? AudioBlockReceived;
+    public event Action<SystemActionResult>? SystemActionResultReceived;
+    public event Action<string>? FileReceived;
 
     public static async Task<RemoteGuest> ConnectDirectAsync(string host, int port, string fingerprint,
         Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
@@ -63,6 +65,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     }
 
     private TcpClient? _tcp;
+    private FileStream? _incoming;
+    private string? _incomingPath;
 
     public async Task AttachAsync(Stream stream, Func<Task<string?>> passwordProvider,
         Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
@@ -202,6 +206,49 @@ public sealed class RemoteGuest : IAsyncDisposable
                             AudioBlockReceived?.Invoke(packet, env.Binary);
                         break;
                     }
+                    case "system_result":
+                    {
+                        var result = env.Get<SystemActionResult>();
+                        if (result is not null) SystemActionResultReceived?.Invoke(result);
+                        break;
+                    }
+                    case "file_start":
+                    {
+                        var start = env.Get<FileStartDto>();
+                        if (start is null) break;
+
+                        var directory = string.IsNullOrWhiteSpace(ConfigStore.Config.DownloadDirectory)
+                            ? Path.Combine(
+                                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                                "Downloads", "MiDesk")
+                            : ConfigStore.Config.DownloadDirectory;
+                        Directory.CreateDirectory(directory);
+
+                        _incoming?.Dispose();
+                        _incomingPath = Path.Combine(directory, Path.GetFileName(start.Name));
+                        _incoming = new FileStream(_incomingPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                        break;
+                    }
+                    case "file_chunk":
+                    {
+                        var chunk = env.Get<FileChunkDto>();
+                        if (_incoming is not null && chunk is not null && env.Binary is { Length: > 0 })
+                        {
+                            _incoming.Position = chunk.Offset;
+                            await _incoming.WriteAsync(env.Binary, ct);
+                        }
+                        break;
+                    }
+                    case "file_end":
+                    {
+                        if (_incoming is null) break;
+                        var path = _incomingPath;
+                        await _incoming.FlushAsync(ct);
+                        _incoming.Dispose();
+                        _incoming = null;
+                        if (path is not null) FileReceived?.Invoke(path);
+                        break;
+                    }
                     case "bye":
                         return;
                 }
@@ -257,6 +304,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     public Task SendMicStart() => SendAsync("mic_start", new { });
     public Task SendMicStop() => SendAsync("mic_stop", new { });
     public Task SendMicBlock(AudioPacket packet, byte[] pcm) => SendRawAsync("mic_block", packet, pcm);
+    public Task SendSystemAction(string action) => SendAsync("system_action", new SystemActionMsg { Action = action });
     private async Task SendRawAsync(string type, object? payload, byte[]? binary)
     {
         var s = _stream;
@@ -267,10 +315,17 @@ public sealed class RemoteGuest : IAsyncDisposable
         finally { _send.Release(); }
     }
 
-    public async Task SendFile(string path)
+    public Task SendFileRequest(string path) => SendAsync("file_get", new FileRequestDto { Path = path });
+
+    public async Task SendFile(string path, bool clipboard = false)
     {
         var info = new FileInfo(path);
-        await SendRawAsync("file_start", new FileStartDto { Name = info.Name, Size = info.Length }, null);
+        await SendRawAsync("file_start", new FileStartDto
+        {
+            Name = info.Name,
+            Size = info.Length,
+            Clipboard = clipboard
+        }, null);
 
         const int chunk = 4 * 1024 * 1024;
         var buffer = new byte[chunk];
@@ -294,6 +349,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         try { await Bye(); } catch { }
+        try { _incoming?.Dispose(); } catch { }
+        _incoming = null;
         _cts?.Cancel();
         _tcp?.Dispose();
         _stream?.Dispose();

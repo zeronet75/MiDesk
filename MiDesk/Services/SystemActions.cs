@@ -1,0 +1,68 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace MiDesk.Services;
+
+/// <summary>Acciones de sistema que el invitado puede solicitar si tiene permiso.</summary>
+public static class SystemActions
+{
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LockWorkStation();
+
+    [DllImport("sas.dll")]
+    private static extern void SendSAS([MarshalAs(UnmanagedType.Bool)] bool asUser);
+
+    public static (bool Ok, string Message) Execute(string action)
+    {
+        try
+        {
+            switch (action)
+            {
+                case "lock":
+                    return LockWorkStation()
+                        ? (true, "Puesto de trabajo bloqueado.")
+                        : (false, "No se pudo bloquear el puesto de trabajo.");
+
+                case "logoff":
+                    return Run("shutdown.exe", "/l", "Cerrando la sesión del usuario…");
+
+                case "restart":
+                    return Run("shutdown.exe", "/r /t 0", "Reiniciando el equipo remoto…");
+
+                case "switch_user":
+                    return Run("tsdiscon.exe", "", "Cambiando de usuario…");
+
+                case "elevate":
+                    Process.Start(new ProcessStartInfo("cmd.exe", "/c")
+                    {
+                        Verb = "runas",
+                        UseShellExecute = true,
+                        WindowStyle = ProcessWindowStyle.Minimized
+                    });
+                    return (true, "Solicitud de elevación enviada. Acepte el aviso UAC en el equipo remoto.");
+
+                case "sas":
+                    SendSAS(false);
+                    return (true, "Ctrl+Alt+Del enviado.");
+
+                default:
+                    return (false, "Acción no reconocida.");
+            }
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    private static (bool Ok, string Message) Run(string file, string arguments, string message)
+    {
+        var process = Process.Start(new ProcessStartInfo(file, arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+        return process is null ? (false, "No se pudo iniciar " + file) : (true, message);
+    }
+}

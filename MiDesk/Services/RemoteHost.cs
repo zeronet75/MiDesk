@@ -47,6 +47,15 @@ public sealed class AudioPacket
     public long TimestampMs { get; set; }
     public long Sequence { get; set; }
 }
+
+public sealed class SystemActionMsg { public string Action { get; set; } = ""; }
+
+public sealed class SystemActionResult
+{
+    public string Action { get; set; } = "";
+    public bool Ok { get; set; }
+    public string Message { get; set; } = "";
+}
 public sealed class RejectInfo { public string Reason { get; set; } = ""; }
 public sealed class AcceptedInfo
 {
@@ -57,8 +66,14 @@ public sealed class AcceptedInfo
 }
 public sealed class FrameInfo { public int Monitor { get; set; } public int Width { get; set; } public int Height { get; set; } }
 public sealed class ChatMsg { public string Text { get; set; } = ""; }
-public sealed class FileStartDto { public string Name { get; set; } = ""; public long Size { get; set; } }
+public sealed class FileStartDto
+{
+    public string Name { get; set; } = "";
+    public long Size { get; set; }
+    public bool Clipboard { get; set; }
+}
 public sealed class FileChunkDto { public long Offset { get; set; } }
+public sealed class FileRequestDto { public string Path { get; set; } = ""; }
 public sealed class InputEvent
 {
     public string Kind { get; set; } = "";
@@ -92,6 +107,7 @@ public sealed class HostSession
     public string RemoteAlias { get; set; } = "";
     public Permissions Permissions { get; set; } = new();
     public event Action<string>? ChatReceived;
+    public event Action<string, bool>? FilesReceived;
     public event Action? Closed;
 
     internal HostSession(Stream stream, SemaphoreSlim send)
@@ -116,6 +132,7 @@ public sealed class HostSession
     }
 
     internal void RaiseChat(string text) => ChatReceived?.Invoke(text);
+    internal void RaiseFiles(string path, bool clipboard) => FilesReceived?.Invoke(path, clipboard);
     internal void RaiseClosed() => Closed?.Invoke();
 }
 
@@ -125,7 +142,6 @@ public sealed class RemoteHost : IAsyncDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
-    private readonly SemaphoreSlim _sessionGate = new(1, 1);
 
     public event Action<IncomingRequest>? Incoming;
     public event Action<InputEvent>? InputReceived;
@@ -133,6 +149,8 @@ public sealed class RemoteHost : IAsyncDisposable
     public event Action<string>? ChatReceived;
     public event Action? SessionClosed;
     public event Action<bool>? PrivacyRequested;
+    public event Action<string>? SystemActionReceived;
+    public event Action<string, bool>? FilesReceived;
 
     /// <summary>Sesión activa (solo una a la vez) para chat del host y diagnósticos.</summary>
     public HostSession? ActiveSession { get; private set; }
@@ -140,7 +158,6 @@ public sealed class RemoteHost : IAsyncDisposable
     /// <summary>La UI indica si la ventana principal está visible (modo de acceso «visible»).</summary>
     public Func<bool>? HostVisible { get; set; }
     public string Endpoint => $"{NetUtil.LocalIPv4()}:{_config.ListenPort}";
-    public bool Busy => _sessionGate.CurrentCount == 0;
 
     public RemoteHost(AppConfig config) => _config = config;
 
@@ -257,15 +274,7 @@ public sealed class RemoteHost : IAsyncDisposable
             return;
         }
 
-        if (!_sessionGate.Wait(0, cts.Token))
-        {
-            await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "el equipo ya tiene una sesión activa" }, ct: cts.Token);
-            return;
-        }
-
-        try
-        {
-            cts.CancelAfter(Timeout.Infinite);
+        cts.CancelAfter(Timeout.Infinite);
 
             var session = new HostSession(stream, sendLock)
             {
@@ -387,6 +396,7 @@ public sealed class RemoteHost : IAsyncDisposable
 
             FileStream? incoming = null;
             string? incomingName = null;
+            var incomingClipboard = false;
 
             try
             {
@@ -449,6 +459,7 @@ public sealed class RemoteHost : IAsyncDisposable
                                         : _config.DownloadDirectory;
                                     Directory.CreateDirectory(dir);
                                     incomingName = Path.GetFileName(start.Name);
+                                    incomingClipboard = start.Clipboard;
                                     incoming = new FileStream(Path.Combine(dir, incomingName),
                                         FileMode.Create, FileAccess.Write, FileShare.None);
                                 }
@@ -474,12 +485,51 @@ public sealed class RemoteHost : IAsyncDisposable
                             if (incoming is not null)
                             {
                                 var name = incomingName;
+                                var path = Path.Combine(
+                                    string.IsNullOrWhiteSpace(_config.DownloadDirectory)
+                                        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MiDesk")
+                                        : _config.DownloadDirectory,
+                                    name ?? "archivo");
                                 await incoming.FlushAsync(sessionCts.Token);
                                 incoming.Dispose();
                                 incoming = null;
                                 session.RaiseChat($"[Archivo recibido: {name}]");
+                                session.RaiseFiles(path, incomingClipboard);
+                                FilesReceived?.Invoke(path, incomingClipboard);
+                                incomingClipboard = false;
                             }
                             break;
+                        case "file_get":
+                        {
+                            var request = env.Get<FileRequestDto>();
+                            if (request is null || !perms.FileManager || !File.Exists(request.Path)) break;
+
+                            try
+                            {
+                                var info = new FileInfo(request.Path);
+                                await SendAsync("file_start", new FileStartDto
+                                {
+                                    Name = info.Name,
+                                    Size = info.Length
+                                });
+
+                                await using var file = File.OpenRead(request.Path);
+                                var buffer = new byte[4 * 1024 * 1024];
+                                long offset = 0;
+                                int read;
+                                while ((read = await file.ReadAsync(buffer, sessionCts.Token)) > 0)
+                                {
+                                    await SendAsync("file_chunk", new FileChunkDto { Offset = offset }, buffer[..read]);
+                                    offset += read;
+                                }
+                                await SendAsync("file_end", new { });
+                            }
+                            catch (Exception ex)
+                            {
+                                Log.Write("Envío de archivo al invitado: " + ex.Message);
+                            }
+                            break;
+                        }
                         case "audio_start":
                             if (perms.Sound)
                             {
@@ -505,6 +555,52 @@ public sealed class RemoteHost : IAsyncDisposable
                             micPlayer?.Dispose();
                             micPlayer = null;
                             break;
+                        case "system_action":
+                        {
+                            var request = env.Get<SystemActionMsg>();
+                            if (request is null) break;
+
+                            var allowed = request.Action switch
+                            {
+                                "lock" or "logoff" or "switch_user" or "elevate" => perms.LockAccount,
+                                "restart" => perms.Restart,
+                                "sas" => perms.Sas,
+                                _ => false
+                            };
+
+                            if (!allowed)
+                            {
+                                await SendAsync("system_result", new SystemActionResult
+                                {
+                                    Action = request.Action,
+                                    Ok = false,
+                                    Message = "Permiso no concedido."
+                                });
+                                break;
+                            }
+
+                            SystemActionReceived?.Invoke(request.Action);
+
+                            if (!_config.ApplySystemActions)
+                            {
+                                await SendAsync("system_result", new SystemActionResult
+                                {
+                                    Action = request.Action,
+                                    Ok = true,
+                                    Message = "Acción simulada (pruebas)."
+                                });
+                                break;
+                            }
+
+                            var result = await Task.Run(() => SystemActions.Execute(request.Action));
+                            await SendAsync("system_result", new SystemActionResult
+                            {
+                                Action = request.Action,
+                                Ok = result.Ok,
+                                Message = result.Message
+                            });
+                            break;
+                        }
                         case "privacy":
                             var privacy = env.Get<PrivacyMsg>();
                             if (privacy is not null && perms.Privacy)
@@ -621,14 +717,9 @@ public sealed class RemoteHost : IAsyncDisposable
                 }
                 tunnels.Clear();
                 session.RaiseClosed();
-                ActiveSession = null;
+                if (ReferenceEquals(ActiveSession, session)) ActiveSession = null;
                 SessionClosed?.Invoke();
             }
-        }
-        finally
-        {
-            _sessionGate.Release();
-        }
     }
 
     private static void ApplyInput(InputEvent e, MonitorInfo m)
