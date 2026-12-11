@@ -8,21 +8,42 @@ namespace MiDesk;
 
 public partial class AddressBookWindow : Window
 {
-    private List<Contact> _contacts;
+    private List<Contact> _all;
     private Contact? _selected;
+    private bool _refreshing;
     private static readonly JsonSerializerOptions ExportOptions = new() { WriteIndented = true };
 
     public AddressBookWindow()
     {
         InitializeComponent();
-        _contacts = ConfigStore.LoadContacts();
+        _all = ConfigStore.LoadContacts();
         ReloadList();
     }
 
     private void ReloadList()
     {
+        var selectedBook = BookFilter.SelectedItem as string ?? "Todas";
+        var selectedTag = TagFilter.SelectedItem as string ?? "Todas";
+        _refreshing = true;
+        var books = new List<string> { "Todas" };
+        books.AddRange(AddressBookService.Books(_all));
+        BookFilter.ItemsSource = books;
+        BookFilter.SelectedItem = books.Contains(selectedBook, StringComparer.OrdinalIgnoreCase)
+            ? selectedBook
+            : "Todas";
+
+        var tags = new List<string> { "Todas" };
+        tags.AddRange(AddressBookService.TagPaths(_all));
+        TagFilter.ItemsSource = tags;
+        TagFilter.SelectedItem = tags.Contains(selectedTag, StringComparer.OrdinalIgnoreCase)
+            ? selectedTag
+            : "Todas";
+        _refreshing = false;
+
         ContactsList.Items.Clear();
-        foreach (var c in _contacts.OrderByDescending(c => c.Favorite).ThenBy(c => c.Display))
+        foreach (var c in AddressBookService.Filter(
+                         _all, BookFilter.SelectedItem as string, FilterBox.Text, TagFilter.SelectedItem as string)
+                     .OrderByDescending(c => c.Favorite).ThenBy(c => c.Display))
         {
             var panel = new StackPanel { Orientation = Orientation.Horizontal };
             panel.Children.Add(new TextBlock
@@ -36,9 +57,11 @@ public partial class AddressBookWindow : Window
             });
             var texts = new StackPanel();
             texts.Children.Add(new TextBlock { Text = c.Display, FontWeight = FontWeights.SemiBold });
+            var detail = $"{MainWindow.FormatId(c.Id)}   {c.Alias}";
+            if (!string.IsNullOrWhiteSpace(c.Book)) detail += $"   [{c.Book}]";
             texts.Children.Add(new TextBlock
             {
-                Text = $"{MainWindow.FormatId(c.Id)}   {c.Alias}",
+                Text = detail,
                 FontSize = 11,
                 Foreground = (System.Windows.Media.Brush)FindResource("Muted")
             });
@@ -54,6 +77,7 @@ public partial class AddressBookWindow : Window
         NameBox.Text = c.Name;
         IdBox.Text = c.Id;
         AliasBox.Text = c.Alias;
+        BookBox.Text = c.Book;
         MacBox.Text = c.Mac;
         TagsBox.Text = c.Tags;
         FavoriteBox.IsChecked = c.Favorite;
@@ -65,6 +89,9 @@ public partial class AddressBookWindow : Window
         NameBox.Text = "";
         IdBox.Text = "";
         AliasBox.Text = "";
+        BookBox.Text = BookFilter.SelectedItem as string is { } book && book != "Todas"
+            ? book
+            : "Personal";
         MacBox.Text = "";
         TagsBox.Text = "";
         FavoriteBox.IsChecked = false;
@@ -83,17 +110,18 @@ public partial class AddressBookWindow : Window
         if (_selected is null)
         {
             _selected = new Contact();
-            _contacts.Add(_selected);
+            _all.Add(_selected);
         }
 
         _selected.Name = NameBox.Text.Trim();
         _selected.Id = id;
         _selected.Alias = AliasBox.Text.Trim();
+        _selected.Book = string.IsNullOrWhiteSpace(BookBox.Text) ? "Personal" : BookBox.Text.Trim();
         _selected.Mac = MacBox.Text.Trim();
         _selected.Tags = TagsBox.Text.Trim();
         _selected.Favorite = FavoriteBox.IsChecked == true;
 
-        ConfigStore.SaveContacts(_contacts);
+        ConfigStore.SaveContacts(_all);
         ReloadList();
     }
 
@@ -102,11 +130,43 @@ public partial class AddressBookWindow : Window
         if (_selected is null) return;
         if (MessageBox.Show(this, $"¿Eliminar «{_selected.Display}»?", "MiDesk",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        _contacts.Remove(_selected);
+        _all.Remove(_selected);
         _selected = null;
-        ConfigStore.SaveContacts(_contacts);
+        ConfigStore.SaveContacts(_all);
         ReloadList();
         New_Click(sender, e);
+    }
+
+    private void BookFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_refreshing) ReloadList();
+    }
+
+    private void TagFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_refreshing) ReloadList();
+    }
+
+    private void FilterBox_TextChanged(object sender, TextChangedEventArgs e) => ReloadList();
+
+    private void NewBook_Click(object sender, RoutedEventArgs e)
+    {
+        var name = PromptWindow.Ask(this, "Nueva libreta", "Nombre de la libreta:");
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        var clean = name.Trim();
+        _refreshing = true;
+        var books = new List<string> { "Todas" };
+        books.AddRange(AddressBookService.Books(_all));
+        if (!books.Contains(clean, StringComparer.OrdinalIgnoreCase)) books.Add(clean);
+        BookFilter.ItemsSource = books;
+        BookFilter.SelectedItem = clean;
+        var tags = new List<string> { "Todas" };
+        tags.AddRange(AddressBookService.TagPaths(_all));
+        TagFilter.ItemsSource = tags;
+        TagFilter.SelectedItem = "Todas";
+        _refreshing = false;
+        BookBox.Text = clean;
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)
@@ -121,9 +181,9 @@ public partial class AddressBookWindow : Window
 
         try
         {
-            var json = JsonSerializer.Serialize(_contacts, ExportOptions);
+            var json = JsonSerializer.Serialize(_all, ExportOptions);
             File.WriteAllText(dialog.FileName, json);
-            MessageBox.Show(this, $"Exportados {_contacts.Count} contactos.", "MiDesk");
+            MessageBox.Show(this, $"Exportados {_all.Count} contactos.", "MiDesk");
         }
         catch (Exception ex)
         {
@@ -144,8 +204,8 @@ public partial class AddressBookWindow : Window
         {
             var imported = JsonSerializer.Deserialize<List<Contact>>(File.ReadAllText(dialog.FileName))
                            ?? new List<Contact>();
-            _contacts = AddressBookService.Merge(_contacts, imported);
-            ConfigStore.SaveContacts(_contacts);
+            _all = AddressBookService.Merge(_all, imported);
+            ConfigStore.SaveContacts(_all);
             ReloadList();
             MessageBox.Show(this, $"Importados {imported.Count} contactos (fusionados por ID).", "MiDesk");
         }

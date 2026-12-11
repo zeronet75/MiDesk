@@ -18,6 +18,22 @@
                     <Button Style="{StaticResource Btn}" Content="Importar" Click="Import_Click" Margin="0,0,6,0" />
                     <Button Style="{StaticResource Btn}" Content="Exportar" Click="Export_Click" />
                 </StackPanel>
+
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="BookFilter" Style="{StaticResource Cb}" SelectionChanged="BookFilter_SelectionChanged"
+                              ToolTip="Libreta" />
+                    <ComboBox x:Name="TagFilter" Grid.Column="1" Style="{StaticResource Cb}" Margin="6,0,0,0"
+                              SelectionChanged="TagFilter_SelectionChanged" ToolTip="Etiqueta jerárquica" />
+                    <Button Grid.Column="2" Style="{StaticResource Btn}" Content="Nueva libreta" Margin="6,0,0,0" Click="NewBook_Click" />
+                </Grid>
+
+                <TextBox x:Name="FilterBox" Style="{StaticResource Tb}" Margin="0,8,0,0"
+                         TextChanged="FilterBox_TextChanged" ToolTip="Filtrar por nombre, ID, alias, etiqueta o libreta" />
             </StackPanel>
             <ListBox x:Name="ContactsList" Style="{StaticResource ListB}" ItemContainerStyle="{StaticResource ListBI}"
                      SelectionChanged="ContactsList_SelectionChanged" />
@@ -34,6 +50,9 @@
 
             <TextBlock Text="Alias" Style="{StaticResource Hint}" Margin="0,0,0,4" />
             <TextBox x:Name="AliasBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />
+
+            <TextBlock Text="Libreta" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+            <TextBox x:Name="BookBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />
 
             <TextBlock Text="Dirección MAC (para Wake-On-LAN)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
             <TextBox x:Name="MacBox" Style="{StaticResource Tb}" Margin="0,0,0,10" />

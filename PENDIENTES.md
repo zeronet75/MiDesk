@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 56/56. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 60/60. Autoprueba: OK.
 
 ## Hecho
 
@@ -14,15 +14,14 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 56/56. Autoprueba: OK.
 - **Túnel TCP directo e inverso**, **proxy HTTP CONNECT (Basic)** aplicado al relay.
 - **Pizarra blanca** con overlay host y dibujo en el invitado.
 - Bandeja, minimizar a bandeja, autoarranque, notificaciones, reproductor de grabaciones y WOL.
-- Libreta con favoritos, WOL y **import/export JSON**.
+- Libreta con favoritos, WOL, **import/export JSON**, **multi-agenda** y **etiquetas jerárquicas** con filtros.
 
 ## Pendiente
 
 1. **VPN** real (driver TUN/WinTun) e **impresora virtual** (driver/port monitor). La impresión de archivos ya funciona.
 2. **Tema claro e idiomas** (solo oscuro/español).
 3. **Invitaciones y Noticias** reales (requieren backend de cuentas).
-4. **Libreta multi-agenda** y etiquetas jerárquicas.
-5. **Audio en grabación de pantalla**; la mezcla de micrófono requiere que haya audio remoto.
-6. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
-7. Proxy: solo Basic; NTLM no implementado.
-8. Cursor remoto: flecha sintética, no la forma real del puntero.
+4. **Audio en grabación de pantalla**; la mezcla de micrófono requiere que haya audio remoto.
+5. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
+6. Proxy: solo Basic; NTLM no implementado.
+7. Cursor remoto: flecha sintética, no la forma real del puntero.

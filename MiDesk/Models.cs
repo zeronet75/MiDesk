@@ -159,6 +159,7 @@ public sealed class Contact
     public string Name { get; set; } = "";
     public string Id { get; set; } = "";
     public string Alias { get; set; } = "";
+    public string Book { get; set; } = "Personal";
     public string Mac { get; set; } = "";
     public bool Favorite { get; set; }
     public string Tags { get; set; } = "";
