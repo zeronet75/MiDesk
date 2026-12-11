@@ -66,8 +66,13 @@
         </Grid>
 
         <Border Grid.Row="2" Background="{StaticResource Bg2}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0">
-            <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" Margin="10,0" VerticalAlignment="Center"
-                       Text="Conectando…" />
+            <Grid Margin="10,0">
+                <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" VerticalAlignment="Center"
+                           Text="Conectando…" />
+                <TextBlock x:Name="RecordingBadge" Text="● Grabando" Foreground="{StaticResource Accent}"
+                           FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"
+                           VerticalAlignment="Center" Visibility="Collapsed" />
+            </Grid>
         </Border>
     </Grid>
 </Window>

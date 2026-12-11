@@ -5,8 +5,8 @@
 - **.NET 11** (`net11.0-windows`), C# 14, **WPF** con interop WinForms (solo `Screen`, `FolderBrowserDialog`, `OpenFileDialog`).
 - Solución `MiDesk.slnx` con tres proyectos: `MiDesk` (app), `MiDesk.Relay` (servidor), `MiDesk.Tests` (xUnit).
 - **Nullable** habilitado. **`TreatWarningsAsErrors=true`**. Analizadores .NET (`latest-minimum`; tests `latest-recommended` con `CA1707` suprimido por nombres de test).
-- Dependencias de producción: BCL/WPF, **Vortice.DXGI / Vortice.Direct3D11 3.8.3** (MIT) para
-  captura DXGI y **NAudio 2.2.1** (MIT) para WASAPI. Cualquier otra debe justificarse y fijarse.
+- Dependencias de producción: BCL/WPF, **Vortice.DXGI/Direct3D11/MediaFoundation 3.8.3** (MIT)
+  para captura DXGI y MP4, y **NAudio 2.2.1** (MIT) para WASAPI. Cualquier otra se justifica y fija.
 - DPI: manifiesto `PerMonitorV2` (`MiDesk/app.manifest`); la captura e entrada usan píxeles físicos.
 
 ## Comandos

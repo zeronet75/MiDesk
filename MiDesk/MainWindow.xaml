@@ -200,8 +200,11 @@
                     <TextBlock x:Name="StatusBar" Style="{StaticResource Hint}" VerticalAlignment="Center"
                                Text="Iniciando…" />
                 </StackPanel>
-                <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" HorizontalAlignment="Right"
-                           VerticalAlignment="Center" Text="MiDesk 0.1" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="RecordingBadge" Text="● Grabando" Foreground="{StaticResource Accent}"
+                               FontWeight="SemiBold" FontSize="11" Margin="0,0,12,0" Visibility="Collapsed" />
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" VerticalAlignment="Center" Text="MiDesk 0.1" />
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -217,6 +220,8 @@
                             Content="🔒  Cambiar la contraseña de este puesto de trabajo…" Click="ChangePassword_Click" />
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
                             Content="📖  Libreta de direcciones" Click="OpenAddressBook_Click" />
+                    <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
+                            Content="⏺  Grabar pantalla" Click="RecordScreen_Click" />
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
                             Content="🎬  Grabaciones de sesión" Click="Recordings_Click" />
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"

@@ -19,6 +19,9 @@ C# + WPF (.NET 11). **Sin licencia, sin límites de tiempo ni de funciones.**
 - **Remote Shell**: CMD o PowerShell con salida en vivo.
 - **Audio bidireccional**: sonido del sistema (WASAPI loopback) y micrófono, normalizado a
   48 kHz/16 bits/estéreo, con selección de dispositivo y marcas de tiempo por bloque.
+- **Grabación MP4** (Media Foundation, H.264 + AAC) de la sesión o de la pantalla local,
+  con línea de tiempo sin deriva, aviso «● Grabando» y cierre correcto al parar o perder la sesión.
+  La pista de audio se incluye si el sonido remoto está activo al empezar a grabar (el micrófono no se mezcla).
 - **Permisos por sesión** (pantalla, control, portapapeles, archivos, etc.).
 - **Multimonitor**, calidad/FPS ajustables, pantalla completa.
 - **Chat**, **portapapeles** de texto, **transferencia de archivos** por trozos.
@@ -116,7 +119,6 @@ y la recepción de fotogramas, y escribe el resultado en
 
 ## Pendiente / no implementado
 
-- Grabación MP4 (Media Foundation) — integración en curso.
 - VPN (requiere driver TUN).
 - Impresora remota (requiere driver).
 - Inicio automático con Windows.

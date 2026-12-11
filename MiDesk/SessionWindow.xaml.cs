@@ -5,6 +5,8 @@ using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MiDesk.Services;
+using MiDesk.Services.Audio;
+using MiDesk.Services.Recording;
 using WinForms = System.Windows.Forms;
 
 namespace MiDesk;
@@ -14,6 +16,9 @@ public partial class SessionWindow : Window
     private readonly RemoteGuest _guest;
     private readonly AudioEngine _audioEngine;
     private PcmPlayer? _player;
+    private Mp4Recorder? _sessionRecorder;
+    private bool _recordingSession;
+    private string? _sessionRecordingPath;
     private readonly string _address;
     private readonly DispatcherTimer _clipTimer;
     private readonly DispatcherTimer _statusTimer;
@@ -38,6 +43,7 @@ public partial class SessionWindow : Window
 
         _guest.AudioFormatReceived += OnAudioFormat;
         _guest.AudioBlockReceived += OnAudioBlock;
+        _guest.FrameData += OnFrameData;
 
         RemoteName.Text = string.IsNullOrWhiteSpace(hostName) ? address : hostName;
         RemoteId.Text = MainWindow.FormatId(guest.HostId);
@@ -358,6 +364,7 @@ public partial class SessionWindow : Window
         ("Silenciar sonido remoto", StopRemoteAudio),
         ("Activar micrófono", StartMicrophone),
         ("Desactivar micrófono", StopMicrophone),
+        ("Grabar / detener sesión (MP4)", ToggleRecording),
         ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
         ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false)),
         ("VPN", () => NotAvailable("VPN")));
@@ -419,7 +426,100 @@ public partial class SessionWindow : Window
         StatusText.Text = $"Audio remoto: {format.Rate} Hz · {format.Bits} bits · {format.Channels} canales";
     });
 
-    private void OnAudioBlock(AudioPacket packet, byte[] pcm) => _player?.Add(pcm);
+    private void OnAudioBlock(AudioPacket packet, byte[] pcm)
+    {
+        _player?.Add(pcm);
+        if (_recordingSession) _sessionRecorder?.AddAudio(pcm);
+    }
+
+    private void OnFrameData(byte[] jpeg, FrameInfo info)
+    {
+        if (!_recordingSession) return;
+
+        try
+        {
+            var image = ScreenCapturer.DecodeJpeg(jpeg);
+            var width = image.PixelWidth;
+            var height = image.PixelHeight;
+            if ((width & 1) != 0 || (height & 1) != 0) return;
+
+            if (_sessionRecorder is null)
+            {
+                var directory = ConfigStore.Config.RecordingPath;
+                Directory.CreateDirectory(directory);
+                _sessionRecordingPath = Path.Combine(directory, $"sesion_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+
+                var withAudio = _player is not null;
+                _sessionRecorder = Mp4Recorder.TryCreate(_sessionRecordingPath, width, height,
+                    ConfigStore.Config.Fps, withAudio,
+                    message => Dispatcher.BeginInvoke(() => StatusText.Text = message));
+
+                if (_sessionRecorder is null)
+                {
+                    _recordingSession = false;
+                    Dispatcher.BeginInvoke(() => RecordingBadge.Visibility = Visibility.Collapsed);
+                    return;
+                }
+                if (withAudio) _sessionRecorder.AddAudio(new byte[AudioBlock.BlockBytes]);
+            }
+
+            var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+            var stride = width * 4;
+            var pixels = new byte[stride * height];
+            converted.CopyPixels(pixels, stride, 0);
+            _sessionRecorder.AddVideoFrame(pixels, width, height);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Grabación de sesión: " + ex.Message);
+        }
+    }
+
+    private void ToggleRecording()
+    {
+        if (_recordingSession)
+        {
+            StopRecording();
+            return;
+        }
+
+        var directory = ConfigStore.Config.RecordingPath;
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var root = Path.GetPathRoot(directory);
+            if (!string.IsNullOrEmpty(root))
+            {
+                var drive = new DriveInfo(root);
+                if (drive.AvailableFreeSpace < 200L * 1024 * 1024)
+                {
+                    MessageBox.Show(this, "Espacio libre insuficiente (mínimo 200 MB).", "MiDesk");
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            // sin comprobación de espacio
+        }
+
+        _recordingSession = true;
+        _sessionRecorder = null;
+        _sessionRecordingPath = null;
+        RecordingBadge.Visibility = Visibility.Visible;
+        StatusText.Text = "Grabando sesión…";
+    }
+
+    private void StopRecording()
+    {
+        _recordingSession = false;
+        RecordingBadge.Visibility = Visibility.Collapsed;
+        var path = _sessionRecordingPath;
+        _sessionRecorder?.Dispose();
+        _sessionRecorder = null;
+        StatusText.Text = path is null ? "Grabación detenida" : "Grabación guardada: " + path;
+    }
 
     private void StopRemoteAudio()
     {
@@ -469,6 +569,10 @@ public partial class SessionWindow : Window
     {
         _clipTimer.Stop();
         _statusTimer.Stop();
+
+        _recordingSession = false;
+        try { _sessionRecorder?.Dispose(); } catch { }
+        _sessionRecorder = null;
 
         _ = _guest.SendAudioStop();
         _ = _guest.SendMicStop();

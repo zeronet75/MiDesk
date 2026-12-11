@@ -16,6 +16,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     public List<MonitorDto> Monitors { get; } = new();
 
     public event Action<BitmapImage, FrameInfo>? FrameReceived;
+    public event Action<byte[], FrameInfo>? FrameData;
     public event Action<string>? ChatReceived;
     public event Action<string>? ClipboardReceived;
     public event Action? Disconnected;
@@ -137,6 +138,7 @@ public sealed class RemoteGuest : IAsyncDisposable
                             var img = ScreenCapturer.DecodeJpeg(env.Binary);
                             var info = env.Get<FrameInfo>() ?? new FrameInfo();
                             FrameReceived?.Invoke(img, info);
+                            FrameData?.Invoke(env.Binary, info);
                         }
                         break;
                     case "monitors":

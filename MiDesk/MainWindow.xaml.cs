@@ -12,6 +12,7 @@ public partial class MainWindow : Window
     public static MainWindow? Instance { get; private set; }
     private readonly ObservableCollection<Contact> _contacts = new();
     private List<RecentSession> _recents = new();
+    private ScreenRecorder? _screenRecorder;
 
     public MainWindow()
     {
@@ -408,6 +409,71 @@ public partial class MainWindow : Window
         var w = new AddressBookWindow { Owner = this };
         w.ShowDialog();
         LoadFavorites();
+    }
+
+    private void RecordScreen_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+
+        if (_screenRecorder is not null)
+        {
+            var file = _screenRecorder.Path;
+            _screenRecorder.Dispose();
+            _screenRecorder = null;
+            RecordingBadge.Visibility = Visibility.Collapsed;
+            StatusBar.Text = "Grabación guardada: " + file;
+            return;
+        }
+
+        var monitors = ScreenCapturer.Monitors;
+        var monitor = monitors.Count > 0 ? monitors[0] : null;
+        if (monitor is null)
+        {
+            MessageBox.Show(this, "No se encontró ningún monitor.", "MiDesk");
+            return;
+        }
+
+        var directory = ConfigStore.Config.RecordingPath;
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var root = Path.GetPathRoot(directory);
+            if (!string.IsNullOrEmpty(root))
+            {
+                var drive = new DriveInfo(root);
+                if (drive.AvailableFreeSpace < 200L * 1024 * 1024)
+                {
+                    MessageBox.Show(this, "Espacio libre insuficiente (mínimo 200 MB).", "MiDesk");
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            // sin comprobación de espacio
+        }
+
+        var path = Path.Combine(directory, $"pantalla_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+
+        try
+        {
+            _screenRecorder = new ScreenRecorder(path, monitor, ConfigStore.Config.Fps,
+                message => Dispatcher.BeginInvoke(() => StatusBar.Text = message));
+            RecordingBadge.Visibility = Visibility.Visible;
+            StatusBar.Text = "Grabando pantalla…";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "MiDesk");
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _screenRecorder?.Dispose();
+        _screenRecorder = null;
+        base.OnClosed(e);
     }
 
     private void Recordings_Click(object sender, RoutedEventArgs e)
