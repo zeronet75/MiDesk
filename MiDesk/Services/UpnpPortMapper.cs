@@ -1,0 +1,211 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Xml.Linq;
+
+namespace MiDesk.Services;
+
+/// <summary>
+/// Mapea el puerto TCP directo con UPnP IGD (WANIPConnection/WANPPPConnection).
+/// Si el router no lo soporta, devuelve null y MiDesk sigue usando el relay.
+/// </summary>
+public static class UpnpPortMapper
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(4) };
+
+    public static async Task<UpnpMapping?> TryMapAsync(int localPort, string localIp,
+        CancellationToken ct = default)
+    {
+        if (localPort is <= 0 or > 65535 || string.IsNullOrWhiteSpace(localIp)) return null;
+
+        foreach (var location in await DiscoverAsync(ct))
+        {
+            try
+            {
+                var xml = await Http.GetStringAsync(location, ct);
+                var document = XDocument.Parse(xml);
+                var service = FindService(document, new Uri(location));
+                if (service is null) continue;
+
+                var externalIp = await GetExternalIpAsync(service, ct);
+                if (!await AddMappingAsync(service, localPort, localIp, ct))
+                {
+                    // Algunos routers devuelven conflicto si ya existe; se reintenta tras borrar.
+                    await DeleteMappingAsync(service, localPort, ct);
+                    if (!await AddMappingAsync(service, localPort, localIp, ct)) continue;
+                }
+
+                Log.Write($"UPnP: {localIp}:{localPort} publicado como {externalIp}:{localPort}");
+                return new UpnpMapping(service, localPort, externalIp);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("UPnP: " + ex.Message);
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<List<string>> DiscoverAsync(CancellationToken ct)
+    {
+        var locations = new List<string>();
+        try
+        {
+            using var udp = new System.Net.Sockets.UdpClient(0);
+            var request = Encoding.ASCII.GetBytes(
+                "M-SEARCH * HTTP/1.1\r\n" +
+                "HOST: 239.255.255.250:1900\r\n" +
+                "MAN: \"ssdp:discover\"\r\n" +
+                "MX: 2\r\n" +
+                "ST: ssdp:all\r\n" +
+                "USER-AGENT: MiDesk/1.0 UPnP/1.1\r\n\r\n");
+            await udp.SendAsync(request, new IPEndPoint(IPAddress.Parse("239.255.255.250"), 1900), ct);
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            while (!timeout.IsCancellationRequested)
+            {
+                try
+                {
+                    var response = await udp.ReceiveAsync(timeout.Token);
+                    var text = Encoding.ASCII.GetString(response.Buffer);
+                    foreach (var line in text.Split("\r\n"))
+                    {
+                        if (!line.StartsWith("LOCATION:", StringComparison.OrdinalIgnoreCase)) continue;
+                        var location = line["LOCATION:".Length..].Trim();
+                        if (!locations.Contains(location, StringComparer.OrdinalIgnoreCase))
+                            locations.Add(location);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("UPnP SSDP: " + ex.Message);
+        }
+
+        return locations;
+    }
+
+    internal static UpnpService? FindService(XDocument document, Uri location)
+    {
+        foreach (var service in document.Descendants().Where(element => element.Name.LocalName == "service"))
+        {
+            var type = service.Elements().FirstOrDefault(element => element.Name.LocalName == "serviceType")?.Value;
+            var control = service.Elements().FirstOrDefault(element => element.Name.LocalName == "controlURL")?.Value;
+            if (string.IsNullOrWhiteSpace(type) || string.IsNullOrWhiteSpace(control)) continue;
+            if (!type.Contains("WANIPConnection", StringComparison.OrdinalIgnoreCase) &&
+                !type.Contains("WANPPPConnection", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (!Uri.TryCreate(location, control, out var controlUri)) continue;
+            return new UpnpService(controlUri, type);
+        }
+
+        return null;
+    }
+
+    private static async Task<string> GetExternalIpAsync(UpnpService service, CancellationToken ct)
+    {
+        const string body =
+            "<?xml version=\"1.0\"?>" +
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+            "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
+            "<u:GetExternalIPAddress xmlns:u=\"{0}\"></u:GetExternalIPAddress>" +
+            "</s:Body></s:Envelope>";
+        var response = await PostAsync(service, "GetExternalIPAddress",
+            string.Format(body, service.ServiceType), ct);
+        if (response is null) return "";
+        var document = XDocument.Parse(response);
+        return document.Descendants()
+            .FirstOrDefault(element => element.Name.LocalName == "NewExternalIPAddress")?.Value ?? "";
+    }
+
+    private static async Task<bool> AddMappingAsync(UpnpService service, int port, string localIp,
+        CancellationToken ct)
+    {
+        const string body =
+            "<?xml version=\"1.0\"?>" +
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+            "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
+            "<u:AddPortMapping xmlns:u=\"{0}\">" +
+            "<NewRemoteHost></NewRemoteHost><NewExternalPort>{1}</NewExternalPort>" +
+            "<NewProtocol>TCP</NewProtocol><NewInternalPort>{1}</NewInternalPort>" +
+            "<NewInternalClient>{2}</NewInternalClient><NewEnabled>1</NewEnabled>" +
+            "<NewPortMappingDescription>MiDesk</NewPortMappingDescription>" +
+            "<NewLeaseDuration>0</NewLeaseDuration>" +
+            "</u:AddPortMapping></s:Body></s:Envelope>";
+        var response = await PostAsync(service, "AddPortMapping",
+            string.Format(body, service.ServiceType, port, localIp), ct);
+        return response is not null;
+    }
+
+    private static async Task DeleteMappingAsync(UpnpService service, int port, CancellationToken ct)
+    {
+        const string body =
+            "<?xml version=\"1.0\"?>" +
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+            "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
+            "<u:DeletePortMapping xmlns:u=\"{0}\">" +
+            "<NewRemoteHost></NewRemoteHost><NewExternalPort>{1}</NewExternalPort>" +
+            "<NewProtocol>TCP</NewProtocol>" +
+            "</u:DeletePortMapping></s:Body></s:Envelope>";
+        await PostAsync(service, "DeletePortMapping", string.Format(body, service.ServiceType, port), ct);
+    }
+
+    private static async Task<string?> PostAsync(UpnpService service, string action, string body,
+        CancellationToken ct)
+    {
+        using var content = new StringContent(body, Encoding.UTF8, "text/xml");
+        content.Headers.TryAddWithoutValidation("SOAPACTION", $"\"{service.ServiceType}#{action}\"");
+        using var response = await Http.PostAsync(service.ControlUri, content, ct);
+        var text = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode || text.Contains("UPnPError", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return text;
+    }
+}
+
+internal sealed record UpnpService(Uri ControlUri, string ServiceType);
+
+public sealed class UpnpMapping : IPortMapping
+{
+    private readonly UpnpService _service;
+    private readonly int _port;
+    private int _disposed;
+
+    internal UpnpMapping(UpnpService service, int port, string externalIp)
+    {
+        _service = service;
+        _port = port;
+        ExternalIp = externalIp;
+    }
+
+    public string ExternalIp { get; }
+    public int ExternalPort => _port;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try
+        {
+            using var content = new StringContent(
+                "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+                "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
+                $"<u:DeletePortMapping xmlns:u=\"{_service.ServiceType}\">" +
+                "<NewRemoteHost></NewRemoteHost><NewExternalPort>{_port}</NewExternalPort>" +
+                "<NewProtocol>TCP</NewProtocol></u:DeletePortMapping></s:Body></s:Envelope>",
+                Encoding.UTF8, "text/xml");
+            content.Headers.TryAddWithoutValidation("SOAPACTION",
+                $"\"{_service.ServiceType}#DeletePortMapping\"");
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            await http.PostAsync(_service.ControlUri, content);
+        }
+        catch { }
+    }
+}

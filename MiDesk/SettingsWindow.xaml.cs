@@ -184,6 +184,11 @@ public partial class SettingsWindow : Window
         Text("Usuario proxy", () => _cfg.ProxyUser, v => _cfg.ProxyUser = v.Trim());
         Text("Contraseña proxy", () => _cfg.ProxyPassword, v => _cfg.ProxyPassword = v);
         Note("Se usa CONNECT con negociación automática: NTLMv2 si el proxy lo ofrece y Basic en caso contrario.");
+
+        Section("P2P directo");
+        Check("Abrir el puerto directo con UPnP (si el router lo permite)",
+            () => _cfg.P2pUpnp, v => _cfg.P2pUpnp = v);
+        Note("Si el router no lo permite, se usará el relay. El mapeo se elimina al salir.");
     }
 
     private void BuildWol()

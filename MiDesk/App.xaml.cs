@@ -13,6 +13,7 @@ public partial class App : Application
     public static PrivacyOverlay Privacy { get; } = new();
     public static TrayService? Tray { get; private set; }
     public static WhiteboardOverlay Whiteboard { get; } = new();
+    public static IPortMapping? PortMapping { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -66,6 +67,29 @@ public partial class App : Application
         Relay = new RelayClient(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
         Relay.Start();
 
+        if (ConfigStore.Config.P2pUpnp)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    IPortMapping? mapping = await UpnpPortMapper.TryMapAsync(
+                        ConfigStore.Config.ListenPort, NetUtil.LocalIPv4());
+                    mapping ??= await NatPmpPortMapper.TryMapAsync(ConfigStore.Config.ListenPort);
+                    if (mapping is not null)
+                    {
+                        PortMapping = mapping;
+                        Relay.AdvertisedPort = mapping.ExternalPort;
+                        Log.Write($"P2P: puerto {mapping.ExternalPort} mapeado ({mapping.ExternalIp}).");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("UPnP: " + ex.Message);
+                }
+            });
+        }
+
         Discovery = new DiscoveryService(ConfigStore.Config);
         Discovery.Start();
 
@@ -87,6 +111,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         try { Tray?.Dispose(); } catch { }
+        try { PortMapping?.DisposeAsync().AsTask().Wait(1000); } catch { }
         try { Whiteboard.Dispose(); } catch { }
         try { Privacy.Dispose(); } catch { }
         try { Relay?.DisposeAsync().AsTask().Wait(800); } catch { }

@@ -209,6 +209,11 @@ public static class LocalizationService
         ["Salida del sistema (loopback)"] = "System output (loopback)",
         ["Se usa CONNECT con negociación automática: NTLMv2 si el proxy lo ofrece y Basic en caso contrario."] =
             "CONNECT is used with automatic negotiation: NTLMv2 if the proxy offers it, otherwise Basic.",
+        ["P2P directo"] = "Direct P2P",
+        ["Abrir el puerto directo con UPnP (si el router lo permite)"] =
+            "Open the direct port with UPnP (if the router allows it)",
+        ["Si el router no lo permite, se usará el relay. El mapeo se elimina al salir."] =
+            "If the router does not allow it, the relay will be used. The mapping is removed on exit.",
         ["Se usa el dispositivo elegido en Audio. Si no hay ninguno disponible, el vídeo se graba sin pista de audio."] =
             "The device selected in Audio is used. If none is available, video is recorded without an audio track.",
         ["Secreto (base32)"] = "Secret (base32)",

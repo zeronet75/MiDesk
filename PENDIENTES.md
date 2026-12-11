@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 93/93. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 96/96. Autoprueba: OK.
 
 ## Hecho
 
@@ -31,9 +31,10 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 93/93. Autoprueba: OK.
 1. **VPN** real (driver TUN/WinTun) e **impresora virtual** (driver/port monitor). La impresión de archivos ya funciona.
 2. **Invitaciones y Noticias** reales (requieren backend de cuentas).
 3. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
-4. **P2P propio — FASE 1 HECHA; FASE 2 PENDIENTE** (aprobado):
-   - Hecho: `REG` publica puerto directo e IP LAN; el relay responde `CANDIDATES` con huella y endpoint;
+4. **P2P propio — FASES 1 Y 2a HECHAS; FASE 2b PENDIENTE** (aprobado):
+   - Fase 1: `REG` publica puerto directo e IP LAN; el relay responde `CANDIDATES` con huella y endpoint;
      el invitado intenta TLS directo con fijado de huella y cae al relay si falla.
-   - Pendiente: STUN/UPnP, **UDP hole punching**/TCP simultáneo, keepalive, pruebas con NAT/CGNAT reales.
-   - Criterios: conexión directa cuando la red lo permita, relay cuando no, sin regresión de seguridad.
+   - Fase 2a: mapeo automático con **UPnP IGD** y **NAT-PMP**, opción `P2pUpnp` (desactivada por defecto),
+     y borrado del mapeo al salir. Probado en una red con doble NAT: puerto 7070 accesible desde internet.
+   - Pendiente 2b: STUN, **UDP hole punching**/TCP simultáneo, keepalive, pruebas con NAT/CGNAT reales.
    - Implementación propia; no copiar código ni usar la red de AnyDesk/RustDesk.

@@ -23,6 +23,10 @@ public sealed class RelayClient : IAsyncDisposable
     public bool Enabled => !string.IsNullOrWhiteSpace(_config.RelayHost) && _config.RelayPort > 0;
     public string Endpoint => $"{_config.RelayHost}:{_config.RelayPort}";
     public bool Connected => Volatile.Read(ref _status) == 1;
+
+    /// <summary>Puerto directo publicado (puede diferir del local si UPnP lo remapea).</summary>
+    public int AdvertisedPort { get; set; }
+
     public event Action? StatusChanged;
 
     public void Start()
@@ -47,8 +51,9 @@ public sealed class RelayClient : IAsyncDisposable
             try
             {
                 s = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+                var advertisedPort = AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort;
                 await NetUtil.WriteLineAsync(s,
-                    $"REG {_config.Id} {SecureTransport.LocalFingerprint} {_config.ListenPort} {NetUtil.LocalIPv4()}", ct);
+                    $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()}", ct);
                 SetStatus(true);
                 Log.Write($"Relay conectado ({Endpoint}) como {_config.Id}");
 
