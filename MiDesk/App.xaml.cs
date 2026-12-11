@@ -82,6 +82,9 @@ public partial class App : Application
                         Relay.AdvertisedPort = mapping.ExternalPort;
                         Log.Write($"P2P: puerto {mapping.ExternalPort} mapeado ({mapping.ExternalIp}).");
                     }
+
+                    var nat = await NatTypeDetector.DetectAsync();
+                    Log.Write($"P2P: NAT {nat}.");
                 }
                 catch (Exception ex)
                 {
