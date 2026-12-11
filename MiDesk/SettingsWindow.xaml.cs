@@ -157,7 +157,12 @@ public partial class SettingsWindow : Window
                 _ => "Reconocer automáticamente"
             },
             v => _cfg.ProxyMode = v.StartsWith("Desactivar") ? "off" : v.StartsWith("Determinar") ? "manual" : "auto");
-        Note("La configuración de proxy no se aplica en esta versión; las conexiones son directas o por relay.");
+        Text("Servidor proxy", () => _cfg.ProxyServer, v => _cfg.ProxyServer = v.Trim());
+        Text("Puerto proxy", () => _cfg.ProxyPort.ToString(),
+            v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.ProxyPort = p; });
+        Text("Usuario proxy", () => _cfg.ProxyUser, v => _cfg.ProxyUser = v.Trim());
+        Text("Contraseña proxy", () => _cfg.ProxyPassword, v => _cfg.ProxyPassword = v);
+        Note("Se usa CONNECT con autenticación Basic; NTLM no está implementado.");
     }
 
     private void BuildWol()

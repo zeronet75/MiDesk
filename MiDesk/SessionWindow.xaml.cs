@@ -17,6 +17,7 @@ public partial class SessionWindow : Window
     private readonly AudioEngine _audioEngine;
     private PcmPlayer? _player;
     private Mp4Recorder? _sessionRecorder;
+    private readonly PcmMixer _mixer = new();
     private bool _recordingSession;
     private string? _sessionRecordingPath;
     private bool _whiteboardActive;
@@ -40,8 +41,14 @@ public partial class SessionWindow : Window
         _address = address;
 
         _audioEngine = new AudioEngine();
-        _audioEngine.MicrophoneBlock += block => _ = _guest.SendMicBlock(
-            new AudioPacket { TimestampMs = block.TimestampMs, Sequence = block.Sequence }, block.Pcm);
+        _audioEngine.MicrophoneBlock += block =>
+        {
+            _ = _guest.SendMicBlock(
+                new AudioPacket { TimestampMs = block.TimestampMs, Sequence = block.Sequence }, block.Pcm);
+
+            if (_recordingSession && _sessionRecorder is not null)
+                _mixer.AddMicrophone(block.Pcm);
+        };
         _audioEngine.Status += message => Dispatcher.BeginInvoke(() => StatusText.Text = message);
 
         _guest.AudioFormatReceived += OnAudioFormat;
@@ -482,7 +489,11 @@ public partial class SessionWindow : Window
     private void OnAudioBlock(AudioPacket packet, byte[] pcm)
     {
         _player?.Add(pcm);
-        if (_recordingSession) _sessionRecorder?.AddAudio(pcm);
+        if (_recordingSession && _sessionRecorder is not null)
+        {
+            var mixed = _mixer.AddHost(pcm);
+            if (mixed is not null) _sessionRecorder.AddAudio(mixed);
+        }
     }
 
     private void OnFrameData(byte[] jpeg, FrameInfo info)
@@ -502,7 +513,7 @@ public partial class SessionWindow : Window
                 _sessionRecordingPath = RecordingPaths.Build(directory,
                     ConfigStore.Config.RecordingNamePrefix, "sesion");
 
-                var withAudio = _player is not null;
+                var withAudio = _player is not null || ConfigStore.Config.TransmitSound || ConfigStore.Config.Microphone;
                 _sessionRecorder = Mp4Recorder.TryCreate(_sessionRecordingPath, width, height,
                     ConfigStore.Config.Fps, withAudio,
                     message => Dispatcher.BeginInvoke(() => StatusText.Text = message));
@@ -658,6 +669,7 @@ public partial class SessionWindow : Window
         _recordingSession = true;
         _sessionRecorder = null;
         _sessionRecordingPath = null;
+        _mixer.Clear();
         RecordingBadge.Visibility = Visibility.Visible;
         StatusText.Text = "Grabando sesión…";
     }

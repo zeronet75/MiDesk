@@ -43,12 +43,10 @@ public sealed class RelayClient : IAsyncDisposable
     {
         while (!ct.IsCancellationRequested)
         {
-            TcpClient? tcp = null;
+            Stream? s = null;
             try
             {
-                tcp = new TcpClient();
-                await tcp.ConnectAsync(_config.RelayHost, _config.RelayPort, ct);
-                var s = tcp.GetStream();
+                s = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
                 await NetUtil.WriteLineAsync(s, $"REG {_config.Id} {SecureTransport.LocalFingerprint}", ct);
                 SetStatus(true);
                 Log.Write($"Relay conectado ({Endpoint}) como {_config.Id}");
@@ -69,7 +67,7 @@ public sealed class RelayClient : IAsyncDisposable
             finally
             {
                 SetStatus(false);
-                tcp?.Dispose();
+                s?.Dispose();
             }
 
             try { await Task.Delay(3000, ct); } catch { }
@@ -80,12 +78,10 @@ public sealed class RelayClient : IAsyncDisposable
     {
         try
         {
-            var tcp = new TcpClient();
-            await tcp.ConnectAsync(_config.RelayHost, _config.RelayPort, ct);
-            var s = tcp.GetStream();
-            await NetUtil.WriteLineAsync(s, $"PAIR {token}", ct);
-            await _onIncoming(s, "relay:" + token);
-            tcp.Dispose();
+            var stream = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+            await NetUtil.WriteLineAsync(stream, $"PAIR {token}", ct);
+            await _onIncoming(stream, "relay:" + token);
+            stream.Dispose();
         }
         catch (Exception ex) { Log.Write("Relay RING: " + ex.Message); }
     }
@@ -96,11 +92,9 @@ public sealed class RelayClient : IAsyncDisposable
     /// </summary>
     public async Task<(Stream Stream, string Fingerprint)> ConnectAsync(string id, CancellationToken ct)
     {
-        using var signal = new TcpClient();
-        await signal.ConnectAsync(_config.RelayHost, _config.RelayPort, ct);
-        var ss = signal.GetStream();
-        await NetUtil.WriteLineAsync(ss, $"CONNECT {id}", ct);
-        var line = await NetUtil.ReadLineAsync(ss, ct);
+        using var signal = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+        await NetUtil.WriteLineAsync(signal, $"CONNECT {id}", ct);
+        var line = await NetUtil.ReadLineAsync(signal, ct);
 
         if (!line.StartsWith("PAIRED ", StringComparison.Ordinal))
             throw new InvalidOperationException(line == "OFFLINE"
@@ -113,13 +107,9 @@ public sealed class RelayClient : IAsyncDisposable
         if (!SecureTransport.IsValidFingerprint(fingerprint))
             throw new InvalidOperationException("El relay no publicó una huella de certificado válida.");
 
-        signal.Dispose();
-
-        var data = new TcpClient();
-        await data.ConnectAsync(_config.RelayHost, _config.RelayPort, ct);
-        var ds = data.GetStream();
-        await NetUtil.WriteLineAsync(ds, $"PAIR {token}", ct);
-        return (ds, fingerprint);
+        var data = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+        await NetUtil.WriteLineAsync(data, $"PAIR {token}", ct);
+        return (data, fingerprint);
     }
 
     public async ValueTask DisposeAsync()

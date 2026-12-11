@@ -1,33 +1,28 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0 errores/0 avisos. Tests: 47/47. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 56/56. Autoprueba: OK.
 
-## Hecho y verificado
+## Hecho
 
-- **Bloque 1**: acciones de sistema (lock, logoff, restart, switch_user, elevate, sas) con permisos y modo simulado.
-- **Bloque 2**: transferencia invitado→host, host→invitado (`file_get`), portapapeles de archivos y permiso Print.
-- **Bloque 3**: bandeja con menú, minimizar a bandeja, `--tray`, autoarranque HKCU Run, notificaciones de conexión.
-- **Bloque 5**: reproductor de grabaciones MP4 integrado y Wake-On-LAN desde la libreta.
-- **Bloque 6 (parcial)**: impresión remota de archivos en la impresora del host (permiso `Print`).
-- Audio WASAPI (loopback + micrófono), normalización 48k/16/2, selección de dispositivo y notificaciones.
-- Grabación MP4 H.264+AAC (sesión y pantalla), línea de tiempo sin deriva, aviso «● Grabando», cierre al parar/cerrar/perder sesión, prefijo de nombre, espacio libre y parada abrupta probada.
-- 2FA TOTP, modo privacidad, TLS con pinning, permisos aplicados, multi-sesión, ViewMode, micrófono y grabación automática entrante/saliente.
+- Conexión directa/relay, TLS con pinning, 2FA, permisos por sesión y multi-sesión.
+- Pantalla DXGI con GDI de respaldo, multi-monitor, DPI y **cursor remoto dibujado**.
+- Teclado/ratón, multi-monitor, calidad/FPS, ViewMode.
+- Chat, portapapeles de texto y **archivos bidireccionales + portapapeles de archivos**.
+- Audio WASAPI (loopback + micrófono), selección de dispositivo y **mezcla de micrófono en la grabación**.
+- Grabación MP4 H.264+AAC de sesión y pantalla, aviso «● Grabando», cierre y parada abrupta.
+- Acciones de sistema (lock/logoff/restart/switch/elevate/sas) e **impresión remota de archivos**.
+- **Túnel TCP directo e inverso**, **proxy HTTP CONNECT (Basic)** aplicado al relay.
+- **Pizarra blanca** con overlay host y dibujo en el invitado.
+- Bandeja, minimizar a bandeja, autoarranque, notificaciones, reproductor de grabaciones y WOL.
+- Libreta con favoritos, WOL y **import/export JSON**.
 
-## Pendiente (no hecho)
+## Pendiente
 
-1. **Bloque 4**: túnel TCP inverso (la **pizarra blanca** ya está hecha: protocolo, overlay host click-through, dibujo en el invitado y permiso con tests).
-2. **Bloque 6**: VPN real (requiere driver TUN/WinTun; alternativa SOCKS5 no implementada) e impresora virtual (la impresión de archivos sí funciona).
-3. **Tema claro e idiomas**: solo oscuro/español.
-4. **Proxy aplicado**: ajustes presentes, no usados por el transporte.
-5. **Cursor remoto en DXGI**: no se dibuja el puntero del host.
-6. **Libreta**: una sola agenda; sin grupos/etiquetas jerárquicas ni import/export.
-7. **Invitaciones y Noticias**: pestañas estáticas (requieren backend de cuentas).
-8. **Grabación**: el micrófono no se mezcla y la grabación de pantalla no lleva audio.
-9. **Portabilidad Linux**: WPF/Win32 impiden compilar en Ubuntu; requeriría `MiDesk.Core` + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay sí es portable.
-
-## Evidencia
-
-- `dotnet build MiDesk.slnx` → 0/0.
-- `dotnet test` → 47 superados.
-- `MiDesk.exe --selftest` → SELFTEST OK, 2 monitores, 23 fotogramas.
-- Commits: 31c60d7, b32642c, d818a1d, 85d5064, 8c020e0, 90fd968, dedd0db, a4b37b4, 0c62337, be9601b, 6bc52de (y anteriores).
+1. **VPN** real (driver TUN/WinTun) e **impresora virtual** (driver/port monitor). La impresión de archivos ya funciona.
+2. **Tema claro e idiomas** (solo oscuro/español).
+3. **Invitaciones y Noticias** reales (requieren backend de cuentas).
+4. **Libreta multi-agenda** y etiquetas jerárquicas.
+5. **Audio en grabación de pantalla**; la mezcla de micrófono requiere que haya audio remoto.
+6. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
+7. Proxy: solo Basic; NTLM no implementado.
+8. Cursor remoto: flecha sintética, no la forma real del puntero.

@@ -25,6 +25,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action<string, string>? TunnelError;
     public event Action<string, byte[]>? TunnelData;
     public event Action<string>? TunnelClosed;
+    public event Action<string>? ReverseTunnelConnectionReceived;
+    public event Action<string, string>? ReverseTunnelError;
     public event Action<string>? ShellOutput;
     public event Action<AudioFormatMsg>? AudioFormatReceived;
     public event Action<AudioPacket, byte[]>? AudioBlockReceived;
@@ -187,6 +189,18 @@ public sealed class RemoteGuest : IAsyncDisposable
                         if (message is not null) TunnelClosed?.Invoke(message.Id);
                         break;
                     }
+                    case "rtunnel_conn":
+                    {
+                        var message = env.Get<TunnelIdMsg>();
+                        if (message is not null) ReverseTunnelConnectionReceived?.Invoke(message.Id);
+                        break;
+                    }
+                    case "rtunnel_error":
+                    {
+                        var message = env.Get<ReverseTunnelErrorMsg>();
+                        if (message is not null) ReverseTunnelError?.Invoke(message.Id, message.Message);
+                        break;
+                    }
                     case "shell_output":
                     {
                         var message = env.Get<ShellOutputMsg>();
@@ -290,6 +304,12 @@ public sealed class RemoteGuest : IAsyncDisposable
 
     public Task SendTunnelClose(string id) =>
         SendAsync("tunnel_close", new TunnelIdMsg { Id = id });
+
+    public Task SendReverseTunnelStart(string id, int listenPort) =>
+        SendAsync("rtunnel_start", new ReverseTunnelStartMsg { Id = id, ListenPort = listenPort });
+
+    public Task SendReverseTunnelStop(string id) =>
+        SendAsync("rtunnel_stop", new TunnelIdMsg { Id = id });
 
     public Task SendShellStart(string shell) =>
         SendAsync("shell_start", new ShellMsg { Shell = shell });

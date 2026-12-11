@@ -1,14 +1,20 @@
 <Window x:Class="MiDesk.TunnelWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Túnel TCP" Width="540" Height="380" ResizeMode="NoResize"
+        Title="Túnel TCP" Width="540" Height="470" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Background="{StaticResource Bg}" ShowInTaskbar="False">
     <StackPanel Margin="18">
         <TextBlock Text="Túnel TCP" Style="{StaticResource H1}" />
         <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,0"
                    Text="Reenvía un puerto local (solo 127.0.0.1) a un destino accesible desde el host. Requiere el permiso «Crear túneles TCP»." />
 
-        <TextBlock Text="Puerto local" Style="{StaticResource Hint}" Margin="0,16,0,4" />
+        <TextBlock Text="Modo" Style="{StaticResource Hint}" Margin="0,14,0,4" />
+        <ComboBox x:Name="ModeCombo" Style="{StaticResource Cb}" SelectedIndex="0">
+            <ComboBoxItem Content="Directo (puerto local → destino del host)" />
+            <ComboBoxItem Content="Inverso (el host escucha → destino local)" />
+        </ComboBox>
+
+        <TextBlock Text="Puerto local (o de escucha del host en modo inverso)" Style="{StaticResource Hint}" Margin="0,10,0,4" />
         <TextBox x:Name="LocalPortBox" Style="{StaticResource Tb}" Text="8080" />
 
         <TextBlock Text="Destino (host)" Style="{StaticResource Hint}" Margin="0,10,0,4" />

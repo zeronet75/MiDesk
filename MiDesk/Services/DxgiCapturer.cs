@@ -90,7 +90,8 @@ public sealed class DxgiCapturer : IDisposable
                         try
                         {
                             var duplication = output1.DuplicateOutput(createdDevice);
-                            var state = new OutputState(createdDevice, createdContext, duplication);
+                            var state = new OutputState(createdDevice, createdContext, duplication,
+                                monitor.X, monitor.Y);
                             _outputs[monitor.Name] = state;
                             Log.Write($"DXGI activo en {monitor.Name} ({state.Width}x{state.Height})");
                             return state;
@@ -133,21 +134,82 @@ public sealed class DxgiCapturer : IDisposable
         }
     }
 
+    private static readonly string[] CursorShape =
+    {
+        "X           ",
+        "XX          ",
+        "XXX         ",
+        "XXXX        ",
+        "XXXXX       ",
+        "XXXXXX      ",
+        "XXXXXXX     ",
+        "XXXXXXXX    ",
+        "XXXXXXXXX   ",
+        "XXXXXXXXXX  ",
+        "XXXXX       ",
+        "XX XX       ",
+        "X   XX      ",
+        "     XX     ",
+        "      XX    ",
+        "       XX   ",
+        "        XX  ",
+        "         XX ",
+        "          XX"
+    };
+
+    private static void DrawCursor(byte[] data, int width, int height, int x, int y)
+    {
+        for (var row = 0; row < CursorShape.Length; row++)
+        {
+            for (var col = 0; col < CursorShape[row].Length; col++)
+            {
+                if (CursorShape[row][col] != 'X') continue;
+                for (var dy = -1; dy <= 1; dy++)
+                for (var dx = -1; dx <= 1; dx++)
+                    SetPixel(data, width, height, x + col + dx, y + row + dy, 255, 255, 255);
+            }
+        }
+
+        for (var row = 0; row < CursorShape.Length; row++)
+        {
+            for (var col = 0; col < CursorShape[row].Length; col++)
+            {
+                if (CursorShape[row][col] == 'X')
+                    SetPixel(data, width, height, x + col, y + row, 0, 0, 0);
+            }
+        }
+    }
+
+    private static void SetPixel(byte[] data, int width, int height, int x, int y, byte b, byte g, byte r)
+    {
+        if (x < 0 || y < 0 || x >= width || y >= height) return;
+        var index = (y * width + x) * 4;
+        data[index] = b;
+        data[index + 1] = g;
+        data[index + 2] = r;
+        data[index + 3] = 255;
+    }
+
     private sealed class OutputState : IDisposable
     {
         private readonly ID3D11Device _device;
         private readonly ID3D11DeviceContext _context;
         private readonly IDXGIOutputDuplication _duplication;
+        private readonly int _offsetX;
+        private readonly int _offsetY;
         private ID3D11Texture2D? _staging;
         private BitmapSource? _last;
         private int _width;
         private int _height;
 
-        public OutputState(ID3D11Device device, ID3D11DeviceContext context, IDXGIOutputDuplication duplication)
+        public OutputState(ID3D11Device device, ID3D11DeviceContext context, IDXGIOutputDuplication duplication,
+            int offsetX, int offsetY)
         {
             _device = device;
             _context = context;
             _duplication = duplication;
+            _offsetX = offsetX;
+            _offsetY = offsetY;
             Width = (int)duplication.Description.ModeDescription.Width;
             Height = (int)duplication.Description.ModeDescription.Height;
         }
@@ -157,7 +219,7 @@ public sealed class DxgiCapturer : IDisposable
 
         public BitmapSource? Capture()
         {
-            var result = _duplication.AcquireNextFrame(50, out _, out var resource);
+            var result = _duplication.AcquireNextFrame(50, out var frameInfo, out var resource);
             if (result.Code == Vortice.DXGI.ResultCode.WaitTimeout) return _last;
             if (result.Failure) throw new InvalidOperationException("AcquireNextFrame: " + result);
 
@@ -193,6 +255,13 @@ public sealed class DxgiCapturer : IDisposable
                         {
                             Marshal.Copy(IntPtr.Add(mapped.DataPointer, y * (int)mapped.RowPitch),
                                 data, y * _width * 4, _width * 4);
+                        }
+
+                        if (frameInfo.PointerPosition.Visible)
+                        {
+                            DrawCursor(data, _width, _height,
+                                frameInfo.PointerPosition.Position.X - _offsetX,
+                                frameInfo.PointerPosition.Position.Y - _offsetY);
                         }
 
                         var bitmap = BitmapSource.Create(_width, _height, 96, 96,

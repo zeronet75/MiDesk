@@ -6,7 +6,8 @@ namespace MiDesk;
 public partial class TunnelWindow : Window
 {
     private readonly RemoteGuest _guest;
-    private TunnelSession? _session;
+    private TunnelSession? _direct;
+    private ReverseTunnelSession? _reverse;
 
     public TunnelWindow(RemoteGuest guest)
     {
@@ -17,7 +18,7 @@ public partial class TunnelWindow : Window
 
     private async void Start_Click(object sender, RoutedEventArgs e)
     {
-        if (_session is not null) return;
+        if (_direct is not null || _reverse is not null) return;
 
         if (!int.TryParse(LocalPortBox.Text, out var localPort) || localPort is < 1024 or > 65535)
         {
@@ -37,12 +38,23 @@ public partial class TunnelWindow : Window
 
         try
         {
-            _session = new TunnelSession(_guest, localPort, TargetHostBox.Text.Trim(), targetPort);
-            _session.Status += OnStatus;
-            _session.Start();
+            if (ModeCombo.SelectedIndex == 0)
+            {
+                _direct = new TunnelSession(_guest, localPort, TargetHostBox.Text.Trim(), targetPort);
+                _direct.Status += OnStatus;
+                _direct.Start();
+                StatusText.Text = $"Escuchando en 127.0.0.1:{_direct.BoundPort}";
+            }
+            else
+            {
+                _reverse = new ReverseTunnelSession(_guest, localPort, TargetHostBox.Text.Trim(), targetPort);
+                _reverse.Status += OnStatus;
+                _reverse.Start();
+                StatusText.Text = $"Túnel inverso: el host escucha en {localPort}";
+            }
+
             StartButton.IsEnabled = false;
             StopButton.IsEnabled = true;
-            StatusText.Text = $"Escuchando en 127.0.0.1:{_session.BoundPort}";
         }
         catch (Exception ex)
         {
@@ -58,10 +70,20 @@ public partial class TunnelWindow : Window
 
     private async Task DisposeSessionAsync()
     {
-        if (_session is null) return;
-        _session.Status -= OnStatus;
-        await _session.DisposeAsync();
-        _session = null;
+        if (_direct is not null)
+        {
+            _direct.Status -= OnStatus;
+            await _direct.DisposeAsync();
+            _direct = null;
+        }
+
+        if (_reverse is not null)
+        {
+            _reverse.Status -= OnStatus;
+            await _reverse.DisposeAsync();
+            _reverse = null;
+        }
+
         StartButton.IsEnabled = true;
         StopButton.IsEnabled = false;
         StatusText.Text = "Detenido.";

@@ -1,6 +1,8 @@
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using MiDesk.Services;
+using WinForms = System.Windows.Forms;
 
 namespace MiDesk;
 
@@ -8,6 +10,7 @@ public partial class AddressBookWindow : Window
 {
     private List<Contact> _contacts;
     private Contact? _selected;
+    private static readonly JsonSerializerOptions ExportOptions = new() { WriteIndented = true };
 
     public AddressBookWindow()
     {
@@ -104,6 +107,52 @@ public partial class AddressBookWindow : Window
         ConfigStore.SaveContacts(_contacts);
         ReloadList();
         New_Click(sender, e);
+    }
+
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new WinForms.SaveFileDialog
+        {
+            Title = "Exportar libreta",
+            Filter = "JSON|*.json",
+            FileName = "midesk-contactos.json"
+        };
+        if (dialog.ShowDialog() != WinForms.DialogResult.OK) return;
+
+        try
+        {
+            var json = JsonSerializer.Serialize(_contacts, ExportOptions);
+            File.WriteAllText(dialog.FileName, json);
+            MessageBox.Show(this, $"Exportados {_contacts.Count} contactos.", "MiDesk");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "MiDesk");
+        }
+    }
+
+    private void Import_Click(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new WinForms.OpenFileDialog
+        {
+            Title = "Importar libreta",
+            Filter = "JSON|*.json"
+        };
+        if (dialog.ShowDialog() != WinForms.DialogResult.OK) return;
+
+        try
+        {
+            var imported = JsonSerializer.Deserialize<List<Contact>>(File.ReadAllText(dialog.FileName))
+                           ?? new List<Contact>();
+            _contacts = AddressBookService.Merge(_contacts, imported);
+            ConfigStore.SaveContacts(_contacts);
+            ReloadList();
+            MessageBox.Show(this, $"Importados {imported.Count} contactos (fusionados por ID).", "MiDesk");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "MiDesk");
+        }
     }
 
     private void Wake_Click(object sender, RoutedEventArgs e)

@@ -82,6 +82,16 @@ public sealed class FileStartDto
 }
 public sealed class FileChunkDto { public long Offset { get; set; } }
 public sealed class FileRequestDto { public string Path { get; set; } = ""; }
+public sealed class ReverseTunnelStartMsg
+{
+    public string Id { get; set; } = "";
+    public int ListenPort { get; set; }
+}
+public sealed class ReverseTunnelErrorMsg
+{
+    public string Id { get; set; } = "";
+    public string Message { get; set; } = "";
+}
 public sealed class InputEvent
 {
     public string Kind { get; set; } = "";
@@ -348,6 +358,7 @@ public sealed class RemoteHost : IAsyncDisposable
             var capture = Task.Run(() => CaptureLoopAsync(stream, sendLock, session, () => monitor, sessionCts.Token), sessionCts.Token);
 
             var tunnels = new System.Collections.Concurrent.ConcurrentDictionary<string, TcpClient>();
+            var reverseListeners = new Dictionary<string, TcpListener>();
             ShellHost? shell = null;
 
             async Task SendAsync(string type, object? payload, byte[]? binary = null)
@@ -404,6 +415,26 @@ public sealed class RemoteHost : IAsyncDisposable
             }
 
             PcmPlayer? micPlayer = null;
+
+            async Task ReverseAcceptLoopAsync(string id, TcpListener listener, CancellationToken ct)
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    TcpClient client;
+                    try { client = await listener.AcceptTcpClientAsync(ct); }
+                    catch { break; }
+
+                    if (tunnels.ContainsKey(id))
+                    {
+                        client.Dispose();
+                        continue;
+                    }
+
+                    tunnels[id] = client;
+                    await SendAsync("rtunnel_conn", new TunnelIdMsg { Id = id });
+                    _ = Task.Run(() => PumpTunnelAsync(client, id, ct), ct);
+                }
+            }
 
             FileStream? incoming = null;
             string? incomingName = null;
@@ -643,6 +674,45 @@ public sealed class RemoteHost : IAsyncDisposable
                             if (privacy is not null && perms.Privacy)
                                 PrivacyRequested?.Invoke(privacy.Enabled);
                             break;
+                        case "rtunnel_start":
+                        {
+                            var request = env.Get<ReverseTunnelStartMsg>();
+                            if (request is null || !perms.TcpTunnel || reverseListeners.ContainsKey(request.Id))
+                                break;
+
+                            try
+                            {
+                                var listener = new TcpListener(IPAddress.Loopback, request.ListenPort);
+                                listener.Start();
+                                reverseListeners[request.Id] = listener;
+                                _ = Task.Run(() => ReverseAcceptLoopAsync(request.Id, listener, sessionCts.Token),
+                                    sessionCts.Token);
+                                await SendAsync("rtunnel_ok", new TunnelIdMsg { Id = request.Id });
+                            }
+                            catch (Exception ex)
+                            {
+                                await SendAsync("rtunnel_error", new ReverseTunnelErrorMsg
+                                {
+                                    Id = request.Id,
+                                    Message = ex.Message
+                                });
+                            }
+                            break;
+                        }
+                        case "rtunnel_stop":
+                        {
+                            var stop = env.Get<TunnelIdMsg>();
+                            if (stop is null) break;
+                            if (reverseListeners.Remove(stop.Id, out var listener))
+                            {
+                                try { listener.Stop(); } catch { }
+                            }
+                            if (tunnels.TryRemove(stop.Id, out var client))
+                            {
+                                try { client.Dispose(); } catch { }
+                            }
+                            break;
+                        }
                         case "tunnel_open":
                         {
                             var open = env.Get<TunnelOpenMsg>();
@@ -753,6 +823,11 @@ public sealed class RemoteHost : IAsyncDisposable
                     try { tunnel.Dispose(); } catch { }
                 }
                 tunnels.Clear();
+                foreach (var listener in reverseListeners.Values)
+                {
+                    try { listener.Stop(); } catch { }
+                }
+                reverseListeners.Clear();
                 session.RaiseClosed();
                 if (ReferenceEquals(ActiveSession, session)) ActiveSession = null;
                 SessionClosed?.Invoke();
