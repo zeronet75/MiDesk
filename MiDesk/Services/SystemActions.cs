@@ -56,6 +56,35 @@ public static class SystemActions
         }
     }
 
+    public static (bool Ok, string Message) Print(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path)
+            {
+                Verb = "print",
+                UseShellExecute = true
+            });
+            return (true, "Archivo enviado a la impresora del host.");
+        }
+        catch
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("notepad.exe", $"/p \"{path}\"")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                return (true, "Archivo enviado a imprimir (notepad).");
+            }
+            catch (Exception ex)
+            {
+                return (false, ex.Message);
+            }
+        }
+    }
+
     private static (bool Ok, string Message) Run(string file, string arguments, string message)
     {
         var process = Process.Start(new ProcessStartInfo(file, arguments)

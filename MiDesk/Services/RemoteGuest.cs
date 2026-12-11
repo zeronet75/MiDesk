@@ -317,14 +317,15 @@ public sealed class RemoteGuest : IAsyncDisposable
 
     public Task SendFileRequest(string path) => SendAsync("file_get", new FileRequestDto { Path = path });
 
-    public async Task SendFile(string path, bool clipboard = false)
+    public async Task SendFile(string path, bool clipboard = false, bool print = false)
     {
         var info = new FileInfo(path);
         await SendRawAsync("file_start", new FileStartDto
         {
             Name = info.Name,
             Size = info.Length,
-            Clipboard = clipboard
+            Clipboard = clipboard,
+            Print = print
         }, null);
 
         const int chunk = 4 * 1024 * 1024;

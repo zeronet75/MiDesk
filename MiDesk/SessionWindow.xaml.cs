@@ -375,6 +375,7 @@ public partial class SessionWindow : Window
         ("Transferir archivos", () => Files_Click(this, new RoutedEventArgs())),
         ("Descargar archivo del host…", DownloadFromHost),
         ("Enviar archivos del portapapeles", SendClipboardFiles),
+        ("Imprimir archivo en el remoto…", PrintFileOnHost),
         ("Insertar desde el portapapeles", () => NotAvailable("Insertar portapapeles")),
         ("Bloquear dispositivo", () => _ = _guest.SendSystemAction("lock")),
         ("Cerrar la sesión del usuario", ConfirmAndRun("logoff", "¿Cerrar la sesión del usuario remoto?")),
@@ -505,6 +506,19 @@ public partial class SessionWindow : Window
         if (string.IsNullOrWhiteSpace(path)) return;
         _ = _guest.SendFileRequest(path.Trim());
         StatusText.Text = "Solicitando archivo al host…";
+    }
+
+    private void PrintFileOnHost()
+    {
+        var dialog = new WinForms.OpenFileDialog
+        {
+            Title = "Imprimir en el equipo remoto",
+            Filter = "Todos los archivos|*.*"
+        };
+        if (dialog.ShowDialog() != WinForms.DialogResult.OK) return;
+
+        _ = _guest.SendFile(dialog.FileName, print: true);
+        StatusText.Text = "Enviando a imprimir: " + Path.GetFileName(dialog.FileName);
     }
 
     private void SendClipboardFiles()

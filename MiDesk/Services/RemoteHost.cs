@@ -71,6 +71,7 @@ public sealed class FileStartDto
     public string Name { get; set; } = "";
     public long Size { get; set; }
     public bool Clipboard { get; set; }
+    public bool Print { get; set; }
 }
 public sealed class FileChunkDto { public long Offset { get; set; } }
 public sealed class FileRequestDto { public string Path { get; set; } = ""; }
@@ -151,6 +152,7 @@ public sealed class RemoteHost : IAsyncDisposable
     public event Action<bool>? PrivacyRequested;
     public event Action<string>? SystemActionReceived;
     public event Action<string, bool>? FilesReceived;
+    public event Action<string>? PrintRequested;
 
     /// <summary>Sesión activa (solo una a la vez) para chat del host y diagnósticos.</summary>
     public HostSession? ActiveSession { get; private set; }
@@ -397,6 +399,7 @@ public sealed class RemoteHost : IAsyncDisposable
             FileStream? incoming = null;
             string? incomingName = null;
             var incomingClipboard = false;
+            var incomingPrint = false;
 
             try
             {
@@ -460,6 +463,7 @@ public sealed class RemoteHost : IAsyncDisposable
                                     Directory.CreateDirectory(dir);
                                     incomingName = Path.GetFileName(start.Name);
                                     incomingClipboard = start.Clipboard;
+                                    incomingPrint = start.Print;
                                     incoming = new FileStream(Path.Combine(dir, incomingName),
                                         FileMode.Create, FileAccess.Write, FileShare.None);
                                 }
@@ -497,6 +501,20 @@ public sealed class RemoteHost : IAsyncDisposable
                                 session.RaiseFiles(path, incomingClipboard);
                                 FilesReceived?.Invoke(path, incomingClipboard);
                                 incomingClipboard = false;
+
+                                if (incomingPrint)
+                                {
+                                    if (perms.Print)
+                                    {
+                                        PrintRequested?.Invoke(path);
+                                        if (_config.ApplyPrint)
+                                        {
+                                            var printResult = SystemActions.Print(path);
+                                            session.RaiseChat("[Impresión] " + printResult.Message);
+                                        }
+                                    }
+                                    incomingPrint = false;
+                                }
                             }
                             break;
                         case "file_get":

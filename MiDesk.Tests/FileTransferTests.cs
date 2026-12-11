@@ -124,6 +124,64 @@ public sealed class FileTransferTests
     }
 
     [Fact]
+    public async Task Print_File_Is_Requested_On_Host()
+    {
+        var cfg = ConfigStore.Config;
+        var port = FreePort();
+        var downloadDirectory = Path.Combine(Path.GetTempPath(), "midesk-print-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(downloadDirectory);
+        var source = Path.Combine(Path.GetTempPath(), $"midesk-print-src-{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(source, "imprimir");
+
+        var saved = (cfg.ListenPort, cfg.Unattended, cfg.AccessMode,
+            cfg.PasswordHash, cfg.PasswordSalt, cfg.DownloadDirectory, cfg.ApplyPrint);
+        var savedPermissions = cfg.DefaultPermissions;
+
+        try
+        {
+            cfg.ListenPort = port;
+            cfg.Unattended = true;
+            cfg.AccessMode = "always";
+            cfg.DownloadDirectory = downloadDirectory;
+            cfg.ApplyPrint = false;
+            cfg.DefaultPermissions = new Permissions { FileManager = true, Print = true };
+            IdentityService.SetPassword(cfg, "test1234");
+
+            await using var host = new RemoteHost(cfg);
+            host.Start();
+            await Task.Delay(300);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await using var guest = await RemoteGuest.ConnectDirectAsync(
+                "127.0.0.1", port, SecureTransport.LocalFingerprint,
+                () => Task.FromResult<string?>("test1234"), null, cts.Token);
+
+            var requested = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.PrintRequested += path => requested.TrySetResult(path);
+
+            await guest.SendFile(source, print: true);
+            var printPath = await requested.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+
+            Assert.True(File.Exists(printPath));
+            await guest.Bye();
+        }
+        finally
+        {
+            cfg.ListenPort = saved.ListenPort;
+            cfg.Unattended = saved.Unattended;
+            cfg.AccessMode = saved.AccessMode;
+            cfg.PasswordHash = saved.PasswordHash;
+            cfg.PasswordSalt = saved.PasswordSalt;
+            cfg.DownloadDirectory = saved.DownloadDirectory;
+            cfg.ApplyPrint = saved.ApplyPrint;
+            cfg.DefaultPermissions = savedPermissions;
+
+            try { File.Delete(source); } catch { }
+            try { Directory.Delete(downloadDirectory, true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task Download_Is_Denied_Without_Permission()
     {
         var cfg = ConfigStore.Config;
