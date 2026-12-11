@@ -2,6 +2,7 @@ using System.Text;
 using MiDesk.Services;
 using MiDesk.Services.Audio;
 using MiDesk.Services.Recording;
+using Vortice.MediaFoundation;
 
 namespace MiDesk.Tests;
 
@@ -168,6 +169,66 @@ public sealed class RecordingTests
 
             var tracks = ReadMdhdDurations(bytes);
             Assert.True(tracks.Count >= 2, $"pistas encontradas: {tracks.Count}");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Encoded_File_Has_Tracks_Index_And_Is_Seekable()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"midesk-seek-{Guid.NewGuid():N}.mp4");
+
+        try
+        {
+            var error = "";
+            var recorder = Mp4Recorder.TryCreate(path, 160, 120, 5, true, message => error = message);
+            Assert.True(recorder is not null, error);
+
+            var bgra = new byte[160 * 120 * 4];
+            for (var frame = 0; frame < 30; frame++) recorder!.AddVideoFrame(bgra, 160, 120);
+
+            // 0,5 s por bloque: 12 bloques = 6 s exactos de audio.
+            var audio = new byte[AudioBlock.BlockBytes * 25];
+            for (var block = 0; block < 12; block++) recorder!.AddAudio(audio);
+            recorder!.Dispose();
+
+            var data = File.ReadAllBytes(path);
+            Assert.True(Mp4Probe.HasTopLevel(data, "ftyp"));
+            Assert.True(Mp4Probe.HasTopLevel(data, "moov"));
+
+            var tracks = Mp4Probe.Tracks(data);
+            Assert.Equal(2, tracks.Count);
+            var video = tracks.Single(track => track.Handler == "vide");
+            var sound = tracks.Single(track => track.Handler == "soun");
+
+            Assert.InRange(video.DurationSeconds, 5.5, 6.5);
+            Assert.InRange(sound.DurationSeconds, 5.5, 6.5);
+            Assert.True(Math.Abs(video.DurationSeconds - sound.DurationSeconds) * 1000 < 50,
+                $"deriva: {Math.Abs(video.DurationSeconds - sound.DurationSeconds) * 1000:0.###} ms");
+
+            Assert.True(video.SampleCount >= 30, $"muestras de vídeo: {video.SampleCount}");
+            Assert.True(sound.SampleCount > 0, "sin muestras de audio");
+            Assert.True(video.HasIndex, "el vídeo no tiene índice stco/stsz");
+            Assert.True(sound.HasIndex, "el audio no tiene índice stco/stsz");
+            Assert.True(video.SyncSampleCount > 0, "el vídeo no tiene muestras clave");
+
+            MediaFactory.MFStartup(false);
+            using var reader = MediaFactory.MFCreateSourceReaderFromURL(path, null);
+
+            reader.SetCurrentPosition(3L * 10_000_000);
+            using var videoSample = reader.ReadSample(SourceReaderIndex.FirstVideoStream,
+                (SourceReaderControlFlag)0, out _, out _, out var videoTimestamp);
+            Assert.NotNull(videoSample);
+            Assert.InRange(videoTimestamp, 2_000_0000L, 4_000_0000L);
+
+            reader.SetCurrentPosition(3L * 10_000_000);
+            using var audioSample = reader.ReadSample(SourceReaderIndex.FirstAudioStream,
+                (SourceReaderControlFlag)0, out _, out _, out var audioTimestamp);
+            Assert.NotNull(audioSample);
+            Assert.InRange(audioTimestamp, 2_000_0000L, 4_000_0000L);
         }
         finally
         {
