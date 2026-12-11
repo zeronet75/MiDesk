@@ -47,6 +47,28 @@ public static class UpnpPortMapper
         return null;
     }
 
+    public static async Task<bool> RemoveMappingAsync(int externalPort, CancellationToken ct = default)
+    {
+        foreach (var location in await DiscoverAsync(ct))
+        {
+            try
+            {
+                var xml = await Http.GetStringAsync(location, ct);
+                var document = XDocument.Parse(xml);
+                var service = FindService(document, new Uri(location));
+                if (service is null) continue;
+                await DeleteMappingAsync(service, externalPort, ct);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("UPnP borrado: " + ex.Message);
+            }
+        }
+
+        return false;
+    }
+
     private static async Task<List<string>> DiscoverAsync(CancellationToken ct)
     {
         var locations = new List<string>();
