@@ -89,6 +89,7 @@ public partial class SessionWindow : Window
             };
 
             if (ConfigStore.Config.TransmitSound) _ = _guest.SendAudioStart();
+            _ = _guest.SendCursorVisible(ConfigStore.Config.ShowRemoteCursor);
 
             if (ConfigStore.Config.Microphone)
             {

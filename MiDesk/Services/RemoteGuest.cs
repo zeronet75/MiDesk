@@ -324,6 +324,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     public Task SendMicStart() => SendAsync("mic_start", new { });
     public Task SendMicStop() => SendAsync("mic_stop", new { });
     public Task SendMicBlock(AudioPacket packet, byte[] pcm) => SendRawAsync("mic_block", packet, pcm);
+    public Task SendCursorVisible(bool visible) =>
+        SendAsync("cursor_visible", new CursorVisibleMsg { Visible = visible });
     public Task SendSystemAction(string action) => SendAsync("system_action", new SystemActionMsg { Action = action });
     public Task SendWhiteboardStroke(WhiteboardStroke stroke) => SendAsync("wb_stroke", stroke);
     public Task SendWhiteboardClear() => SendAsync("wb_clear", new { });

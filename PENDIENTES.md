@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 68/68. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 71/71. Autoprueba: OK.
 
 ## Hecho
 
@@ -17,6 +17,7 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 68/68. Autoprueba: OK.
 - Bandeja, minimizar a bandeja, autoarranque, notificaciones, reproductor de grabaciones y WOL.
 - Libreta con favoritos, WOL, **import/export JSON**, **multi-agenda** y **etiquetas jerárquicas** con filtros.
 - **Tema claro/oscuro** con cambio en caliente y opción de seguir la configuración del sistema.
+- **Cursor remoto real**: forma y transparencia del puntero del host, con su punto activo, en DXGI y GDI; se puede ocultar desde el invitado.
 
 ## Pendiente
 
@@ -25,4 +26,3 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 68/68. Autoprueba: OK.
 3. **Invitaciones y Noticias** reales (requieren backend de cuentas).
 4. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
 5. Proxy: solo Basic; NTLM no implementado.
-6. Cursor remoto: flecha sintética, no la forma real del puntero.

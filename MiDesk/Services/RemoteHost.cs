@@ -73,6 +73,7 @@ public sealed class AcceptedInfo
 }
 public sealed class FrameInfo { public int Monitor { get; set; } public int Width { get; set; } public int Height { get; set; } }
 public sealed class ChatMsg { public string Text { get; set; } = ""; }
+public sealed class CursorVisibleMsg { public bool Visible { get; set; } = true; }
 public sealed class FileStartDto
 {
     public string Name { get; set; } = "";
@@ -124,6 +125,7 @@ public sealed class HostSession
     public string RemoteId { get; set; } = "";
     public string RemoteAlias { get; set; } = "";
     public Permissions Permissions { get; set; } = new();
+    public bool DrawCursor { get; set; } = true;
     public event Action<string>? ChatReceived;
     public event Action<string, bool>? FilesReceived;
     public event Action? Closed;
@@ -487,6 +489,10 @@ public sealed class RemoteHost : IAsyncDisposable
                                 _config.JpegQuality = Math.Clamp(q.JpegQuality, 10, 95);
                                 _config.Fps = Math.Clamp(q.Fps, 1, 30);
                             }
+                            break;
+                        case "cursor_visible":
+                            var cursor = env.Get<CursorVisibleMsg>();
+                            if (cursor is not null) session.DrawCursor = cursor.Visible;
                             break;
                         case "file_start":
                             var start = env.Get<FileStartDto>();
@@ -871,7 +877,7 @@ public sealed class RemoteHost : IAsyncDisposable
                     continue;
                 }
                 var mon = monitor();
-                var bmp = ScreenCapturer.Capture(mon);
+                var bmp = ScreenCapturer.Capture(mon, session.DrawCursor);
                 var jpg = ScreenCapturer.EncodeJpeg(bmp, _config.JpegQuality);
                 await sendLock.WaitAsync(ct);
                 try

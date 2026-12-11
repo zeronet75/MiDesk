@@ -26,7 +26,7 @@ public sealed class DxgiCapturer : IDisposable
     private DateTime _disabledUntil = DateTime.MinValue;
     private bool _missingLogged;
 
-    public BitmapSource? TryCapture(MonitorInfo monitor)
+    public BitmapSource? TryCapture(MonitorInfo monitor, bool drawCursor = true)
     {
         lock (_gate)
         {
@@ -35,7 +35,7 @@ public sealed class DxgiCapturer : IDisposable
             try
             {
                 var state = GetOrCreate(monitor);
-                return state?.Capture();
+                return state?.Capture(drawCursor);
             }
             catch (Exception ex)
             {
@@ -134,62 +134,6 @@ public sealed class DxgiCapturer : IDisposable
         }
     }
 
-    private static readonly string[] CursorShape =
-    {
-        "X           ",
-        "XX          ",
-        "XXX         ",
-        "XXXX        ",
-        "XXXXX       ",
-        "XXXXXX      ",
-        "XXXXXXX     ",
-        "XXXXXXXX    ",
-        "XXXXXXXXX   ",
-        "XXXXXXXXXX  ",
-        "XXXXX       ",
-        "XX XX       ",
-        "X   XX      ",
-        "     XX     ",
-        "      XX    ",
-        "       XX   ",
-        "        XX  ",
-        "         XX ",
-        "          XX"
-    };
-
-    private static void DrawCursor(byte[] data, int width, int height, int x, int y)
-    {
-        for (var row = 0; row < CursorShape.Length; row++)
-        {
-            for (var col = 0; col < CursorShape[row].Length; col++)
-            {
-                if (CursorShape[row][col] != 'X') continue;
-                for (var dy = -1; dy <= 1; dy++)
-                for (var dx = -1; dx <= 1; dx++)
-                    SetPixel(data, width, height, x + col + dx, y + row + dy, 255, 255, 255);
-            }
-        }
-
-        for (var row = 0; row < CursorShape.Length; row++)
-        {
-            for (var col = 0; col < CursorShape[row].Length; col++)
-            {
-                if (CursorShape[row][col] == 'X')
-                    SetPixel(data, width, height, x + col, y + row, 0, 0, 0);
-            }
-        }
-    }
-
-    private static void SetPixel(byte[] data, int width, int height, int x, int y, byte b, byte g, byte r)
-    {
-        if (x < 0 || y < 0 || x >= width || y >= height) return;
-        var index = (y * width + x) * 4;
-        data[index] = b;
-        data[index + 1] = g;
-        data[index + 2] = r;
-        data[index + 3] = 255;
-    }
-
     private sealed class OutputState : IDisposable
     {
         private readonly ID3D11Device _device;
@@ -217,7 +161,7 @@ public sealed class DxgiCapturer : IDisposable
         public int Width { get; }
         public int Height { get; }
 
-        public BitmapSource? Capture()
+        public BitmapSource? Capture(bool drawCursor)
         {
             var result = _duplication.AcquireNextFrame(50, out var frameInfo, out var resource);
             if (result.Code == Vortice.DXGI.ResultCode.WaitTimeout) return _last;
@@ -257,11 +201,9 @@ public sealed class DxgiCapturer : IDisposable
                                 data, y * _width * 4, _width * 4);
                         }
 
-                        if (frameInfo.PointerPosition.Visible)
+                        if (drawCursor)
                         {
-                            DrawCursor(data, _width, _height,
-                                frameInfo.PointerPosition.Position.X - _offsetX,
-                                frameInfo.PointerPosition.Position.Y - _offsetY);
+                            CursorRenderer.Draw(data, _width, _height, _offsetX, _offsetY);
                         }
 
                         var bitmap = BitmapSource.Create(_width, _height, 96, 96,
