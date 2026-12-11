@@ -1,0 +1,29 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Paleta clara -->
+    <Color x:Key="C_Bg">#FFF4F4F4</Color>
+    <Color x:Key="C_Bg2">#FFEAEAEA</Color>
+    <Color x:Key="C_Panel">#FFFFFFFF</Color>
+    <Color x:Key="C_Panel2">#FFF7F7F7</Color>
+    <Color x:Key="C_Hover">#FFE6E6E6</Color>
+    <Color x:Key="C_Border">#FFCFCFCF</Color>
+    <Color x:Key="C_Text">#FF1F1F1F</Color>
+    <Color x:Key="C_Muted">#FF646464</Color>
+    <Color x:Key="C_Accent">#FFD9363E</Color>
+    <Color x:Key="C_AccentHover">#FFE5484D</Color>
+    <Color x:Key="C_Green">#FF2E7D32</Color>
+
+    <SolidColorBrush x:Key="Bg" Color="{StaticResource C_Bg}" />
+    <SolidColorBrush x:Key="Bg2" Color="{StaticResource C_Bg2}" />
+    <SolidColorBrush x:Key="Panel" Color="{StaticResource C_Panel}" />
+    <SolidColorBrush x:Key="Panel2" Color="{StaticResource C_Panel2}" />
+    <SolidColorBrush x:Key="Hover" Color="{StaticResource C_Hover}" />
+    <SolidColorBrush x:Key="Border" Color="{StaticResource C_Border}" />
+    <SolidColorBrush x:Key="Text" Color="{StaticResource C_Text}" />
+    <SolidColorBrush x:Key="Muted" Color="{StaticResource C_Muted}" />
+    <SolidColorBrush x:Key="Accent" Color="{StaticResource C_Accent}" />
+    <SolidColorBrush x:Key="AccentHover" Color="{StaticResource C_AccentHover}" />
+    <SolidColorBrush x:Key="Green" Color="{StaticResource C_Green}" />
+
+</ResourceDictionary>

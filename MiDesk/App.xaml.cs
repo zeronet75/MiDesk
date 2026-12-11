@@ -44,6 +44,7 @@ public partial class App : Application
         };
 
         ConfigStore.Load();
+        ThemeService.Apply(ConfigStore.Config.Theme);
 
         Host = new RemoteHost(ConfigStore.Config);
         Host.HostVisible = () => MainWindow is { IsVisible: true };

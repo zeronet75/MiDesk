@@ -11,7 +11,7 @@ public partial class SettingsWindow : Window
     private readonly AppConfig _cfg = ConfigStore.Config;
 
     private static readonly string[] LangItems = { "Español" };
-    private static readonly string[] ThemeItems = { "Oscuro", "Claro (no implementado)", "Usar la configuración del sistema" };
+    private static readonly string[] ThemeItems = { "Oscuro", "Claro", "Usar la configuración del sistema" };
     private static readonly string[] ProxyItems = { "Reconocer automáticamente", "Desactivar proxy", "Determinar proxy" };
     private static readonly string[] AccessItems =
     {
@@ -106,8 +106,22 @@ public partial class SettingsWindow : Window
         Section("General");
         Combo("Idioma", LangItems, () => "Español", _ => { });
         Combo("Tema", ThemeItems,
-            () => _cfg.Theme == "oscuro" ? "Oscuro" : "Usar la configuración del sistema",
-            v => _cfg.Theme = v == "Oscuro" ? "oscuro" : "sistema");
+            () => _cfg.Theme switch
+            {
+                "claro" => "Claro",
+                "sistema" => "Usar la configuración del sistema",
+                _ => "Oscuro"
+            },
+            v =>
+            {
+                _cfg.Theme = v switch
+                {
+                    "Claro" => "claro",
+                    "Usar la configuración del sistema" => "sistema",
+                    _ => "oscuro"
+                };
+                ThemeService.Apply(_cfg.Theme);
+            });
 
         Section("Diversos");
         Check("Abrir la libreta de direcciones al iniciar el programa",

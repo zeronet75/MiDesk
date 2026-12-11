@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Solicitud de conexión" Width="540" Height="660" MinHeight="480"
-        WindowStartupLocation="CenterOwner" Background="{StaticResource Bg}" ShowInTaskbar="False">
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Bg}" ShowInTaskbar="False">
     <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -16,7 +16,7 @@
             <TextBlock x:Name="RemoteText" Text="Equipo remoto" FontSize="16" FontWeight="SemiBold" Margin="0,12,0,0" />
             <TextBlock x:Name="IdText" Text="" Style="{StaticResource Hint}" />
             <TextBlock x:Name="AddressText" Text="" Style="{StaticResource Hint}" />
-            <TextBlock x:Name="RecordingBadge" Text="● Grabando" Foreground="{StaticResource Accent}"
+            <TextBlock x:Name="RecordingBadge" Text="● Grabando" Foreground="{DynamicResource Accent}"
                        FontWeight="SemiBold" FontSize="11" Margin="0,4,0,0" Visibility="Collapsed" />
         </StackPanel>
 

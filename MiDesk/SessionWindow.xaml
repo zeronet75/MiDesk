@@ -17,12 +17,12 @@
             <RowDefinition Height="24" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{StaticResource Bg2}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
+        <Border Grid.Row="0" Background="{DynamicResource Bg2}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
             <Grid Margin="8,0">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource IconBtn}" Content="←" FontSize="15" Click="CloseSession_Click" ToolTip="Cerrar sesión" />
                     <TextBlock x:Name="RemoteName" Text="Equipo remoto" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="RemoteId" Text="" Foreground="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                    <TextBlock x:Name="RemoteId" Text="" Foreground="{DynamicResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -49,8 +49,8 @@
 
             <Canvas x:Name="WhiteboardCanvas" IsHitTestVisible="False" />
 
-            <Border x:Name="ChatPanel" Width="300" HorizontalAlignment="Right" Background="{StaticResource Bg2}"
-                    BorderBrush="{StaticResource Border}" BorderThickness="1,0,0,0" Visibility="Collapsed"
+            <Border x:Name="ChatPanel" Width="300" HorizontalAlignment="Right" Background="{DynamicResource Bg2}"
+                    BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0" Visibility="Collapsed"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True">
                 <DockPanel Margin="8">
                     <TextBlock DockPanel.Dock="Top" Text="Chat" Style="{StaticResource H2}" Margin="0,0,0,6" />
@@ -67,11 +67,11 @@
             </Border>
         </Grid>
 
-        <Border Grid.Row="2" Background="{StaticResource Bg2}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="2" Background="{DynamicResource Bg2}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
             <Grid Margin="10,0">
                 <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" VerticalAlignment="Center"
                            Text="Conectando…" />
-                <TextBlock x:Name="RecordingBadge" Text="● Grabando" Foreground="{StaticResource Accent}"
+                <TextBlock x:Name="RecordingBadge" Text="● Grabando" Foreground="{DynamicResource Accent}"
                            FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"
                            VerticalAlignment="Center" Visibility="Collapsed" />
             </Grid>

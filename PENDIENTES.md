@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 61/61. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 68/68. Autoprueba: OK.
 
 ## Hecho
 
@@ -16,11 +16,12 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 61/61. Autoprueba: OK.
 - **Pizarra blanca** con overlay host y dibujo en el invitado.
 - Bandeja, minimizar a bandeja, autoarranque, notificaciones, reproductor de grabaciones y WOL.
 - Libreta con favoritos, WOL, **import/export JSON**, **multi-agenda** y **etiquetas jerárquicas** con filtros.
+- **Tema claro/oscuro** con cambio en caliente y opción de seguir la configuración del sistema.
 
 ## Pendiente
 
 1. **VPN** real (driver TUN/WinTun) e **impresora virtual** (driver/port monitor). La impresión de archivos ya funciona.
-2. **Tema claro e idiomas** (solo oscuro/español).
+2. **Idiomas** (solo español; el tema claro ya está hecho).
 3. **Invitaciones y Noticias** reales (requieren backend de cuentas).
 4. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
 5. Proxy: solo Basic; NTLM no implementado.
