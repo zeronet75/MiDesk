@@ -1,9 +1,11 @@
 ﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using MiDesk.Services;
+using MiDesk.Services.Recording;
 
 namespace MiDesk;
 
@@ -13,6 +15,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<Contact> _contacts = new();
     private List<RecentSession> _recents = new();
     private ScreenRecorder? _screenRecorder;
+    private bool _exiting;
 
     public MainWindow()
     {
@@ -354,6 +357,12 @@ public partial class MainWindow : Window
     {
         Dispatcher.Invoke(() =>
         {
+            if (ConfigStore.Config.NotifyInvitations)
+            {
+                App.Tray?.ShowBalloon("Solicitud de conexión",
+                    $"{req.RemoteAlias} ({FormatId(req.RemoteId)}) quiere conectarse.");
+            }
+
             var w = new IncomingWindow(req);
             if (IsVisible) w.Owner = this;
             w.Show();
@@ -454,7 +463,7 @@ public partial class MainWindow : Window
             // sin comprobación de espacio
         }
 
-        var path = Path.Combine(directory, $"pantalla_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+        var path = RecordingPaths.Build(directory, ConfigStore.Config.RecordingNamePrefix, "pantalla");
 
         try
         {
@@ -479,9 +488,8 @@ public partial class MainWindow : Window
     private void Recordings_Click(object sender, RoutedEventArgs e)
     {
         MenuPopup.IsOpen = false;
-        var dir = ConfigStore.Config.RecordingPath;
-        Directory.CreateDirectory(dir);
-        System.Diagnostics.Process.Start("explorer.exe", $"\"{dir}\"");
+        var window = new RecordingsWindow { Owner = this };
+        window.ShowDialog();
     }
 
     private void Help_Click(object sender, RoutedEventArgs e)
@@ -509,7 +517,43 @@ public partial class MainWindow : Window
     private void Quit_Click(object sender, RoutedEventArgs e)
     {
         MenuPopup.IsOpen = false;
+        ExitApplication();
+    }
+
+    public void ExitApplication()
+    {
+        _exiting = true;
         Application.Current.Shutdown();
+    }
+
+    public void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    public void OpenSettings()
+    {
+        var window = new SettingsWindow { Owner = this };
+        window.ShowDialog();
+        UpdateStatus();
+    }
+
+    public void ToggleScreenRecording() => RecordScreen_Click(this, new RoutedEventArgs());
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_exiting)
+        {
+            e.Cancel = true;
+            Hide();
+            App.Tray?.ShowBalloon("MiDesk sigue en segundo plano",
+                "Use el icono de la bandeja para volver a abrir MiDesk.");
+            return;
+        }
+
+        base.OnClosing(e);
     }
 
     private void CopyId_Click(object sender, RoutedEventArgs e)

@@ -37,6 +37,8 @@ public static class ConfigStore
             Config.ScreenshotPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "MiDesk");
         if (string.IsNullOrWhiteSpace(Config.RecordingPath))
             Config.RecordingPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "MiDesk");
+        if (string.IsNullOrWhiteSpace(Config.RecordingNamePrefix))
+            Config.RecordingNamePrefix = "midesk";
         Save();
     }
 

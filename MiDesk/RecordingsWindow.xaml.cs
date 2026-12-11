@@ -1,0 +1,75 @@
+using System.Windows;
+using System.Windows.Controls;
+using MiDesk.Services;
+
+namespace MiDesk;
+
+public partial class RecordingsWindow : Window
+{
+    private readonly string _directory = ConfigStore.Config.RecordingPath;
+
+    public RecordingsWindow()
+    {
+        InitializeComponent();
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        FilesList.Items.Clear();
+        try
+        {
+            Directory.CreateDirectory(_directory);
+            foreach (var file in Directory.GetFiles(_directory, "*.mp4").OrderByDescending(File.GetLastWriteTime))
+            {
+                FilesList.Items.Add(new ListBoxItem
+                {
+                    Content = Path.GetFileName(file),
+                    Tag = file
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "No se pudieron listar las grabaciones: " + ex.Message;
+        }
+
+        StatusText.Text = FilesList.Items.Count == 0
+            ? "No hay grabaciones en " + _directory
+            : $"{FilesList.Items.Count} grabación(es) en {_directory}";
+    }
+
+    private void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(_directory);
+        System.Diagnostics.Process.Start("explorer.exe", $"\"{_directory}\"");
+    }
+
+    private void FilesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (FilesList.SelectedItem is not ListBoxItem item) return;
+        try
+        {
+            Player.Source = new Uri(item.Tag!.ToString()!);
+            Player.Play();
+            StatusText.Text = "Reproduciendo " + Path.GetFileName(item.Tag!.ToString());
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "No se pudo reproducir: " + ex.Message;
+        }
+    }
+
+    private void Play_Click(object sender, RoutedEventArgs e) => Player.Play();
+
+    private void Pause_Click(object sender, RoutedEventArgs e) => Player.Pause();
+
+    private void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        Player.Stop();
+        Player.Source = null;
+        StatusText.Text = "Detenido.";
+    }
+}

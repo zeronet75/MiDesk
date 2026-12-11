@@ -44,6 +44,9 @@ public partial class SessionWindow : Window
         _guest.AudioFormatReceived += OnAudioFormat;
         _guest.AudioBlockReceived += OnAudioBlock;
         _guest.FrameData += OnFrameData;
+        _guest.SystemActionResultReceived += OnSystemActionResult;
+        _guest.FileReceived += path => Dispatcher.BeginInvoke(() =>
+            StatusText.Text = "Archivo recibido: " + path);
 
         RemoteName.Text = string.IsNullOrWhiteSpace(hostName) ? address : hostName;
         RemoteId.Text = MainWindow.FormatId(guest.HostId);
@@ -67,7 +70,23 @@ public partial class SessionWindow : Window
         Loaded += (_, _) =>
         {
             Keyboard.Focus(RemoteImage);
+
+            RemoteImage.Stretch = ConfigStore.Config.ViewMode switch
+            {
+                "fill" => Stretch.Fill,
+                "original" => Stretch.None,
+                _ => Stretch.Uniform
+            };
+
             if (ConfigStore.Config.TransmitSound) _ = _guest.SendAudioStart();
+
+            if (ConfigStore.Config.Microphone)
+            {
+                _audioEngine.StartMicrophone(ConfigStore.Config.AudioCaptureDevice);
+                _ = _guest.SendMicStart();
+            }
+
+            if (ConfigStore.Config.RecordOutgoing) ToggleRecording();
         };
         Closed += OnClosed;
         PreviewKeyDown += OnPreviewKeyDown;
@@ -354,10 +373,14 @@ public partial class SessionWindow : Window
     private void Actions_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
         ("Crear captura de pantalla", SaveScreenshot),
         ("Transferir archivos", () => Files_Click(this, new RoutedEventArgs())),
+        ("Descargar archivo del host…", DownloadFromHost),
+        ("Enviar archivos del portapapeles", SendClipboardFiles),
         ("Insertar desde el portapapeles", () => NotAvailable("Insertar portapapeles")),
-        ("Bloquear dispositivo", () => NotAvailable("Bloquear dispositivo")),
-        ("Cerrar la sesión del usuario", () => NotAvailable("Cerrar sesión del usuario")),
-        ("Reiniciar ordenador", () => NotAvailable("Reiniciar ordenador")),
+        ("Bloquear dispositivo", () => _ = _guest.SendSystemAction("lock")),
+        ("Cerrar la sesión del usuario", ConfirmAndRun("logoff", "¿Cerrar la sesión del usuario remoto?")),
+        ("Reiniciar ordenador", ConfirmAndRun("restart", "¿Reiniciar el equipo remoto?")),
+        ("Cambiar de usuario", ConfirmAndRun("switch_user", "¿Cambiar de usuario en el equipo remoto?")),
+        ("Solicitar derechos ampliados", () => _ = _guest.SendSystemAction("elevate")),
         ("Remote Shell", OpenShell),
         ("Configurar túnel TCP", OpenTunnel),
         ("Activar sonido remoto", () => _ = _guest.SendAudioStart()),
@@ -409,7 +432,7 @@ public partial class SessionWindow : Window
         ("Modo con panel táctil", () => NotAvailable("Panel táctil")));
 
     private void Keyboard_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
-        ("Ctrl + Alt + Del", () => NotAvailable("Ctrl+Alt+Del (requiere servicio)")),
+        ("Ctrl + Alt + Del", () => _ = _guest.SendSystemAction("sas")),
         ("Mostrar teclado", () => NotAvailable("Teclado especial")),
         ("Teclado del chat", () => NotAvailable("Teclado del chat")));
 
@@ -446,8 +469,8 @@ public partial class SessionWindow : Window
             if (_sessionRecorder is null)
             {
                 var directory = ConfigStore.Config.RecordingPath;
-                Directory.CreateDirectory(directory);
-                _sessionRecordingPath = Path.Combine(directory, $"sesion_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+                _sessionRecordingPath = RecordingPaths.Build(directory,
+                    ConfigStore.Config.RecordingNamePrefix, "sesion");
 
                 var withAudio = _player is not null;
                 _sessionRecorder = Mp4Recorder.TryCreate(_sessionRecordingPath, width, height,
@@ -472,6 +495,42 @@ public partial class SessionWindow : Window
         catch (Exception ex)
         {
             Log.Write("Grabación de sesión: " + ex.Message);
+        }
+    }
+
+    private void DownloadFromHost()
+    {
+        var path = PromptWindow.Ask(this, "Descargar archivo",
+            "Ruta completa del archivo en el equipo remoto (por ejemplo C:\\Users\\...\\documento.pdf):");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        _ = _guest.SendFileRequest(path.Trim());
+        StatusText.Text = "Solicitando archivo al host…";
+    }
+
+    private void SendClipboardFiles()
+    {
+        try
+        {
+            if (!Clipboard.ContainsFileDropList())
+            {
+                NotAvailable("No hay archivos en el portapapeles");
+                return;
+            }
+
+            var files = Clipboard.GetFileDropList();
+            var count = 0;
+            foreach (var entry in files)
+            {
+                if (entry is not string file || !File.Exists(file)) continue;
+                _ = _guest.SendFile(file, clipboard: true);
+                count++;
+            }
+
+            StatusText.Text = $"Enviando {count} archivo(s) del portapapeles…";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "MiDesk");
         }
     }
 
@@ -520,6 +579,21 @@ public partial class SessionWindow : Window
         _sessionRecorder = null;
         StatusText.Text = path is null ? "Grabación detenida" : "Grabación guardada: " + path;
     }
+
+    private Action ConfirmAndRun(string action, string question) => () =>
+    {
+        if (MessageBox.Show(this, question, "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+            != MessageBoxResult.Yes)
+            return;
+        _ = _guest.SendSystemAction(action);
+    };
+
+    private void OnSystemActionResult(SystemActionResult result) => Dispatcher.BeginInvoke(() =>
+    {
+        StatusText.Text = result.Message;
+        if (!result.Ok)
+            MessageBox.Show(this, result.Message, "Acción no realizada", MessageBoxButton.OK, MessageBoxImage.Warning);
+    });
 
     private void StopRemoteAudio()
     {

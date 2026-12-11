@@ -11,6 +11,7 @@ public partial class App : Application
     public static RelayClient Relay { get; private set; } = null!;
     public static DiscoveryService Discovery { get; private set; } = null!;
     public static PrivacyOverlay Privacy { get; } = new();
+    public static TrayService? Tray { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -61,11 +62,22 @@ public partial class App : Application
 
         var main = new MainWindow();
         MainWindow = main;
-        main.Show();
+
+        Tray = new TrayService();
+        Tray.OpenRequested += () => Dispatcher.Invoke(main.ShowFromTray);
+        Tray.SettingsRequested += () => Dispatcher.Invoke(() => { main.ShowFromTray(); main.OpenSettings(); });
+        Tray.ScreenRecordingRequested += () => Dispatcher.Invoke(main.ToggleScreenRecording);
+        Tray.ExitRequested += () => Dispatcher.Invoke(main.ExitApplication);
+
+        try { StartupService.SetEnabled(ConfigStore.Config.StartWithWindows); } catch { }
+
+        if (e.Args.Contains("--tray")) main.Hide();
+        else main.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { Tray?.Dispose(); } catch { }
         try { Privacy.Dispose(); } catch { }
         try { Relay?.DisposeAsync().AsTask().Wait(800); } catch { }
         try { Host?.DisposeAsync().AsTask().Wait(800); } catch { }

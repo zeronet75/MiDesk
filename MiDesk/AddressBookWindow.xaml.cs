@@ -106,6 +106,26 @@ public partial class AddressBookWindow : Window
         New_Click(sender, e);
     }
 
+    private void Wake_Click(object sender, RoutedEventArgs e)
+    {
+        var mac = MacBox.Text.Trim();
+        if (string.IsNullOrEmpty(mac))
+        {
+            MessageBox.Show(this, "El contacto no tiene dirección MAC.", "MiDesk");
+            return;
+        }
+
+        try
+        {
+            WakeOnLan.Send(mac);
+            MessageBox.Show(this, "Paquete mágico enviado a " + mac + ".", "MiDesk");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "MiDesk");
+        }
+    }
+
     private void Connect_Click(object sender, RoutedEventArgs e)
     {
         var id = new string(IdBox.Text.Where(char.IsDigit).ToArray());

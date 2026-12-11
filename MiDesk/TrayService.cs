@@ -1,0 +1,67 @@
+using Drawing = System.Drawing;
+using WinForms = System.Windows.Forms;
+
+namespace MiDesk;
+
+/// <summary>Icono de bandeja con menú y notificaciones.</summary>
+public sealed class TrayService : IDisposable
+{
+    private readonly WinForms.NotifyIcon _icon;
+
+    public event Action? OpenRequested;
+    public event Action? SettingsRequested;
+    public event Action? ScreenRecordingRequested;
+    public event Action? ExitRequested;
+
+    public TrayService()
+    {
+        _icon = new WinForms.NotifyIcon
+        {
+            Icon = CreateIcon(),
+            Text = "MiDesk",
+            Visible = true
+        };
+
+        var menu = new WinForms.ContextMenuStrip();
+        menu.Items.Add("Abrir MiDesk", null, (_, _) => OpenRequested?.Invoke());
+        menu.Items.Add("Configuración", null, (_, _) => SettingsRequested?.Invoke());
+        menu.Items.Add("Grabar pantalla", null, (_, _) => ScreenRecordingRequested?.Invoke());
+        menu.Items.Add(new WinForms.ToolStripSeparator());
+        menu.Items.Add("Salir", null, (_, _) => ExitRequested?.Invoke());
+
+        _icon.ContextMenuStrip = menu;
+        _icon.DoubleClick += (_, _) => OpenRequested?.Invoke();
+    }
+
+    public void ShowBalloon(string title, string text)
+    {
+        try { _icon.ShowBalloonTip(4000, title, text, WinForms.ToolTipIcon.Info); } catch { }
+    }
+
+    private static Drawing.Icon CreateIcon()
+    {
+        using var bitmap = new Drawing.Bitmap(32, 32);
+        using (var graphics = Drawing.Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Drawing.Color.Transparent);
+            using var brush = new Drawing.SolidBrush(Drawing.Color.FromArgb(229, 72, 77));
+            graphics.FillEllipse(brush, 1, 1, 30, 30);
+            using var font = new Drawing.Font("Segoe UI", 16, Drawing.FontStyle.Bold);
+            using var text = new Drawing.SolidBrush(Drawing.Color.White);
+            var format = new Drawing.StringFormat
+            {
+                Alignment = Drawing.StringAlignment.Center,
+                LineAlignment = Drawing.StringAlignment.Center
+            };
+            graphics.DrawString("M", font, text, new Drawing.RectangleF(0, 0, 32, 32), format);
+        }
+
+        return Drawing.Icon.FromHandle(bitmap.GetHicon());
+    }
+
+    public void Dispose()
+    {
+        _icon.Visible = false;
+        _icon.Dispose();
+    }
+}

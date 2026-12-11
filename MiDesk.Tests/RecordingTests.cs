@@ -64,6 +64,57 @@ public sealed class RecordingTests
     }
 
     [Fact]
+    public void Abrupt_Stop_Still_Produces_Valid_Mp4()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"midesk-abrupt-{Guid.NewGuid():N}.mp4");
+
+        try
+        {
+            var recorder = Mp4Recorder.TryCreate(path, 160, 120, 5, true, _ => { });
+            Assert.NotNull(recorder);
+
+            var bgra = new byte[160 * 120 * 4];
+            recorder!.AddVideoFrame(bgra, 160, 120);
+            recorder.AddVideoFrame(bgra, 160, 120);
+            recorder.AddAudio(new byte[AudioBlock.BlockBytes]);
+
+            recorder.Dispose(); // parada en mitad de la secuencia
+            recorder.Dispose(); // idempotente
+
+            var bytes = File.ReadAllBytes(path);
+            Assert.Equal("ftyp", Encoding.ASCII.GetString(bytes, 4, 4));
+
+            var (timescale, duration) = ReadMvhd(bytes);
+            Assert.True(timescale > 0 && duration > 0);
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    [Fact]
+    public void RecordingPaths_Sanitize_Prefix_And_Avoid_Collisions()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "midesk-paths-" + Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            var first = RecordingPaths.Build(directory, "mi:pre*fijo?", "sesion");
+            File.WriteAllBytes(first, Array.Empty<byte>());
+            var second = RecordingPaths.Build(directory, "mi:pre*fijo?", "sesion");
+
+            Assert.NotEqual(first, second);
+            Assert.StartsWith("miprefijo_sesion_", Path.GetFileName(first));
+            Assert.EndsWith(".mp4", first);
+        }
+        finally
+        {
+            try { Directory.Delete(directory, true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task ScreenRecorder_Writes_Playable_Mp4()
     {
         var monitors = ScreenCapturer.Monitors;
@@ -127,6 +178,41 @@ public sealed class RecordingTests
         }
 
         throw new InvalidOperationException("mvhd no encontrado en el MP4.");
+    }
+
+    private static List<(ulong Timescale, ulong Duration)> ReadMdhdDurations(byte[] bytes)
+    {
+        var tracks = new List<(ulong, ulong)>();
+        for (var i = 0; i + 24 < bytes.Length; i++)
+        {
+            if (bytes[i] != (byte)'m' || bytes[i + 1] != (byte)'d' ||
+                bytes[i + 2] != (byte)'h' || bytes[i + 3] != (byte)'d')
+                continue;
+
+            var version = bytes[i + 4];
+            ulong timescale;
+            ulong duration;
+
+            if (version == 0 && i + 24 <= bytes.Length)
+            {
+                timescale = ReadUInt32Be(bytes, i + 16);
+                duration = ReadUInt32Be(bytes, i + 20);
+            }
+            else if (version == 1 && i + 36 <= bytes.Length)
+            {
+                timescale = ReadUInt32Be(bytes, i + 24);
+                duration = ReadUInt64Be(bytes, i + 28);
+            }
+            else
+            {
+                continue;
+            }
+
+            if (timescale is > 0 and <= 1_000_000 && duration > 0)
+                tracks.Add((timescale, duration));
+        }
+
+        return tracks;
     }
 
     private static uint ReadUInt32Be(byte[] bytes, int offset) =>

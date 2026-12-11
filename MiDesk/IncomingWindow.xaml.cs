@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using MiDesk.Services;
+using MiDesk.Services.Recording;
 
 namespace MiDesk;
 
@@ -9,6 +10,7 @@ public partial class IncomingWindow : Window
     private readonly IncomingRequest _request;
     private readonly Dictionary<string, CheckBox> _checks = new();
     private bool _accepted;
+    private ScreenRecorder? _recorder;
 
     public IncomingWindow(IncomingRequest request)
     {
@@ -24,6 +26,7 @@ public partial class IncomingWindow : Window
         BuildPermissions();
 
         request.Session.ChatReceived += OnChat;
+        request.Session.FilesReceived += OnFilesReceived;
         request.Session.Closed += () => Dispatcher.BeginInvoke(() =>
         {
             if (_accepted) Close();
@@ -31,6 +34,8 @@ public partial class IncomingWindow : Window
 
         Closed += (_, _) =>
         {
+            _recorder?.Dispose();
+            _recorder = null;
             if (!_accepted) _request.Reject();
         };
     }
@@ -67,6 +72,26 @@ public partial class IncomingWindow : Window
         Title = "Sesión activa";
         RemoteText.Text = "Sesión activa con " + RemoteText.Text;
         StatusMessage("Sesión aceptada. Puede chatear con el usuario remoto.");
+
+        if (ConfigStore.Config.RecordIncoming)
+        {
+            var monitors = ScreenCapturer.Monitors;
+            if (monitors.Count > 0)
+            {
+                try
+                {
+                    var path = RecordingPaths.Build(ConfigStore.Config.RecordingPath,
+                        ConfigStore.Config.RecordingNamePrefix, "entrante");
+                    _recorder = new ScreenRecorder(path, monitors[0], ConfigStore.Config.Fps,
+                        message => Dispatcher.BeginInvoke(() => StatusMessage(message)));
+                    RecordingBadge.Visibility = Visibility.Visible;
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage("No se pudo grabar la sesión: " + ex.Message);
+                }
+            }
+        }
     }
 
     private void Reject_Click(object sender, RoutedEventArgs e)
@@ -79,6 +104,20 @@ public partial class IncomingWindow : Window
 
     private void StatusMessage(string text) =>
         ChatList.Items.Add("• " + text);
+
+    private void OnFilesReceived(string path, bool toClipboard) => Dispatcher.BeginInvoke(() =>
+    {
+        if (!toClipboard || !_request.Session.Permissions.ClipboardFiles) return;
+        try
+        {
+            Clipboard.SetFileDropList(new System.Collections.Specialized.StringCollection { path });
+            StatusMessage("Archivo recibido y copiado al portapapeles.");
+        }
+        catch (Exception ex)
+        {
+            StatusMessage("No se pudo copiar el archivo al portapapeles: " + ex.Message);
+        }
+    });
 
     private void OnChat(string text) => Dispatcher.BeginInvoke(() =>
     {

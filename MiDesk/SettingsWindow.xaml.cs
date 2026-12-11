@@ -259,8 +259,11 @@ public partial class SettingsWindow : Window
         Section("Sesión");
         Check("Bloquear el puesto de trabajo al finalizar la sesión",
             () => _cfg.LockAtEnd, v => _cfg.LockAtEnd = v);
-        Check("Iniciar MiDesk con Windows", () => _cfg.StartWithWindows, v => _cfg.StartWithWindows = v);
-        Note("El inicio automático con Windows no se registra en esta versión.");
+        Check("Iniciar MiDesk con Windows", () => _cfg.StartWithWindows, value =>
+        {
+            _cfg.StartWithWindows = value;
+            try { StartupService.SetEnabled(value); } catch { }
+        });
     }
 
     private void BuildPermissions()
@@ -347,7 +350,9 @@ public partial class SettingsWindow : Window
         Check("Grabar las sesiones entrantes", () => _cfg.RecordIncoming, v => _cfg.RecordIncoming = v);
         Check("Grabar las sesiones salientes", () => _cfg.RecordOutgoing, v => _cfg.RecordOutgoing = v);
         Text("Ruta", () => _cfg.RecordingPath, v => _cfg.RecordingPath = v);
-        Note("La grabación de sesiones no está implementada en esta versión.");
+        Text("Prefijo del nombre de archivo", () => _cfg.RecordingNamePrefix, v => _cfg.RecordingNamePrefix = v.Trim());
+        Note("El nombre final será <prefijo>_sesion_AAAAMMDD_HHMMSS.mp4. " +
+             "Los caracteres no válidos para nombres de archivo se eliminan.");
     }
 
     private void BuildPrinter()
