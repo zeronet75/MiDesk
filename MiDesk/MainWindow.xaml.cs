@@ -303,20 +303,41 @@ public partial class MainWindow : Window
                 : KnownHosts.Get($"{peer.Address}:{peer.Port}")
                   ?? throw new InvalidOperationException(
                       "El equipo respondió sin huella de certificado. Actualice MiDesk en ambos equipos.");
+            EnsureIdentityFingerprintUnchanged(address, fingerprint);
             var guest = await RemoteGuest.ConnectDirectAsync(peer.Address, peer.Port, fingerprint, password, ct);
             KnownHosts.Set($"{peer.Address}:{peer.Port}", fingerprint);
+            KnownHosts.Set("id:" + address, fingerprint);
             return guest;
         }
 
         if (App.Relay.Enabled && ConfigStore.Config.UseRelay)
         {
             var (stream, fingerprint) = await App.Relay.ConnectAsync(address, ct);
-            return await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, ct);
+            EnsureIdentityFingerprintUnchanged(address, fingerprint);
+            var guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, ct);
+            KnownHosts.Set("id:" + address, fingerprint);
+            return guest;
         }
 
         throw new InvalidOperationException(
             "No se encontró el equipo en la red local y no hay relay configurado.\n\n" +
             "Para conexiones por internet, configure un servidor relay en Configuración → Conexión.");
+    }
+
+    /// <summary>
+    /// Si el ID ya se usó antes, la huella debe coincidir: un cambio puede indicar
+    /// suplantación o un equipo distinto en la misma dirección.
+    /// </summary>
+    private static void EnsureIdentityFingerprintUnchanged(string id, string fingerprint)
+    {
+        var known = KnownHosts.Get("id:" + id);
+        if (known is null) return;
+        if (!string.Equals(known, SecureTransport.NormalizeFingerprint(fingerprint),
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "La huella del certificado de ese equipo ha cambiado desde la última conexión.\n\n" +
+                "Por seguridad no se ha conectado. Verifique la huella en el equipo remoto " +
+                "(Configuración → Cuenta) y elimine la entrada en knownhosts.json si el cambio es legítimo.");
     }
 
     private string AskFingerprint(string host, int port)
