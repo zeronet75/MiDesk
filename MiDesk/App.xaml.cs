@@ -85,6 +85,20 @@ public partial class App : Application
 
                     var nat = await NatTypeDetector.DetectAsync();
                     Log.Write($"P2P: NAT {nat}.");
+
+                    var publicIp = ConfigStore.Config.P2pPublicIp;
+                    if (string.IsNullOrWhiteSpace(publicIp))
+                    {
+                        var stun = await StunClient.QueryAsync("stun.l.google.com", 19302);
+                        publicIp = stun?.PublicIp ?? "";
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(publicIp))
+                    {
+                        Relay.AdvertisedPublicIp = publicIp;
+                        Log.Write($"P2P: IP pública {publicIp}.");
+                        await Relay.RestartAsync();
+                    }
                 }
                 catch (Exception ex)
                 {

@@ -27,6 +27,7 @@ public sealed class AppConfig
     public string ProxyUser { get; set; } = "";
     public string ProxyPassword { get; set; } = "";
     public bool P2pUpnp { get; set; } = false;
+    public string P2pPublicIp { get; set; } = "";
 
     public int Fps { get; set; } = 15;
     public int JpegQuality { get; set; } = 60;

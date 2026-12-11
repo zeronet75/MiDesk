@@ -30,7 +30,7 @@ async Task HandleAsync(TcpClient client)
         using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var line = await ReadLineAsync(stream, readCts.Token);
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2 || parts.Length > 5)
+        if (parts.Length < 2 || parts.Length > 6)
         {
             client.Dispose();
             return;
@@ -44,7 +44,9 @@ async Task HandleAsync(TcpClient client)
                 var fingerprint = parts.Length >= 3 ? parts[2] : "";
                 var port = parts.Length >= 4 && int.TryParse(parts[3], out var parsedPort) ? parsedPort : 0;
                 var lanIp = parts.Length >= 5 ? parts[4] : "";
-                var publicIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+                var advertisedIp = parts.Length >= 6 ? parts[5] : "";
+                var observedIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+                var publicIp = IPAddress.TryParse(advertisedIp, out _) ? advertisedIp : observedIp;
 
                 if (hosts.TryRemove(id, out var old))
                 {

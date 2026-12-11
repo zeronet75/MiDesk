@@ -36,6 +36,8 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 105/105. Autoprueba: OK.
      el invitado intenta TLS directo con fijado de huella y cae al relay si falla.
    - Fase 2a: mapeo automático con **UPnP IGD** y **NAT-PMP**, opción `P2pUpnp` (desactivada por defecto),
      y borrado del mapeo al salir. Probado en una red con doble NAT: puerto 7075 accesible desde internet.
+   - Relay de pruebas: `MiDesk.Relay` en el PC, 7080 abierto en ambos routers; el host anuncia IP pública
+     por STUN y el relay devuelve `87.219.136.210:7075` como candidato (hairpin corregido).
    - Fase 2b (parcial): **cliente STUN**, detección de NAT (`OpenInternet`, `EndpointIndependent`,
      `AddressDependent`, `Cgnat`), **keepalive TCP** y **renovación NAT-PMP**. Con pruebas.
    - Hole punching: **BLOQUEADO en esta red** por NAT simétrico (`AddressDependent`); requiere transporte

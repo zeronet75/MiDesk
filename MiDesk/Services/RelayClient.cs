@@ -27,6 +27,9 @@ public sealed class RelayClient : IAsyncDisposable
     /// <summary>Puerto directo publicado (puede diferir del local si UPnP lo remapea).</summary>
     public int AdvertisedPort { get; set; }
 
+    /// <summary>IP pública que el host anuncia al relay (necesaria tras hairpin NAT).</summary>
+    public string AdvertisedPublicIp { get; set; } = "";
+
     public event Action? StatusChanged;
 
     public void Start()
@@ -53,7 +56,7 @@ public sealed class RelayClient : IAsyncDisposable
                 s = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
                 var advertisedPort = AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort;
                 await NetUtil.WriteLineAsync(s,
-                    $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()}", ct);
+                    $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}", ct);
                 SetStatus(true);
                 Log.Write($"Relay conectado ({Endpoint}) como {_config.Id}");
 
@@ -146,6 +149,22 @@ public sealed class RelayClient : IAsyncDisposable
         if (_loop is not null) { try { await _loop; } catch { } }
         _cts?.Dispose();
         await Task.CompletedTask;
+    }
+
+    /// <summary>Reconecta el control para volver a registrar ID, puerto e IP pública.</summary>
+    public async Task RestartAsync()
+    {
+        var oldCts = _cts;
+        var oldLoop = _loop;
+        _cts = null;
+        _loop = null;
+        oldCts?.Cancel();
+        if (oldLoop is not null)
+        {
+            try { await oldLoop; } catch { }
+        }
+        oldCts?.Dispose();
+        Start();
     }
 }
 

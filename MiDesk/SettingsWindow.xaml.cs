@@ -189,6 +189,8 @@ public partial class SettingsWindow : Window
         Check("Abrir el puerto directo con UPnP (si el router lo permite)",
             () => _cfg.P2pUpnp, v => _cfg.P2pUpnp = v);
         Note("Si el router no lo permite, se usará el relay. El mapeo se elimina al salir.");
+        Text("IP pública para P2P (opcional)", () => _cfg.P2pPublicIp, v => _cfg.P2pPublicIp = v.Trim(),
+            "Se detecta con STUN si se deja vacía");
     }
 
     private void BuildWol()

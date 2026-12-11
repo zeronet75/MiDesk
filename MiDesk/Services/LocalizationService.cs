@@ -214,6 +214,8 @@ public static class LocalizationService
             "Open the direct port with UPnP (if the router allows it)",
         ["Si el router no lo permite, se usará el relay. El mapeo se elimina al salir."] =
             "If the router does not allow it, the relay will be used. The mapping is removed on exit.",
+        ["IP pública para P2P (opcional)"] = "Public IP for P2P (optional)",
+        ["Se detecta con STUN si se deja vacía"] = "Detected with STUN if left empty",
         ["Se usa el dispositivo elegido en Audio. Si no hay ninguno disponible, el vídeo se graba sin pista de audio."] =
             "The device selected in Audio is used. If none is available, video is recorded without an audio track.",
         ["Secreto (base32)"] = "Secret (base32)",
