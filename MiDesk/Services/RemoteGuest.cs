@@ -79,6 +79,16 @@ public sealed class RemoteGuest : IAsyncDisposable
             challenge = await Protocol.ReceiveAsync(stream, hs.Token);
         }
 
+        if (challenge.Type == "rejected")
+        {
+            var rejection = challenge.Get<RejectInfo>();
+            throw new InvalidOperationException(rejection?.Reason is { Length: > 0 } reason
+                ? reason
+                : "Conexión rechazada");
+        }
+        if (challenge.Type != "challenge")
+            throw new InvalidOperationException("Respuesta inesperada del host: " + challenge.Type);
+
         var ch = challenge.Get<ChallengeInfo>() ?? new ChallengeInfo();
         var password = ch.NeedPassword ? await passwordProvider() : "";
         var hash = ch.NeedPassword ? IdentityService.Hash(password ?? "", ch.Salt) : "";

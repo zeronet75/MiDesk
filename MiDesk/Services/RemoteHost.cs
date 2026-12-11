@@ -123,6 +123,9 @@ public sealed class RemoteHost : IAsyncDisposable
 
     /// <summary>Sesión activa (solo una a la vez) para chat del host y diagnósticos.</summary>
     public HostSession? ActiveSession { get; private set; }
+
+    /// <summary>La UI indica si la ventana principal está visible (modo de acceso «visible»).</summary>
+    public Func<bool>? HostVisible { get; set; }
     public string Endpoint => $"{NetUtil.LocalIPv4()}:{_config.ListenPort}";
     public bool Busy => _sessionGate.CurrentCount == 0;
 
@@ -191,6 +194,20 @@ public sealed class RemoteHost : IAsyncDisposable
             return;
         }
         var hi = hello.Get<HelloInfo>() ?? new HelloInfo();
+
+        if (_config.AccessMode == "never")
+        {
+            await Protocol.SendAsync(stream, "rejected",
+                new RejectInfo { Reason = "el equipo no acepta conexiones" }, ct: cts.Token);
+            return;
+        }
+
+        if (_config.AccessMode == "visible" && HostVisible is not null && !HostVisible())
+        {
+            await Protocol.SendAsync(stream, "rejected",
+                new RejectInfo { Reason = "la ventana de MiDesk no está visible en el host" }, ct: cts.Token);
+            return;
+        }
 
         await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
         {
@@ -340,10 +357,10 @@ public sealed class RemoteHost : IAsyncDisposable
                     {
                         case "input":
                             var ev = env.Get<InputEvent>();
-                            if (ev is not null)
+                            if (ev is not null && perms.Control)
                             {
                                 InputReceived?.Invoke(ev);
-                                if (perms.Control && _config.ApplyRemoteInput) ApplyInput(ev, monitor);
+                                if (_config.ApplyRemoteInput) ApplyInput(ev, monitor);
                             }
                             break;
                         case "chat":
@@ -356,10 +373,10 @@ public sealed class RemoteHost : IAsyncDisposable
                             break;
                         case "clipboard":
                             var clip = env.Get<ChatMsg>();
-                            if (clip is not null)
+                            if (clip is not null && perms.Clipboard)
                             {
                                 ClipboardReceived?.Invoke(clip.Text);
-                                if (perms.Clipboard && _config.ApplyRemoteClipboard)
+                                if (_config.ApplyRemoteClipboard)
                                 {
                                     try { System.Windows.Clipboard.SetText(clip.Text); } catch { }
                                 }

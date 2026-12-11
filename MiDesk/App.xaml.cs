@@ -44,6 +44,7 @@ public partial class App : Application
         ConfigStore.Load();
 
         Host = new RemoteHost(ConfigStore.Config);
+        Host.HostVisible = () => MainWindow is { IsVisible: true };
         Host.PrivacyRequested += enabled => Dispatcher.Invoke(() =>
         {
             if (enabled) Privacy.Show();
