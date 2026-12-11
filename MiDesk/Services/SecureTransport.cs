@@ -12,6 +12,9 @@ namespace MiDesk.Services;
 /// </summary>
 public static class SecureTransport
 {
+    /// <summary>Nombre TLS compartido por certificado y TargetHost (evita cadenas mágicas).</summary>
+    public const string TlsCommonName = "MiDesk";
+
     private static X509Certificate2? _cert;
     private static readonly object Gate = new();
 
@@ -44,7 +47,7 @@ public static class SecureTransport
                 }
 
                 using var rsa = RSA.Create(2048);
-                var request = new CertificateRequest("CN=MiDesk", rsa,
+                var request = new CertificateRequest("CN=" + TlsCommonName, rsa,
                     HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
                 request.CertificateExtensions.Add(
                     new X509BasicConstraintsExtension(false, false, 0, false));
@@ -115,6 +118,11 @@ public static class SecureTransport
             if (now < cert2.NotBefore.ToLocalTime() || now > cert2.NotAfter.ToLocalTime())
                 return false;
 
+            // Nombre esperado, independiente de cómo lo interprete el proveedor TLS.
+            var name = cert2.GetNameInfo(X509NameType.DnsName, false);
+            if (!string.Equals(name, TlsCommonName, StringComparison.OrdinalIgnoreCase))
+                return false;
+
             var actual = Fingerprint(certificate);
             return CryptographicOperations.FixedTimeEquals(
                 System.Text.Encoding.ASCII.GetBytes(actual),
@@ -125,7 +133,7 @@ public static class SecureTransport
         {
             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {
-                TargetHost = "MiDesk",
+                TargetHost = TlsCommonName,
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
             }, ct);
         }

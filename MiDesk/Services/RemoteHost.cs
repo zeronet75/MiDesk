@@ -93,6 +93,9 @@ public sealed class RemoteHost : IAsyncDisposable
     public event Action<string>? ClipboardReceived;
     public event Action<string>? ChatReceived;
     public event Action? SessionClosed;
+
+    /// <summary>Sesión activa (solo una a la vez) para chat del host y diagnósticos.</summary>
+    public HostSession? ActiveSession { get; private set; }
     public string Endpoint => $"{NetUtil.LocalIPv4()}:{_config.ListenPort}";
     public bool Busy => _sessionGate.CurrentCount == 0;
 
@@ -127,7 +130,7 @@ public sealed class RemoteHost : IAsyncDisposable
                 {
                     using (tcp)
                     {
-                        try { await HandleStreamAsync(tcp.GetStream(), label, ct); }
+                        try { await HandleStreamAsync(tcp.GetStream(), label, outer: ct); }
                         catch (Exception ex) { Log.Write($"Sesión {label}: {ex.Message}"); }
                     }
                 }, ct);
@@ -138,12 +141,13 @@ public sealed class RemoteHost : IAsyncDisposable
     }
 
     /// <summary>Acepta un flujo ya establecido (TCP directo o conexión emparejada por relay).</summary>
-    public async Task HandleStreamAsync(Stream stream, string label, CancellationToken outer = default)
+    public async Task HandleStreamAsync(Stream stream, string label, bool alreadySecured = false,
+        CancellationToken outer = default)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         var sendLock = new SemaphoreSlim(1, 1);
 
-        if (stream is not System.Net.Security.SslStream)
+        if (!alreadySecured)
         {
             using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
             tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
@@ -239,6 +243,7 @@ public sealed class RemoteHost : IAsyncDisposable
             }
 
             session.Permissions = perms;
+            ActiveSession = session;
             await Protocol.SendAsync(stream, "accepted", new AcceptedInfo
             {
                 Permissions = perms,
@@ -366,6 +371,7 @@ public sealed class RemoteHost : IAsyncDisposable
                 try { await capture; } catch { }
                 try { incoming?.Dispose(); } catch { }
                 session.RaiseClosed();
+                ActiveSession = null;
                 SessionClosed?.Invoke();
             }
         }

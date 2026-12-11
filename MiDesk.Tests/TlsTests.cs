@@ -208,10 +208,91 @@ public sealed class TlsTests
         return (listener, port, task);
     }
 
-    private static X509Certificate2 MakeCertificate(DateTimeOffset notBefore, DateTimeOffset notAfter)
+    [Fact]
+    public async Task Missing_Or_Invalid_Fingerprint_Is_Rejected()
+    {
+        using var stream = new MemoryStream();
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            SecureTransport.ClientAsync(stream, "", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            SecureTransport.ClientAsync(stream, "abc", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Wrong_Name_Certificate_Is_Rejected()
+    {
+        using var other = MakeCertificate(
+            DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddYears(1), "CN=OtroEquipo");
+
+        var (listener, port, serverTask) = StartEchoServer(other);
+        try
+        {
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, port);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+            await Assert.ThrowsAsync<AuthenticationException>(() =>
+                SecureTransport.ClientAsync(tcp.GetStream(), SecureTransport.Fingerprint(other), cts.Token));
+        }
+        finally
+        {
+            listener.Stop();
+            await IgnoreAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task Host_Rejects_Plaintext_Client()
+    {
+        var cfg = ConfigStore.Config;
+        var port = FreePort();
+        var saved = (cfg.ListenPort, cfg.Unattended, cfg.AccessMode, cfg.PasswordHash, cfg.PasswordSalt);
+
+        try
+        {
+            cfg.ListenPort = port;
+            cfg.Unattended = true;
+            cfg.AccessMode = "always";
+            IdentityService.SetPassword(cfg, "test1234");
+
+            await using var host = new RemoteHost(cfg);
+            host.Start();
+            await Task.Delay(300);
+
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, port);
+            var stream = tcp.GetStream();
+            await stream.WriteAsync(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var buffer = new byte[1];
+            var read = await stream.ReadAsync(buffer, cts.Token);
+            Assert.Equal(0, read);
+        }
+        finally
+        {
+            cfg.ListenPort = saved.ListenPort;
+            cfg.Unattended = saved.Unattended;
+            cfg.AccessMode = saved.AccessMode;
+            cfg.PasswordHash = saved.PasswordHash;
+            cfg.PasswordSalt = saved.PasswordSalt;
+        }
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static X509Certificate2 MakeCertificate(DateTimeOffset notBefore, DateTimeOffset notAfter,
+        string subject = "CN=MiDesk")
     {
         using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest("CN=MiDesk", rsa,
+        var request = new CertificateRequest(subject, rsa,
             HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(

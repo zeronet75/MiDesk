@@ -69,6 +69,25 @@ public sealed class SessionTests
             Assert.Equal("texto portapapeles",
                 await clipboard.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
 
+            // Host -> invitado: chat y portapapeles del host.
+            var hostChat = NewSignal<string>();
+            var hostClipboard = NewSignal<string>();
+            guest.ChatReceived += value => hostChat.TrySetResult(value);
+            guest.ClipboardReceived += value => hostClipboard.TrySetResult(value);
+
+            var sessionDeadline = DateTime.UtcNow.AddSeconds(5);
+            while (host.ActiveSession is null && DateTime.UtcNow < sessionDeadline)
+                await Task.Delay(50, cts.Token);
+
+            Assert.NotNull(host.ActiveSession);
+            await host.ActiveSession!.SendChatAsync("desde el host");
+            Assert.Equal("desde el host",
+                await hostChat.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
+
+            await host.ActiveSession.SendClipboardAsync("clip del host");
+            Assert.Equal("clip del host",
+                await hostClipboard.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token));
+
             var source = Path.Combine(Path.GetTempPath(), $"midesk-send-{Guid.NewGuid():N}.txt");
             var content = "contenido " + Guid.NewGuid();
             await File.WriteAllTextAsync(source, content, cts.Token);

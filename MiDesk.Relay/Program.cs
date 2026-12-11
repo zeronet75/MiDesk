@@ -27,7 +27,8 @@ async Task HandleAsync(TcpClient client)
     try
     {
         var stream = client.GetStream();
-        var line = await ReadLineAsync(stream);
+        using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var line = await ReadLineAsync(stream, readCts.Token);
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 2 || parts.Length > 3)
         {
@@ -74,6 +75,7 @@ async Task HandleAsync(TcpClient client)
 
                 var token = Guid.NewGuid().ToString("N");
                 pending[token] = 1;
+                _ = CleanupTokenAsync(token);
                 try
                 {
                     await WriteLineAsync(host.Client.GetStream(), $"RING {token}");
@@ -153,6 +155,23 @@ static async Task CopyAsync(Stream from, Stream to)
     catch { }
 }
 
+// Evita que un token pendiente o un emparejamiento a medias crezcan sin límite.
+async Task CleanupTokenAsync(string token)
+{
+    await Task.Delay(TimeSpan.FromMinutes(2));
+    if (!pending.TryRemove(token, out _)) return;
+    if (pairs.TryRemove(token, out var pair))
+    {
+        TryDispose(pair.A);
+        TryDispose(pair.B);
+    }
+}
+
+static void TryDispose(TcpClient? client)
+{
+    try { client?.Dispose(); } catch { }
+}
+
 static async Task WriteLineAsync(Stream s, string line)
 {
     var bytes = Encoding.UTF8.GetBytes(line + "\n");
@@ -160,13 +179,13 @@ static async Task WriteLineAsync(Stream s, string line)
     await s.FlushAsync();
 }
 
-static async Task<string> ReadLineAsync(Stream s)
+static async Task<string> ReadLineAsync(Stream s, CancellationToken ct)
 {
     var sb = new StringBuilder();
     var one = new byte[1];
     while (true)
     {
-        var n = await s.ReadAsync(one);
+        var n = await s.ReadAsync(one, ct);
         if (n == 0) throw new EndOfStreamException();
         if (one[0] == (byte)'\n') break;
         if (one[0] != (byte)'\r') sb.Append((char)one[0]);

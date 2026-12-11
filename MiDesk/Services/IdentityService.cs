@@ -41,4 +41,10 @@ public static class IdentityService
     }
 
     public static bool HasPassword(AppConfig c) => !string.IsNullOrEmpty(c.PasswordHash);
+
+    /// <summary>Quita espacios y separadores del ID (el usuario puede pegar «123 456 789»).</summary>
+    public static string NormalizeId(string value) =>
+        new string(value.Where(char.IsDigit).ToArray());
+
+    public static bool IsValidId(string value) => NormalizeId(value).Length is >= 6 and <= 12;
 }

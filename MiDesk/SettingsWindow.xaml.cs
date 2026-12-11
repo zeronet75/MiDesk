@@ -348,6 +348,16 @@ public partial class SettingsWindow : Window
         Note("Esta huella identifica el certificado de este equipo. El invitado la exige al conectar; " +
              "si cambia, debe volver a confiar en el equipo.");
 
+        Button("Olvidar huellas de equipos…", () =>
+        {
+            if (MessageBox.Show(this,
+                    "Se borrarán las huellas TLS guardadas. La próxima conexión volverá a pedir confirmación.",
+                    "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            KnownHosts.Clear();
+            MessageBox.Show(this, "Huellas olvidadas.", "MiDesk");
+        });
+
         Section("Licencia");
         Note("Sin licencia: uso libre, sin límites de tiempo ni de funciones. " +
              "No incluye la red global de relays de AnyDesk; use su propio servidor relay.");

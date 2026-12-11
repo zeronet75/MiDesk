@@ -42,15 +42,53 @@ public static class KnownHosts
         {
             var all = Load();
             all[Normalize(destination)] = SecureTransport.NormalizeFingerprint(fingerprint);
-            try
-            {
-                Directory.CreateDirectory(ConfigStore.DataDir);
-                File.WriteAllText(FilePath, JsonSerializer.Serialize(all, JsonOpts));
-            }
-            catch (Exception ex)
-            {
-                Log.Write("no se pudo guardar knownhosts: " + ex.Message);
-            }
+            Save(all);
+        }
+    }
+
+    public static void Remove(string destination)
+    {
+        lock (Gate)
+        {
+            var all = Load();
+            if (all.Remove(Normalize(destination))) Save(all);
+        }
+    }
+
+    public static void Clear()
+    {
+        lock (Gate)
+        {
+            try { File.Delete(FilePath); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Si el ID ya se usó, la huella debe coincidir. Un cambio puede indicar
+    /// suplantación o un equipo distinto en la misma dirección.
+    /// </summary>
+    public static void RequireUnchanged(string id, string fingerprint)
+    {
+        var known = Get("id:" + IdentityService.NormalizeId(id));
+        if (known is null) return;
+        if (!string.Equals(known, SecureTransport.NormalizeFingerprint(fingerprint),
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "La huella del certificado de ese equipo ha cambiado desde la última conexión.\n\n" +
+                "Por seguridad no se ha conectado. Verifique la huella en el equipo remoto " +
+                "(Configuración → Cuenta) y olvide las huellas guardadas si el cambio es legítimo.");
+    }
+
+    private static void Save(Dictionary<string, string> all)
+    {
+        try
+        {
+            Directory.CreateDirectory(ConfigStore.DataDir);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(all, JsonOpts));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("no se pudo guardar knownhosts: " + ex.Message);
         }
     }
 

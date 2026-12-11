@@ -115,6 +115,18 @@ y la recepción de fotogramas, y escribe el resultado en
 - El canal de control del relay (IDs/tokens) no va cifrado; el contenido de la sesión sí.
 - El certificado es autofirmado y se autentica por **pinning** (huella), no por una CA.
 
+## Riesgos residuales (documentados)
+
+- **Primer contacto por ID**: la huella llega por descubrimiento UDP sin autenticar. Es TOFU:
+  un atacante en la LAN podría suplantar el primer contacto; a partir de ahí, el pin por ID
+  detecta el cambio y bloquea.
+- **Relay comprometido**: el relay es el rendezvous. Un relay hostil puede anunciar su propia
+  huella y hacer MITM. El pin protege frente a terceros, no frente al propio relay.
+- **Clave del certificado**: el PFX se guarda sin contraseña en `%APPDATA%\MiDesk`. Quien lea
+  ese perfil puede suplantar la identidad TLS del equipo; proteja la cuenta de Windows.
+- **Canal de control**: `REG`/`CONNECT`/`PAIRED` no van cifrados; no transportan pantalla,
+  entrada ni archivos.
+
 ## Nota legal
 
 Proyecto propio para uso personal/educativo. La estructura de menús está inspirada en
