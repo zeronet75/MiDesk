@@ -103,7 +103,7 @@ public partial class AddressBookWindow : Window
         var id = new string(IdBox.Text.Where(char.IsDigit).ToArray());
         if (id.Length is < 6 or > 12)
         {
-            MessageBox.Show(this, "El ID debe tener entre 6 y 12 dígitos.", "MiDesk");
+            Ui.Alert(this, "El ID debe tener entre 6 y 12 dígitos.", "MiDesk");
             return;
         }
 
@@ -128,7 +128,7 @@ public partial class AddressBookWindow : Window
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (_selected is null) return;
-        if (MessageBox.Show(this, $"¿Eliminar «{_selected.Display}»?", "MiDesk",
+        if (Ui.Alert(this, Ui.Format("¿Eliminar «{0}»?", _selected.Display), "MiDesk",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         _all.Remove(_selected);
         _selected = null;
@@ -183,11 +183,11 @@ public partial class AddressBookWindow : Window
         {
             var json = JsonSerializer.Serialize(_all, ExportOptions);
             File.WriteAllText(dialog.FileName, json);
-            MessageBox.Show(this, $"Exportados {_all.Count} contactos.", "MiDesk");
+            Ui.Alert(this, Ui.Format("Exportados {0} contactos.", _all.Count), "MiDesk");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "MiDesk");
+            Ui.Alert(this, ex.Message, "MiDesk");
         }
     }
 
@@ -207,11 +207,11 @@ public partial class AddressBookWindow : Window
             _all = AddressBookService.Merge(_all, imported);
             ConfigStore.SaveContacts(_all);
             ReloadList();
-            MessageBox.Show(this, $"Importados {imported.Count} contactos (fusionados por ID).", "MiDesk");
+            Ui.Alert(this, Ui.Format("Importados {0} contactos (fusionados por ID).", imported.Count), "MiDesk");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "MiDesk");
+            Ui.Alert(this, ex.Message, "MiDesk");
         }
     }
 
@@ -220,18 +220,18 @@ public partial class AddressBookWindow : Window
         var mac = MacBox.Text.Trim();
         if (string.IsNullOrEmpty(mac))
         {
-            MessageBox.Show(this, "El contacto no tiene dirección MAC.", "MiDesk");
+            Ui.Alert(this, "El contacto no tiene dirección MAC.", "MiDesk");
             return;
         }
 
         try
         {
             WakeOnLan.Send(mac);
-            MessageBox.Show(this, "Paquete mágico enviado a " + mac + ".", "MiDesk");
+            Ui.Alert(this, LocalizationService.T("Paquete mágico enviado a ") + mac + ".", "MiDesk");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "MiDesk");
+            Ui.Alert(this, ex.Message, "MiDesk");
         }
     }
 
@@ -240,7 +240,7 @@ public partial class AddressBookWindow : Window
         var id = new string(IdBox.Text.Where(char.IsDigit).ToArray());
         if (id.Length is < 6 or > 12)
         {
-            MessageBox.Show(this, "Introduzca un ID válido.", "MiDesk");
+            Ui.Alert(this, "Introduzca un ID válido.", "MiDesk");
             return;
         }
         Close();

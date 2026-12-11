@@ -1,4 +1,4 @@
-﻿using System.Threading;
+using System.Threading;
 using System.Windows;
 using MiDesk.Services;
 
@@ -30,7 +30,7 @@ public partial class App : Application
         _mutex = new Mutex(true, "MiDesk.SingleInstance", out var created);
         if (!created)
         {
-            MessageBox.Show("MiDesk ya se está ejecutando.", "MiDesk",
+            Ui.Alert("MiDesk ya se está ejecutando.", "MiDesk",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
@@ -39,11 +39,12 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             Log.Write("Error no controlado: " + args.Exception);
-            MessageBox.Show(args.Exception.Message, "MiDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+            Ui.Alert(args.Exception.Message, "MiDesk", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
 
         ConfigStore.Load();
+        LocalizationService.Initialize(ConfigStore.Config.Language);
         ThemeService.Apply(ConfigStore.Config.Theme);
 
         Host = new RemoteHost(ConfigStore.Config);

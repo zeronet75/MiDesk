@@ -32,7 +32,7 @@ public partial class ShellWindow : Window
     {
         _started = true;
         OutputBox.Clear();
-        StatusText.Text = "Shell: " + SelectedShell;
+        Ui.Status(StatusText, "Shell: " + SelectedShell);
         _ = _guest.SendShellStart(SelectedShell);
         InputBox.Focus();
     }

@@ -1,0 +1,542 @@
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace MiDesk.Services;
+
+/// <summary>
+/// Traduce la interfaz entre español e inglés. Los textos XAML se traducen al
+/// cargar cada ventana (guardando el original para poder volver) y los textos
+/// construidos en código pasan por <see cref="T"/>.
+/// </summary>
+public static class LocalizationService
+{
+    private static readonly Dictionary<string, string> Map = new(StringComparer.Ordinal)
+    {
+        // Ventana principal y controles
+        ["⏺  Grabar pantalla"] = "⏺  Record screen",
+        ["● Grabando"] = "● Recording",
+        ["⚙   Configuración"] = "⚙   Settings",
+        ["✉  Invitar"] = "✉  Invite",
+        ["✕  Finalizar"] = "✕  End",
+        ["❓  Ayuda"] = "❓  Help",
+        ["🎬  Grabaciones de sesión"] = "🎬  Session recordings",
+        ["📖  Libreta de direcciones"] = "📖  Address book",
+        ["🔒  Cambiar la contraseña de este puesto de trabajo…"] = "🔒  Change this workstation's password…",
+        ["Abrir carpeta"] = "Open folder",
+        ["Abrir libreta"] = "Open address book",
+        ["Acciones ▾"] = "Actions ▾",
+        ["Aceptar"] = "Accept",
+        ["Acepte esta solicitud solo si confía plenamente en el usuario. Concederá acceso remoto a su equipo."] =
+            "Accept this request only if you fully trust the user. They will be granted remote access to your computer.",
+        ["Actualizar"] = "Refresh",
+        ["Añadir"] = "Add",
+        ["Añadir a favoritos"] = "Add to favorites",
+        ["Archivos"] = "Files",
+        ["Ayuda"] = "Help",
+        ["Buscar…"] = "Search…",
+        ["Calidad ▾"] = "Quality ▾",
+        ["Cancelar"] = "Cancel",
+        ["Cerrar"] = "Close",
+        ["Cerrar sesión"] = "Sign out",
+        ["Conectando…"] = "Connecting…",
+        ["Conectar"] = "Connect",
+        ["Configuración"] = "Settings",
+        ["Confirmar contraseña"] = "Confirm password",
+        ["Contacto"] = "Contact",
+        ["Contraseña"] = "Password",
+        ["Copiar ID"] = "Copy ID",
+        ["Descubierto"] = "Discovered",
+        ["Destino (host)"] = "Destination (host)",
+        ["Destino (puerto)"] = "Destination (port)",
+        ["Detener"] = "Stop",
+        ["Detenido."] = "Stopped.",
+        ["Dirección MAC (para Wake-On-LAN)"] = "MAC address (for Wake-On-LAN)",
+        ["Directo (puerto local → destino del host)"] = "Direct (local port → host destination)",
+        ["Eliminar"] = "Delete",
+        ["Encender"] = "Wake",
+        ["Entrada ▾"] = "Input ▾",
+        ["Enviar"] = "Send",
+        ["Equipo remoto"] = "Remote computer",
+        ["Equipos descubiertos en la red local"] = "Computers discovered on the local network",
+        ["Este puesto de trabajo"] = "This workstation",
+        ["Etiqueta jerárquica"] = "Hierarchical tag",
+        ["Etiquetas"] = "Tags",
+        ["Exportar"] = "Export",
+        ["Favoritos"] = "Favorites",
+        ["Filtrar por nombre, ID, alias, etiqueta o libreta"] = "Filter by name, ID, alias, tag or address book",
+        ["Finalizar sesión"] = "End session",
+        ["Grabaciones"] = "Recordings",
+        ["Guardar"] = "Save",
+        ["ℹ  Sobre MiDesk"] = "ℹ  About MiDesk",
+        ["ID de MiDesk"] = "MiDesk ID",
+        ["Identificador de este equipo"] = "This computer's identifier",
+        ["Importar"] = "Import",
+        ["Iniciando…"] = "Starting…",
+        ["Iniciar"] = "Start",
+        ["Introduzca la contraseña de acceso del equipo remoto."] = "Enter the remote computer's access password.",
+        ["Introduzca la dirección remota"] = "Enter the remote address",
+        ["Inverso (el host escucha → destino local)"] = "Reverse (host listens → local destination)",
+        ["Invitaciones"] = "Invitations",
+        ["Libreta"] = "Address book",
+        ["Libreta de direcciones"] = "Address book",
+        ["Maximizar"] = "Maximize",
+        ["Menú"] = "Menu",
+        ["MiDesk — Sesión"] = "MiDesk — Session",
+        ["MiDesk · sin licencia · sin límites de tiempo ni de funciones"] =
+            "MiDesk · no license · no time or feature limits",
+        ["Minimizar"] = "Minimize",
+        ["Modo"] = "Mode",
+        ["Mostrar todas"] = "Show all",
+        ["No tiene invitaciones pendientes."] = "You have no pending invitations.",
+        ["Nombre"] = "Name",
+        ["Noticias"] = "News",
+        ["Nueva conexión"] = "New connection",
+        ["Nueva libreta"] = "New address book",
+        ["Nuevo"] = "New",
+        ["Pantalla completa"] = "Full screen",
+        ["Pantallas ▾"] = "Displays ▾",
+        ["Pausa"] = "Pause",
+        ["Permisos de conexión"] = "Connection permissions",
+        ["Puerto local (o de escucha del host en modo inverso)"] =
+            "Local port (or host listening port in reverse mode)",
+        ["Rechazar"] = "Reject",
+        ["Reenvía un puerto local (solo 127.0.0.1) a un destino accesible desde el host. Requiere el permiso «Crear túneles TCP»."] =
+            "Forwards a local port (127.0.0.1 only) to a destination reachable from the host. Requires the “Create TCP tunnels” permission.",
+        ["Reiniciar"] = "Restart",
+        ["Reproducir"] = "Play",
+        ["Requiere contraseña"] = "Password required",
+        ["Sesiones Recientes"] = "Recent sessions",
+        ["Sesiones recientes"] = "Recent sessions",
+        ["Solicitud de conexión"] = "Connection request",
+        ["Solicitud de conexión entrante"] = "Incoming connection request",
+        ["Teclado ▾"] = "Keyboard ▾",
+        ["Túnel TCP"] = "TCP tunnel",
+        ["Vista ▾"] = "View ▾",
+
+        // Ajustes
+        ["Abrir la libreta de direcciones al iniciar el programa"] = "Open the address book when the program starts",
+        ["Acceso"] = "Access",
+        ["Acceso no vigilado"] = "Unattended access",
+        ["Activar la función de grabación de pantalla"] = "Enable screen recording",
+        ["Activar la transmisión de sonido"] = "Enable sound transmission",
+        ["Activar otro equipo"] = "Wake another computer",
+        ["Añada el secreto a Google Authenticator, Authy u otra app TOTP."] =
+            "Add the secret to Google Authenticator, Authy or another TOTP app.",
+        ["Audio"] = "Audio",
+        ["Autenticación de dos factores (TOTP)"] = "Two-factor authentication (TOTP)",
+        ["Autorizaciones estándar"] = "Standard permissions",
+        ["Bloquear el puesto de trabajo al finalizar la sesión"] = "Lock the workstation when the session ends",
+        ["Calidad"] = "Quality",
+        ["Calidad de imagen"] = "Image quality",
+        ["Calidad JPEG (10-95)"] = "JPEG quality (10-95)",
+        ["Cambiar la contraseña…"] = "Change password…",
+        ["Cerrar automáticamente la ventana Aceptar al terminar las conexiones"] =
+            "Close the Accept window automatically when connections end",
+        ["Conexión"] = "Connection",
+        ["Contraseña proxy"] = "Proxy password",
+        ["Copiar huella TLS"] = "Copy TLS fingerprint",
+        ["Copiar secreto"] = "Copy secret",
+        ["Cuenta y licencia"] = "Account and license",
+        ["Dirección MAC del equipo remoto"] = "Remote computer's MAC address",
+        ["Dispositivos"] = "Devices",
+        ["Diversos"] = "Miscellaneous",
+        ["El equipo debe tener Wake-On-LAN habilitado en la BIOS y en la tarjeta de red."] =
+            "The computer must have Wake-On-LAN enabled in the BIOS and network adapter.",
+        ["El modo privacidad (ocultar la pantalla local) no está implementado en esta versión."] =
+            "Privacy mode (hiding the local screen) is not implemented in this version.",
+        ["El nombre final será <prefijo>_sesion_AAAAMMDD_HHMMSS.mp4."] =
+            "The final name will be <prefix>_session_YYYYMMDD_HHMMSS.mp4.",
+        ["El relay permite conectar dos equipos por ID a través de internet."] =
+            "The relay connects two computers by ID over the internet.",
+        ["Enviar Wake-On-LAN"] = "Send Wake-On-LAN",
+        ["Esta huella identifica el certificado de este equipo. El invitado la exige al conectar;"] =
+            "This fingerprint identifies this computer's certificate. The guest requires it when connecting;",
+        ["Exigir un código de 6 dígitos además de la contraseña"] =
+            "Require a 6-digit code in addition to the password",
+        ["Fotogramas por segundo (1-30)"] = "Frames per second (1-30)",
+        ["General"] = "General",
+        ["Grabación"] = "Recording",
+        ["Grabación de pantalla"] = "Screen recording",
+        ["Grabar las sesiones entrantes"] = "Record incoming sessions",
+        ["Grabar las sesiones salientes"] = "Record outgoing sessions",
+        ["Huella TLS (SHA-256)"] = "TLS fingerprint (SHA-256)",
+        ["Identidad"] = "Identity",
+        ["Idioma"] = "Language",
+        ["Aplicación"] = "Application",
+        ["Seguridad"] = "Security",
+        ["Impresora"] = "Printer",
+        ["Incluir el micrófono (mezclado)"] = "Include microphone (mixed)",
+        ["Incluir el sonido del sistema (loopback)"] = "Include system sound (loopback)",
+        ["Iniciar MiDesk con Windows"] = "Start MiDesk with Windows",
+        ["Interfaz de usuario"] = "User interface",
+        ["Introduzca la MAC y pulse el botón para enviar el paquete mágico en la red local."] =
+            "Enter the MAC address and press the button to send the magic packet on the local network.",
+        ["La impresora remota (AnyDesk Printer) no está disponible en esta versión."] =
+            "The remote printer is not available in this version.",
+        ["Licencia"] = "License",
+        ["Lista de capturas de pantalla"] = "Screenshot list",
+        ["Micrófono"] = "Microphone",
+        ["Modo de acceso"] = "Access mode",
+        ["Modo de proxy"] = "Proxy mode",
+        ["Modo de visualización"] = "View mode",
+        ["Modo privacidad"] = "Privacy mode",
+        ["Mostrar el cursor del ordenador remoto"] = "Show the remote computer's cursor",
+        ["Mostrar notificaciones sobre invitaciones a sesiones entrantes"] =
+            "Show notifications for incoming session invitations",
+        ["No hay contraseña configurada: el acceso no vigilado permanecerá desactivado."] =
+            "No password is configured: unattended access will remain disabled.",
+        ["No se encontraron dispositivos de audio."] = "No audio devices were found.",
+        ["No se pudieron enumerar los dispositivos:"] = "Could not enumerate devices:",
+        ["Olvidar huellas de equipos…"] = "Forget computer fingerprints…",
+        ["Otros usuarios de MiDesk pueden…"] = "Other MiDesk users can…",
+        ["Permisos"] = "Permissions",
+        ["Permitir conexiones directas"] = "Allow direct connections",
+        ["Permitir el acceso no vigilado (sin confirmación)"] = "Allow unattended access (without confirmation)",
+        ["Permitir habilitar el modo privacidad"] = "Allow enabling privacy mode",
+        ["Permitir que este dispositivo active a otros equipos"] = "Allow this device to wake other computers",
+        ["Permitir que este equipo active a otros"] = "Allow this computer to wake others",
+        ["Prefijo del nombre de archivo"] = "File name prefix",
+        ["Presentación"] = "Presentation",
+        ["Privacidad"] = "Privacy",
+        ["Puerto del relay"] = "Relay port",
+        ["Puerto local (para conexiones entrantes)"] = "Local port (for incoming connections)",
+        ["Puerto proxy"] = "Proxy port",
+        ["Regenerar secreto"] = "Regenerate secret",
+        ["Relay (conexiones por internet)"] = "Relay (internet connections)",
+        ["Ruta"] = "Path",
+        ["Ruta de grabación"] = "Recording path",
+        ["Salida del sistema (loopback)"] = "System output (loopback)",
+        ["Se usa CONNECT con negociación automática: NTLMv2 si el proxy lo ofrece y Basic en caso contrario."] =
+            "CONNECT is used with automatic negotiation: NTLMv2 if the proxy offers it, otherwise Basic.",
+        ["Se usa el dispositivo elegido en Audio. Si no hay ninguno disponible, el vídeo se graba sin pista de audio."] =
+            "The device selected in Audio is used. If none is available, video is recorded without an audio track.",
+        ["Secreto (base32)"] = "Secret (base32)",
+        ["Seleccionar carpeta…"] = "Select folder…",
+        ["Servidor proxy"] = "Proxy server",
+        ["Servidor relay (host o IP)"] = "Relay server (host or IP)",
+        ["Sesión"] = "Session",
+        ["Sesiones"] = "Sessions",
+        ["Si cambia el puerto, reinicie MiDesk para que el host vuelva a escuchar."] =
+            "If you change the port, restart MiDesk so the host listens again.",
+        ["Sin licencia: uso libre, sin límites de tiempo ni de funciones."] =
+            "No license: free use, no time or feature limits.",
+        ["Sin licencia: uso libre, sin límites de tiempo ni de funciones"] =
+            "No license: free use, no time or feature limits",
+        ["Añada el secreto a Google Authenticator, Authy u otra app TOTP"] =
+            "Add the secret to Google Authenticator, Authy or another TOTP app",
+        ["El nombre final será <prefijo>_sesion_AAAAMMDD_HHMMSS.mp4"] =
+            "The final name will be <prefix>_session_YYYYMMDD_HHMMSS.mp4",
+        ["El relay permite conectar dos equipos por ID a través de internet"] =
+            "The relay connects two computers by ID over the internet",
+        ["Esta huella identifica el certificado de este equipo. El invitado la exige al conectar"] =
+            "This fingerprint identifies this computer's certificate. The guest requires it when connecting",
+        ["Solicitudes de conexión"] = "Connection requests",
+        ["Sonido"] = "Sound",
+        ["Tema"] = "Theme",
+        ["Trabajos de impresión"] = "Print jobs",
+        ["Transferir las teclas rápidas"] = "Forward hotkeys",
+        ["Transmisión"] = "Transmission",
+        ["Usar relay cuando el equipo no esté en la red local"] =
+            "Use the relay when the computer is not on the local network",
+        ["Usuario proxy"] = "Proxy user",
+        ["Vista"] = "View",
+        ["Wake-On-LAN"] = "Wake-On-LAN",
+        ["Oscuro"] = "Dark",
+        ["Claro"] = "Light",
+        ["Usar la configuración del sistema"] = "Use system setting",
+        ["Español"] = "Spanish",
+        ["English"] = "English",
+        ["Predeterminado"] = "Default",
+        ["Reconocer automáticamente"] = "Detect automatically",
+        ["Desactivar proxy"] = "Disable proxy",
+        ["Determinar proxy"] = "Set proxy manually",
+        ["Permitir siempre solicitudes de conexión"] = "Always allow connection requests",
+        ["Solo aceptar si la ventana de MiDesk está visible"] = "Only accept when the MiDesk window is visible",
+        ["Rechazar siempre solicitudes de conexión"] = "Always reject connection requests",
+        ["Equilibrado"] = "Balanced",
+        ["Rápida"] = "Fast",
+        ["Fiel al original"] = "True to original",
+        ["Conservar detalles"] = "Keep details",
+        ["Adaptativo"] = "Adaptive",
+        ["Estirar"] = "Stretch",
+        ["Ajustar"] = "Fit",
+        ["Tamaño original"] = "Original size",
+
+        // Menús de sesión
+        ["Crear captura de pantalla"] = "Take screenshot",
+        ["Transferir archivos"] = "Transfer files",
+        ["Descargar archivo del host…"] = "Download file from host…",
+        ["Enviar archivos del portapapeles"] = "Send clipboard files",
+        ["Imprimir archivo en el remoto…"] = "Print file on remote…",
+        ["Insertar desde el portapapeles"] = "Paste from clipboard",
+        ["Bloquear dispositivo"] = "Lock device",
+        ["Cerrar la sesión del usuario"] = "Sign out the user",
+        ["Reiniciar ordenador"] = "Restart computer",
+        ["Cambiar de usuario"] = "Switch user",
+        ["Solicitar derechos ampliados"] = "Request elevated rights",
+        ["Configurar túnel TCP"] = "Configure TCP tunnel",
+        ["Activar sonido remoto"] = "Enable remote sound",
+        ["Silenciar sonido remoto"] = "Mute remote sound",
+        ["Activar micrófono"] = "Enable microphone",
+        ["Desactivar micrófono"] = "Disable microphone",
+        ["Grabar / detener sesión (MP4)"] = "Record / stop session (MP4)",
+        ["Pizarra: activar/desactivar"] = "Whiteboard: on/off",
+        ["Limpiar pizarra"] = "Clear whiteboard",
+        ["Activar modo privacidad"] = "Enable privacy mode",
+        ["Desactivar modo privacidad"] = "Disable privacy mode",
+        ["Ajustar (mantener proporción)"] = "Fit (keep aspect ratio)",
+        ["Pantalla completa (F11)"] = "Full screen (F11)",
+        ["De rápida reacción (40 %, 20 fps)"] = "Fast response (40%, 20 fps)",
+        ["Equilibrado (60 %, 15 fps)"] = "Balanced (60%, 15 fps)",
+        ["Fiel al original (80 %, 10 fps)"] = "True to original (80%, 10 fps)",
+        ["Conservar detalles (90 %, 6 fps)"] = "Keep details (90%, 6 fps)",
+        ["Adaptativo (70 %, 15 fps)"] = "Adaptive (70%, 15 fps)",
+        ["Captura del ratón (CTRL+SHIFT+ALT+SPACE)"] = "Mouse capture (CTRL+SHIFT+ALT+SPACE)",
+        ["Modo táctil"] = "Touch mode",
+        ["Modo con panel táctil"] = "Trackpad mode",
+        ["Mostrar teclado"] = "Show keyboard",
+        ["Teclado del chat"] = "Chat keyboard",
+        ["Cerrar la sesión del usuario remoto?"] = "Sign out the remote user?",
+        ["Reiniciar el equipo remoto?"] = "Restart the remote computer?",
+        ["Cambiar de usuario en el equipo remoto?"] = "Switch user on the remote computer?",
+
+        // Bandeja y estados
+        ["Abrir MiDesk"] = "Open MiDesk",
+        ["Salir"] = "Exit",
+        ["Conectando."] = "Connecting.",
+        ["Grabación guardada:"] = "Recording saved:",
+        ["Grabando pantalla."] = "Recording screen.",
+        ["ID copiado al portapapeles"] = "ID copied to clipboard",
+        ["Sesión finalizada"] = "Session ended",
+        ["Archivo recibido:"] = "File received:",
+        ["Archivo recibido y copiado al portapapeles."] = "File received and copied to clipboard.",
+        ["No se pudo copiar el archivo al portapapeles:"] = "Could not copy the file to the clipboard:",
+        ["Solicitando archivo al host."] = "Requesting file from host.",
+        ["Enviando a imprimir:"] = "Sending to print:",
+        ["Grabando sesión."] = "Recording session.",
+        ["Audio remoto silenciado"] = "Remote audio muted",
+        ["Sesión aceptada. Puede chatear con el usuario remoto."] =
+            "Session accepted. You can chat with the remote user.",
+        ["No se pudo grabar la sesión:"] = "Could not record the session:",
+        ["No se pudieron listar las grabaciones:"] = "Could not list recordings:",
+        ["Reproduciendo"] = "Playing",
+        ["No se pudo reproducir:"] = "Could not play:",
+        ["Puerto local no válido (1024-65535)."] = "Invalid local port (1024-65535).",
+        ["Puerto destino no válido."] = "Invalid destination port.",
+        ["Indique el host destino."] = "Enter the destination host.",
+        ["Monitor"] = "Display",
+        ["Calidad:"] = "Quality:",
+        ["Shell:"] = "Shell:",
+        ["Error:"] = "Error:",
+        ["Grabación detenida"] = "Recording stopped",
+        ["No hay archivos en el portapapeles"] = "There are no files on the clipboard",
+        ["Lista de monitores aún no recibida"] = "Monitor list not received yet",
+        ["Insertar portapapeles"] = "Paste clipboard",
+        ["VPN"] = "VPN",
+        ["Discover\nMiDesk"] = "Discover\nMiDesk",
+        ["Conexión remota de bajo coste para tu equipo."] = "Low-cost remote connection for your computer.",
+        ["Estado de MiDesk"] = "MiDesk status",
+        ["Utilice la versión más actual de MiDesk."] = "Use the latest version of MiDesk.",
+        ["Descubrimiento"] = "Discovery",
+        ["Encontrar otros equipos MiDesk en su red local automáticamente."] =
+            "Find other MiDesk computers on your local network automatically.",
+        ["Grabar pantalla"] = "Record screen",
+        ["No se encontraron grabaciones de pantalla."] = "No screen recordings were found.",
+        ["Ayúdenos a mejorar"] = "Help us improve",
+        ["Con su permiso, recopilamos datos para mejorar la experiencia."] =
+            "With your permission, we collect data to improve the experience.",
+        ["¿Cómo conectar?"] = "How do I connect?",
+        ["Introduzca el ID del equipo remoto y pulse →."] = "Enter the remote computer's ID and press →.",
+        ["¿Cerrar la sesión del usuario remoto?"] = "Sign out the remote user?",
+        ["¿Reiniciar el equipo remoto?"] = "Restart the remote computer?",
+        ["¿Cambiar de usuario en el equipo remoto?"] = "Switch user on the remote computer?",
+        ["«{0}» no está disponible en esta versión de MiDesk."] =
+            "“{0}” is not available in this version of MiDesk.",
+        ["¿Eliminar «{0}»?"] = "Delete “{0}”?",
+        ["Exportados {0} contactos."] = "Exported {0} contacts.",
+        ["Importados {0} contactos (fusionados por ID)."] = "Imported {0} contacts (merged by ID).",
+        ["Paquete mágico enviado a "] = "Magic packet sent to ",
+        ["Captura guardada en:\n"] = "Screenshot saved to:\n",
+        ["MiDesk sigue en segundo plano"] = "MiDesk is still running in the background",
+        ["Use el icono de la bandeja para volver a abrir MiDesk."] =
+            "Use the tray icon to reopen MiDesk.",
+        ["En línea"] = "Online",
+        ["relay conectado"] = "relay connected",
+        ["relay desconectado"] = "relay disconnected",
+        ["sin relay"] = "no relay",
+        ["(sin relay)"] = "(no relay)",
+        ["Red local:"] = "Local network:",
+        ["Huella TLS:"] = "TLS fingerprint:",
+        ["Conéctate a mi equipo con MiDesk"] = "Connect to my computer with MiDesk",
+        ["(Texto copiado al portapapeles)"] = "(Text copied to clipboard)",
+        ["Sobre MiDesk"] = "About MiDesk",
+        ["1. Instale MiDesk en ambos equipos.\n2. En la misma red: introduzca el ID del equipo remoto y pulse →.\n3. Por internet: configure un servidor relay en Configuración → Conexión\n   y asegúrese de que ambos equipos usan el mismo relay.\n\nEl equipo remoto debe aceptar la conexión (o tener acceso desatendido)."] =
+            "1. Install MiDesk on both computers.\n2. On the same network: enter the remote computer's ID and press →.\n3. Over the internet: configure a relay server in Settings → Connection\n   and make sure both computers use the same relay.\n\nThe remote computer must accept the connection (or have unattended access).",
+        ["MiDesk 0.1\nClon educativo inspirado en la estructura de AnyDesk.\n\nCaptura de pantalla, teclado y ratón por LAN o relay.\nC# + WPF · .NET 11"] =
+            "MiDesk 0.1\nEducational clone inspired by AnyDesk's structure.\n\nScreen capture, keyboard and mouse over LAN or relay.\nC# + WPF · .NET 11",
+        ["No se encontró el equipo en la red local y no hay relay configurado.\n\nPara conexiones por internet, configure un servidor relay en Configuración → Conexión."] =
+            "The computer was not found on the local network and no relay is configured.\n\nFor internet connections, configure a relay server in Settings → Connection.",
+        ["Primera conexión con {0}:{1}.\n\nIntroduzca la huella SHA-256 que muestra el equipo remoto en Configuración → Cuenta.\nSi no la tiene, conéctese por ID (LAN o relay) para obtenerla automáticamente."] =
+            "First connection to {0}:{1}.\n\nEnter the SHA-256 fingerprint shown by the remote computer in Settings → Account.\nIf you don't have it, connect by ID (LAN or relay) to obtain it automatically.",
+        ["Conexión cancelada: falta una huella de certificado válida."] =
+            "Connection cancelled: a valid certificate fingerprint is required.",
+
+        // Diálogos
+        ["MiDesk ya se está ejecutando."] = "MiDesk is already running.",
+        ["El contacto no tiene dirección MAC."] = "The contact has no MAC address.",
+        ["El ID debe tener entre 6 y 12 dígitos."] = "The ID must have 6 to 12 digits.",
+        ["Espacio libre insuficiente (mínimo 200 MB)."] = "Not enough free space (200 MB minimum).",
+        ["Huella copiada al portapapeles."] = "Fingerprint copied to clipboard.",
+        ["Huellas olvidadas."] = "Fingerprints forgotten.",
+        ["ID copiado al portapapeles."] = "ID copied to clipboard.",
+        ["Introduzca un ID válido."] = "Enter a valid ID.",
+        ["La sesión remota ha finalizado."] = "The remote session has ended.",
+        ["No se encontró ningún monitor."] = "No monitor was found.",
+        ["Paquete mágico enviado."] = "Magic packet sent.",
+        ["Secreto copiado. Añádalo a su aplicación de autenticación."] =
+            "Secret copied. Add it to your authenticator app.",
+        ["Se borrarán las huellas TLS guardadas. La próxima conexión volverá a pedir confirmación."] =
+            "Saved TLS fingerprints will be deleted. The next connection will ask for confirmation again.",
+        ["Introduzca el código de 6 dígitos de su aplicación de autenticación."] =
+            "Enter the 6-digit code from your authenticator app.",
+        ["Ruta completa del archivo en el equipo remoto (por ejemplo C:\\Users\\...\\documento.pdf):"] =
+            "Full path of the file on the remote computer (for example C:\\Users\\...\\document.pdf):",
+        ["No se pudo conectar"] = "Could not connect",
+        ["Acción no realizada"] = "Action not completed",
+        ["Texto copiado al portapapeles"] = "Text copied to clipboard",
+        ["Nombre de la libreta:"] = "Address book name:",
+        ["Código 2FA"] = "2FA code",
+        ["Huella del certificado"] = "Certificate fingerprint",
+        ["Descargar archivo"] = "Download file",
+        ["Guardar captura"] = "Save screenshot",
+        ["Seleccionar archivo para enviar"] = "Select file to send",
+        ["Seleccionar archivo para imprimir"] = "Select file to print"
+    };
+
+    private static readonly KeyValuePair<string, string>[] Prefixes = Map
+        .Where(pair => pair.Key.EndsWith(':') || pair.Key.EndsWith('…'))
+        .OrderByDescending(pair => pair.Key.Length)
+        .ToArray();
+
+    private static readonly Dictionary<string, string> Reverse = BuildReverse();
+
+    private static Dictionary<string, string> BuildReverse()
+    {
+        var reverse = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in Map) reverse.TryAdd(pair.Value, pair.Key);
+        return reverse;
+    }
+
+    private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Originals = new();
+    private static readonly object Gate = new();
+    private static bool _initialized;
+
+    public static string Language { get; private set; } = "es";
+
+    public static void Initialize(string language)
+    {
+        Language = language == "en" ? "en" : "es";
+        if (_initialized) return;
+        _initialized = true;
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) => Apply((Window)sender)));
+    }
+
+    public static void SetLanguage(string language)
+    {
+        Language = language == "en" ? "en" : "es";
+        if (Application.Current is null) return;
+        foreach (Window window in Application.Current.Windows) Apply(window);
+    }
+
+    public static string Format(string template, params object[] args) =>
+        string.Format(T(template), args);
+
+    public static string T(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        if (Language == "es")
+            return Reverse.TryGetValue(text, out var spanish) ? spanish : text;
+        if (Map.TryGetValue(text, out var exact)) return exact;
+
+        var start = 0;
+        while (start < text.Length && !char.IsLetterOrDigit(text[start])) start++;
+        var end = text.Length;
+        while (end > start && !char.IsLetterOrDigit(text[end - 1])) end--;
+        var core = text[start..end];
+        if (core.Length > 0 && Map.TryGetValue(core, out var translated))
+            return text[..start] + translated + text[end..];
+
+        foreach (var prefix in Prefixes)
+        {
+            if (!text.StartsWith(prefix.Key, StringComparison.Ordinal)) continue;
+            return prefix.Value + text[prefix.Key.Length..];
+        }
+
+        return text;
+    }
+
+    /// <summary>Convierte el texto mostrado (posiblemente inglés) al español interno.</summary>
+    public static string FromDisplay(string? text)
+    {
+        if (string.IsNullOrEmpty(text) || Language == "es") return text ?? "";
+        foreach (var pair in Map)
+        {
+            if (pair.Value == text) return pair.Key;
+        }
+        return text;
+    }
+
+    public static void Apply(Window window)
+    {
+        Translate(window, Window.TitleProperty, window.Title);
+        Walk(window);
+    }
+
+    private static void Walk(DependencyObject node)
+    {
+        switch (node)
+        {
+            case TextBlock textBlock:
+                Translate(textBlock, TextBlock.TextProperty, textBlock.Text);
+                break;
+            case ContentControl content when content.Content is string text:
+                Translate(content, ContentControl.ContentProperty, text);
+                break;
+            case HeaderedContentControl headered when headered.Header is string header:
+                Translate(headered, HeaderedContentControl.HeaderProperty, header);
+                break;
+            case HeaderedItemsControl items when items.Header is string header:
+                Translate(items, HeaderedItemsControl.HeaderProperty, header);
+                break;
+        }
+
+        if (node is FrameworkElement element && element.ToolTip is string tooltip)
+            Translate(element, FrameworkElement.ToolTipProperty, tooltip);
+
+        foreach (var child in LogicalTreeHelper.GetChildren(node))
+        {
+            if (child is DependencyObject dependency) Walk(dependency);
+        }
+    }
+
+    private static void Translate(DependencyObject node, DependencyProperty property, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+
+        string original;
+        lock (Gate)
+        {
+            var map = Originals.GetOrCreateValue(node);
+            if (!map.TryGetValue(property, out original!))
+            {
+                original = value;
+                map[property] = original;
+            }
+        }
+
+        var translated = T(original);
+        if (!Equals(node.GetValue(property), translated)) node.SetValue(property, translated);
+    }
+}

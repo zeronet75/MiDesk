@@ -105,7 +105,7 @@ public partial class IncomingWindow : Window
     private void CloseSession_Click(object sender, RoutedEventArgs e) => Close();
 
     private void StatusMessage(string text) =>
-        ChatList.Items.Add("• " + text);
+        ChatList.Items.Add("• " + LocalizationService.T(text));
 
     private void OnFilesReceived(string path, bool toClipboard) => Dispatcher.BeginInvoke(() =>
     {

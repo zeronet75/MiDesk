@@ -31,12 +31,12 @@ public partial class RecordingsWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "No se pudieron listar las grabaciones: " + ex.Message;
+            Ui.Status(StatusText, "No se pudieron listar las grabaciones: " + ex.Message);
         }
 
-        StatusText.Text = FilesList.Items.Count == 0
+        Ui.Status(StatusText, FilesList.Items.Count == 0
             ? "No hay grabaciones en " + _directory
-            : $"{FilesList.Items.Count} grabación(es) en {_directory}";
+            : $"{FilesList.Items.Count} grabación(es) en {_directory}");
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
@@ -54,11 +54,11 @@ public partial class RecordingsWindow : Window
         {
             Player.Source = new Uri(item.Tag!.ToString()!);
             Player.Play();
-            StatusText.Text = "Reproduciendo " + Path.GetFileName(item.Tag!.ToString());
+            Ui.Status(StatusText, "Reproduciendo " + Path.GetFileName(item.Tag!.ToString()));
         }
         catch (Exception ex)
         {
-            StatusText.Text = "No se pudo reproducir: " + ex.Message;
+            Ui.Status(StatusText, "No se pudo reproducir: " + ex.Message);
         }
     }
 
@@ -70,6 +70,6 @@ public partial class RecordingsWindow : Window
     {
         Player.Stop();
         Player.Source = null;
-        StatusText.Text = "Detenido.";
+        Ui.Status(StatusText, "Detenido.");
     }
 }

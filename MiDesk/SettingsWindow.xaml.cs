@@ -10,7 +10,7 @@ public partial class SettingsWindow : Window
 {
     private readonly AppConfig _cfg = ConfigStore.Config;
 
-    private static readonly string[] LangItems = { "Español" };
+    private static readonly string[] LangItems = { "Español", "English" };
     private static readonly string[] ThemeItems = { "Oscuro", "Claro", "Usar la configuración del sistema" };
     private static readonly string[] ProxyItems = { "Reconocer automáticamente", "Desactivar proxy", "Determinar proxy" };
     private static readonly string[] AccessItems =
@@ -104,7 +104,14 @@ public partial class SettingsWindow : Window
         PageTitle("Interfaz de usuario");
 
         Section("General");
-        Combo("Idioma", LangItems, () => "Español", _ => { });
+        Combo("Idioma", LangItems,
+            () => _cfg.Language == "en" ? "English" : "Español",
+            v =>
+            {
+                _cfg.Language = v == "English" ? "en" : "es";
+                LocalizationService.SetLanguage(_cfg.Language);
+                Rebuild();
+            });
         Combo("Tema", ThemeItems,
             () => _cfg.Theme switch
             {
@@ -193,11 +200,11 @@ public partial class SettingsWindow : Window
             try
             {
                 WakeOnLan.Send(mac);
-                MessageBox.Show(this, "Paquete mágico enviado.", "MiDesk");
+                Ui.Alert(this, "Paquete mágico enviado.", "MiDesk");
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "MiDesk");
+                Ui.Alert(this, ex.Message, "MiDesk");
             }
         });
 
@@ -265,7 +272,7 @@ public partial class SettingsWindow : Window
         Button("Copiar secreto", () =>
         {
             try { System.Windows.Clipboard.SetText(_cfg.TwoFactorSecret); } catch { }
-            MessageBox.Show(this, "Secreto copiado. Añádalo a su aplicación de autenticación.", "MiDesk");
+            Ui.Alert(this, "Secreto copiado. Añádalo a su aplicación de autenticación.", "MiDesk");
         });
         Note("Añada el secreto a Google Authenticator, Authy u otra app TOTP. " +
              "El código se pedirá al conectar.");
@@ -396,26 +403,26 @@ public partial class SettingsWindow : Window
         Button("Copiar ID", () =>
         {
             try { System.Windows.Clipboard.SetText(_cfg.Id); } catch { }
-            MessageBox.Show(this, "ID copiado al portapapeles.", "MiDesk");
+            Ui.Alert(this, "ID copiado al portapapeles.", "MiDesk");
         });
 
         TextReadOnly("Huella TLS (SHA-256)", () => SecureTransport.LocalFingerprint);
         Button("Copiar huella TLS", () =>
         {
             try { System.Windows.Clipboard.SetText(SecureTransport.LocalFingerprint); } catch { }
-            MessageBox.Show(this, "Huella copiada al portapapeles.", "MiDesk");
+            Ui.Alert(this, "Huella copiada al portapapeles.", "MiDesk");
         });
         Note("Esta huella identifica el certificado de este equipo. El invitado la exige al conectar; " +
              "si cambia, debe volver a confiar en el equipo.");
 
         Button("Olvidar huellas de equipos…", () =>
         {
-            if (MessageBox.Show(this,
+            if (Ui.Alert(this,
                     "Se borrarán las huellas TLS guardadas. La próxima conexión volverá a pedir confirmación.",
                     "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
             KnownHosts.Clear();
-            MessageBox.Show(this, "Huellas olvidadas.", "MiDesk");
+            Ui.Alert(this, "Huellas olvidadas.", "MiDesk");
         });
 
         Section("Licencia");
@@ -430,7 +437,7 @@ public partial class SettingsWindow : Window
     private void PageTitle(string text) =>
         ContentPanel.Children.Add(new TextBlock
         {
-            Text = text,
+            Text = LocalizationService.T(text),
             Style = (Style)FindResource("H1"),
             Margin = new Thickness(0, 0, 0, 10)
         });
@@ -439,7 +446,7 @@ public partial class SettingsWindow : Window
     {
         ContentPanel.Children.Add(new TextBlock
         {
-            Text = text,
+            Text = LocalizationService.T(text),
             Style = (Style)FindResource("H2"),
             Margin = new Thickness(0, 16, 0, 6)
         });
@@ -449,7 +456,7 @@ public partial class SettingsWindow : Window
     private void Note(string text) =>
         ContentPanel.Children.Add(new TextBlock
         {
-            Text = text,
+            Text = LocalizationService.T(text),
             Style = (Style)FindResource("Hint"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 10)
@@ -459,7 +466,7 @@ public partial class SettingsWindow : Window
     {
         var cb = new CheckBox
         {
-            Content = label,
+            Content = LocalizationService.T(label),
             Style = (Style)FindResource("Chk"),
             IsChecked = get(),
             Margin = new Thickness(0, 0, 0, 8)
@@ -472,7 +479,12 @@ public partial class SettingsWindow : Window
     private void Text(string label, Func<string> get, Action<string> set, string? placeholder = null)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-        panel.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Hint"), Margin = new Thickness(0, 0, 0, 4) });
+        panel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.T(label),
+            Style = (Style)FindResource("Hint"),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
         var tb = new TextBox { Text = get(), Style = (Style)FindResource("Tb") };
         if (placeholder is not null) tb.ToolTip = placeholder;
         tb.TextChanged += (_, _) => set(tb.Text);
@@ -483,7 +495,12 @@ public partial class SettingsWindow : Window
     private void TextReadOnly(string label, Func<string> get)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-        panel.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Hint"), Margin = new Thickness(0, 0, 0, 4) });
+        panel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.T(label),
+            Style = (Style)FindResource("Hint"),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
         panel.Children.Add(new TextBox { Text = get(), Style = (Style)FindResource("Tb"), IsReadOnly = true });
         ContentPanel.Children.Add(panel);
     }
@@ -491,13 +508,20 @@ public partial class SettingsWindow : Window
     private void Combo(string label, string[] items, Func<string> get, Action<string> set)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-        panel.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Hint"), Margin = new Thickness(0, 0, 0, 4) });
-        var cb = new ComboBox { Style = (Style)FindResource("Cb"), ItemsSource = items };
-        var current = get();
-        cb.SelectedItem = items.FirstOrDefault(i => i == current) ?? items.FirstOrDefault();
+        panel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.T(label),
+            Style = (Style)FindResource("Hint"),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
+
+        var display = items.Select(LocalizationService.T).ToArray();
+        var cb = new ComboBox { Style = (Style)FindResource("Cb"), ItemsSource = display };
+        var current = LocalizationService.T(get());
+        cb.SelectedItem = display.FirstOrDefault(i => i == current) ?? display.FirstOrDefault();
         cb.SelectionChanged += (_, _) =>
         {
-            if (cb.SelectedItem is string s) set(s);
+            if (cb.SelectedItem is string s) set(LocalizationService.FromDisplay(s));
         };
         panel.Children.Add(cb);
         ContentPanel.Children.Add(panel);
@@ -517,14 +541,14 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        var names = new List<string> { "Predeterminado" };
+        var names = new List<string> { LocalizationService.T("Predeterminado") };
         names.AddRange(devices.Select(device =>
-            device.IsDefault ? device.Name + "  (predeterminado)" : device.Name));
+            device.IsDefault ? device.Name + "  (" + LocalizationService.T("Predeterminado").ToLowerInvariant() + ")" : device.Name));
 
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
         panel.Children.Add(new TextBlock
         {
-            Text = label,
+            Text = LocalizationService.T(label),
             Style = (Style)FindResource("Hint"),
             Margin = new Thickness(0, 0, 0, 4)
         });
@@ -555,7 +579,7 @@ public partial class SettingsWindow : Window
     {
         var b = new Button
         {
-            Content = label,
+            Content = LocalizationService.T(label),
             Style = (Style)FindResource("Btn"),
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 0, 0, 10)

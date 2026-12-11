@@ -22,17 +22,17 @@ public partial class TunnelWindow : Window
 
         if (!int.TryParse(LocalPortBox.Text, out var localPort) || localPort is < 1024 or > 65535)
         {
-            StatusText.Text = "Puerto local no válido (1024-65535).";
+            Ui.Status(StatusText, "Puerto local no válido (1024-65535).");
             return;
         }
         if (!int.TryParse(TargetPortBox.Text, out var targetPort) || targetPort is < 1 or > 65535)
         {
-            StatusText.Text = "Puerto destino no válido.";
+            Ui.Status(StatusText, "Puerto destino no válido.");
             return;
         }
         if (string.IsNullOrWhiteSpace(TargetHostBox.Text))
         {
-            StatusText.Text = "Indique el host destino.";
+            Ui.Status(StatusText, "Indique el host destino.");
             return;
         }
 
@@ -43,14 +43,14 @@ public partial class TunnelWindow : Window
                 _direct = new TunnelSession(_guest, localPort, TargetHostBox.Text.Trim(), targetPort);
                 _direct.Status += OnStatus;
                 _direct.Start();
-                StatusText.Text = $"Escuchando en 127.0.0.1:{_direct.BoundPort}";
+                Ui.Status(StatusText, $"Escuchando en 127.0.0.1:{_direct.BoundPort}");
             }
             else
             {
                 _reverse = new ReverseTunnelSession(_guest, localPort, TargetHostBox.Text.Trim(), targetPort);
                 _reverse.Status += OnStatus;
                 _reverse.Start();
-                StatusText.Text = $"Túnel inverso: el host escucha en {localPort}";
+                Ui.Status(StatusText, $"Túnel inverso: el host escucha en {localPort}");
             }
 
             StartButton.IsEnabled = false;
@@ -58,7 +58,7 @@ public partial class TunnelWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Error: " + ex.Message;
+            Ui.Status(StatusText, "Error: " + ex.Message);
             await DisposeSessionAsync();
         }
     }
@@ -66,7 +66,7 @@ public partial class TunnelWindow : Window
     private async void Stop_Click(object sender, RoutedEventArgs e) => await DisposeSessionAsync();
 
     private void OnStatus(string message) =>
-        Dispatcher.BeginInvoke(() => StatusText.Text = message);
+        Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message));
 
     private async Task DisposeSessionAsync()
     {
@@ -86,6 +86,6 @@ public partial class TunnelWindow : Window
 
         StartButton.IsEnabled = true;
         StopButton.IsEnabled = false;
-        StatusText.Text = "Detenido.";
+        Ui.Status(StatusText, "Detenido.");
     }
 }

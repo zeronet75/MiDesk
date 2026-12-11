@@ -1,4 +1,5 @@
 using Drawing = System.Drawing;
+using MiDesk.Services;
 using WinForms = System.Windows.Forms;
 
 namespace MiDesk;
@@ -23,11 +24,11 @@ public sealed class TrayService : IDisposable
         };
 
         var menu = new WinForms.ContextMenuStrip();
-        menu.Items.Add("Abrir MiDesk", null, (_, _) => OpenRequested?.Invoke());
-        menu.Items.Add("Configuración", null, (_, _) => SettingsRequested?.Invoke());
-        menu.Items.Add("Grabar pantalla", null, (_, _) => ScreenRecordingRequested?.Invoke());
+        menu.Items.Add(LocalizationService.T("Abrir MiDesk"), null, (_, _) => OpenRequested?.Invoke());
+        menu.Items.Add(LocalizationService.T("Configuración"), null, (_, _) => SettingsRequested?.Invoke());
+        menu.Items.Add(LocalizationService.T("Grabar pantalla"), null, (_, _) => ScreenRecordingRequested?.Invoke());
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add("Salir", null, (_, _) => ExitRequested?.Invoke());
+        menu.Items.Add(LocalizationService.T("Salir"), null, (_, _) => ExitRequested?.Invoke());
 
         _icon.ContextMenuStrip = menu;
         _icon.DoubleClick += (_, _) => OpenRequested?.Invoke();
@@ -35,7 +36,12 @@ public sealed class TrayService : IDisposable
 
     public void ShowBalloon(string title, string text)
     {
-        try { _icon.ShowBalloonTip(4000, title, text, WinForms.ToolTipIcon.Info); } catch { }
+        try
+        {
+            _icon.ShowBalloonTip(4000, LocalizationService.T(title), LocalizationService.T(text),
+                WinForms.ToolTipIcon.Info);
+        }
+        catch { }
     }
 
     private static Drawing.Icon CreateIcon()

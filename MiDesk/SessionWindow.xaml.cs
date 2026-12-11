@@ -49,14 +49,14 @@ public partial class SessionWindow : Window
             if (_recordingSession && _sessionRecorder is not null)
                 _mixer.AddMicrophone(block.Pcm);
         };
-        _audioEngine.Status += message => Dispatcher.BeginInvoke(() => StatusText.Text = message);
+        _audioEngine.Status += message => Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message));
 
         _guest.AudioFormatReceived += OnAudioFormat;
         _guest.AudioBlockReceived += OnAudioBlock;
         _guest.FrameData += OnFrameData;
         _guest.SystemActionResultReceived += OnSystemActionResult;
         _guest.FileReceived += path => Dispatcher.BeginInvoke(() =>
-            StatusText.Text = "Archivo recibido: " + path);
+            Ui.Status(StatusText, "Archivo recibido: " + path));
 
         RemoteName.Text = string.IsNullOrWhiteSpace(hostName) ? address : hostName;
         RemoteId.Text = MainWindow.FormatId(guest.HostId);
@@ -127,15 +127,15 @@ public partial class SessionWindow : Window
             _lastTick = now;
         }
         var size = _currentFrame is null ? "—" : $"{_currentFrame.PixelWidth}x{_currentFrame.PixelHeight}";
-        StatusText.Text = $"Conectado · {_fps:0} fps · {size} · {RemoteName.Text}";
+        Ui.Status(StatusText, $"Conectado · {_fps:0} fps · {size} · {RemoteName.Text}");
     }
 
     private void OnDisconnected()
     {
         Dispatcher.BeginInvoke(() =>
         {
-            StatusText.Text = "Sesión finalizada";
-            MessageBox.Show(this, "La sesión remota ha finalizado.", "MiDesk",
+            Ui.Status(StatusText, "Sesión finalizada");
+            Ui.Alert(this, "La sesión remota ha finalizado.", "MiDesk",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             Close();
         });
@@ -337,11 +337,11 @@ public partial class SessionWindow : Window
         {
             _ = _guest.SendFile(dlg.FileName);
             AddChat($"[Archivo enviado: {info.Name}]");
-            StatusText.Text = $"Enviando {info.Name} ({info.Length / 1024} KB)";
+            Ui.Status(StatusText, $"Enviando {info.Name} ({info.Length / 1024} KB)");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "MiDesk");
+            Ui.Alert(this, ex.Message, "MiDesk");
         }
     }
 
@@ -357,7 +357,7 @@ public partial class SessionWindow : Window
         enc.Frames.Add(BitmapFrame.Create(_currentFrame));
         using var fs = File.Create(path);
         enc.Save(fs);
-        MessageBox.Show(this, $"Captura guardada en:\n{path}", "MiDesk");
+        Ui.Alert(this, LocalizationService.T("Captura guardada en:\n") + path, "MiDesk");
     }
 
     // ---------- Menús ----------
@@ -370,7 +370,7 @@ public partial class SessionWindow : Window
         {
             var b = new Button
             {
-                Content = text,
+                Content = LocalizationService.T(text),
                 Style = (Style)FindResource("GhostBtn"),
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(10, 7, 10, 7),
@@ -461,7 +461,7 @@ public partial class SessionWindow : Window
         ConfigStore.Config.JpegQuality = quality;
         ConfigStore.Config.Fps = fps;
         _ = _guest.SetQuality(quality, fps);
-        StatusText.Text = $"Calidad: {quality} % · {fps} fps";
+        Ui.Status(StatusText, $"Calidad: {quality} % · {fps} fps");
     }
 
     private void Input_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
@@ -483,8 +483,8 @@ public partial class SessionWindow : Window
     private void OnAudioFormat(AudioFormatMsg format) => Dispatcher.BeginInvoke(() =>
     {
         _player?.Dispose();
-        _player = PcmPlayer.TryCreate(message => StatusText.Text = message);
-        StatusText.Text = $"Audio remoto: {format.Rate} Hz · {format.Bits} bits · {format.Channels} canales";
+        _player = PcmPlayer.TryCreate(message => Ui.Status(StatusText, message));
+        Ui.Status(StatusText, $"Audio remoto: {format.Rate} Hz · {format.Bits} bits · {format.Channels} canales");
     });
 
     private void OnAudioBlock(AudioPacket packet, byte[] pcm)
@@ -517,7 +517,7 @@ public partial class SessionWindow : Window
                 var withAudio = _player is not null || ConfigStore.Config.TransmitSound || ConfigStore.Config.Microphone;
                 _sessionRecorder = Mp4Recorder.TryCreate(_sessionRecordingPath, width, height,
                     ConfigStore.Config.Fps, withAudio,
-                    message => Dispatcher.BeginInvoke(() => StatusText.Text = message));
+                    message => Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message)));
 
                 if (_sessionRecorder is null)
                 {
@@ -546,7 +546,7 @@ public partial class SessionWindow : Window
             "Ruta completa del archivo en el equipo remoto (por ejemplo C:\\Users\\...\\documento.pdf):");
         if (string.IsNullOrWhiteSpace(path)) return;
         _ = _guest.SendFileRequest(path.Trim());
-        StatusText.Text = "Solicitando archivo al host…";
+        Ui.Status(StatusText, "Solicitando archivo al host…");
     }
 
     private void PrintFileOnHost()
@@ -559,7 +559,7 @@ public partial class SessionWindow : Window
         if (dialog.ShowDialog() != WinForms.DialogResult.OK) return;
 
         _ = _guest.SendFile(dialog.FileName, print: true);
-        StatusText.Text = "Enviando a imprimir: " + Path.GetFileName(dialog.FileName);
+        Ui.Status(StatusText, "Enviando a imprimir: " + Path.GetFileName(dialog.FileName));
     }
 
     private void SendClipboardFiles()
@@ -581,11 +581,11 @@ public partial class SessionWindow : Window
                 count++;
             }
 
-            StatusText.Text = $"Enviando {count} archivo(s) del portapapeles…";
+            Ui.Status(StatusText, $"Enviando {count} archivo(s) del portapapeles…");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "MiDesk");
+            Ui.Alert(this, ex.Message, "MiDesk");
         }
     }
 
@@ -594,9 +594,9 @@ public partial class SessionWindow : Window
         _whiteboardActive = !_whiteboardActive;
         _drawing = false;
         _strokePoints.Clear();
-        StatusText.Text = _whiteboardActive
+        Ui.Status(StatusText, _whiteboardActive
             ? "Pizarra activa: dibuje con el botón izquierdo."
-            : "Pizarra desactivada.";
+            : "Pizarra desactivada.");
     }
 
     private void ClearWhiteboard()
@@ -657,7 +657,7 @@ public partial class SessionWindow : Window
                 var drive = new DriveInfo(root);
                 if (drive.AvailableFreeSpace < 200L * 1024 * 1024)
                 {
-                    MessageBox.Show(this, "Espacio libre insuficiente (mínimo 200 MB).", "MiDesk");
+                    Ui.Alert(this, "Espacio libre insuficiente (mínimo 200 MB).", "MiDesk");
                     return;
                 }
             }
@@ -672,7 +672,7 @@ public partial class SessionWindow : Window
         _sessionRecordingPath = null;
         _mixer.Clear();
         RecordingBadge.Visibility = Visibility.Visible;
-        StatusText.Text = "Grabando sesión…";
+        Ui.Status(StatusText, "Grabando sesión…");
     }
 
     private void StopRecording()
@@ -682,12 +682,12 @@ public partial class SessionWindow : Window
         var path = _sessionRecordingPath;
         _sessionRecorder?.Dispose();
         _sessionRecorder = null;
-        StatusText.Text = path is null ? "Grabación detenida" : "Grabación guardada: " + path;
+        Ui.Status(StatusText, path is null ? "Grabación detenida" : "Grabación guardada: " + path);
     }
 
     private Action ConfirmAndRun(string action, string question) => () =>
     {
-        if (MessageBox.Show(this, question, "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+        if (Ui.Alert(this, question, "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Warning)
             != MessageBoxResult.Yes)
             return;
         _ = _guest.SendSystemAction(action);
@@ -695,9 +695,9 @@ public partial class SessionWindow : Window
 
     private void OnSystemActionResult(SystemActionResult result) => Dispatcher.BeginInvoke(() =>
     {
-        StatusText.Text = result.Message;
+        Ui.Status(StatusText, result.Message);
         if (!result.Ok)
-            MessageBox.Show(this, result.Message, "Acción no realizada", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ui.Alert(this, result.Message, "Acción no realizada", MessageBoxButton.OK, MessageBoxImage.Warning);
     });
 
     private void StopRemoteAudio()
@@ -705,7 +705,7 @@ public partial class SessionWindow : Window
         _ = _guest.SendAudioStop();
         _player?.Dispose();
         _player = null;
-        StatusText.Text = "Audio remoto silenciado";
+        Ui.Status(StatusText, "Audio remoto silenciado");
     }
 
     private void StartMicrophone()
@@ -727,7 +727,8 @@ public partial class SessionWindow : Window
     }
 
     private void NotAvailable(string feature) =>
-        MessageBox.Show(this, $"«{feature}» no está disponible en esta versión de MiDesk.",
+        Ui.Alert(this, LocalizationService.Format("«{0}» no está disponible en esta versión de MiDesk.",
+                LocalizationService.T(feature)),
             "MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
 
     // ---------- Ventana ----------

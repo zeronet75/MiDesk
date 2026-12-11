@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -59,6 +59,8 @@ public partial class MainWindow : Window
 
     private static Border NewsCard(string title, string text, string color)
     {
+        title = LocalizationService.T(title);
+        text = LocalizationService.T(text);
         var brush = (Brush)new BrushConverter().ConvertFromString(color)!;
         var border = new Border
         {
@@ -189,13 +191,16 @@ public partial class MainWindow : Window
     {
         var cfg = ConfigStore.Config;
         var relay = App.Relay.Enabled
-            ? (App.Relay.Connected ? "relay conectado" : "relay desconectado")
-            : "sin relay";
+            ? (App.Relay.Connected
+                ? LocalizationService.T("relay conectado")
+                : LocalizationService.T("relay desconectado"))
+            : LocalizationService.T("sin relay");
         RelayDot.Fill = App.Relay.Enabled
             ? (App.Relay.Connected ? (Brush)FindResource("Green") : (Brush)FindResource("Accent"))
             : (Brush)FindResource("Muted");
 
-        StatusBar.Text = $"En línea · {NetUtil.LocalIPv4()}:{cfg.ListenPort} · {relay}";
+        StatusBar.Text =
+            $"{LocalizationService.T("En línea")} · {NetUtil.LocalIPv4()}:{cfg.ListenPort} · {relay}";
     }
 
     // ---------- Eventos de ventana ----------
@@ -258,7 +263,7 @@ public partial class MainWindow : Window
     public async Task ConnectAsync(string address)
     {
         if (string.IsNullOrWhiteSpace(address)) return;
-        StatusBar.Text = "Conectando…";
+        Ui.Status(StatusBar, "Conectando…");
         try
         {
             var guest = await ConnectTransportAsync(address.Trim(), AskPasswordAsync, CancellationToken.None);
@@ -269,7 +274,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "No se pudo conectar", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Ui.Alert(this, ex.Message, "No se pudo conectar", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
@@ -343,9 +348,10 @@ public partial class MainWindow : Window
     private string AskFingerprint(string host, int port)
     {
         var text = PromptWindow.Ask(this, "Huella del certificado",
-            $"Primera conexión con {host}:{port}.\n\n" +
-            "Introduzca la huella SHA-256 que muestra el equipo remoto en Configuración → Cuenta.\n" +
-            "Si no la tiene, conéctese por ID (LAN o relay) para obtenerla automáticamente.");
+            Ui.Format("Primera conexión con {0}:{1}.\n\n" +
+                      "Introduzca la huella SHA-256 que muestra el equipo remoto en Configuración → Cuenta.\n" +
+                      "Si no la tiene, conéctese por ID (LAN o relay) para obtenerla automáticamente.",
+                host, port));
 
         if (string.IsNullOrWhiteSpace(text) || !SecureTransport.IsValidFingerprint(text))
             throw new InvalidOperationException("Conexión cancelada: falta una huella de certificado válida.");
@@ -430,7 +436,7 @@ public partial class MainWindow : Window
             _screenRecorder.Dispose();
             _screenRecorder = null;
             RecordingBadge.Visibility = Visibility.Collapsed;
-            StatusBar.Text = "Grabación guardada: " + file;
+            Ui.Status(StatusBar, "Grabación guardada: " + file);
             return;
         }
 
@@ -438,7 +444,7 @@ public partial class MainWindow : Window
         var monitor = monitors.Count > 0 ? monitors[0] : null;
         if (monitor is null)
         {
-            MessageBox.Show(this, "No se encontró ningún monitor.", "MiDesk");
+            Ui.Alert(this, "No se encontró ningún monitor.", "MiDesk");
             return;
         }
 
@@ -453,7 +459,7 @@ public partial class MainWindow : Window
                 var drive = new DriveInfo(root);
                 if (drive.AvailableFreeSpace < 200L * 1024 * 1024)
                 {
-                    MessageBox.Show(this, "Espacio libre insuficiente (mínimo 200 MB).", "MiDesk");
+                    Ui.Alert(this, "Espacio libre insuficiente (mínimo 200 MB).", "MiDesk");
                     return;
                 }
             }
@@ -468,15 +474,15 @@ public partial class MainWindow : Window
         try
         {
             _screenRecorder = new ScreenRecorder(path, monitor, ConfigStore.Config.Fps,
-                message => Dispatcher.BeginInvoke(() => StatusBar.Text = message),
+                message => Dispatcher.BeginInvoke(() => Ui.Status(StatusBar, message),
                 ConfigStore.Config.RecordScreenAudio, ConfigStore.Config.RecordScreenMicrophone,
-                ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice);
+                ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice));
             RecordingBadge.Visibility = Visibility.Visible;
-            StatusBar.Text = "Grabando pantalla…";
+            Ui.Status(StatusBar, "Grabando pantalla…");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "MiDesk");
+            Ui.Alert(this, ex.Message, "MiDesk");
         }
     }
 
@@ -497,7 +503,7 @@ public partial class MainWindow : Window
     private void Help_Click(object sender, RoutedEventArgs e)
     {
         MenuPopup.IsOpen = false;
-        MessageBox.Show(this,
+        Ui.Alert(this,
             "1. Instale MiDesk en ambos equipos.\n" +
             "2. En la misma red: introduzca el ID del equipo remoto y pulse →.\n" +
             "3. Por internet: configure un servidor relay en Configuración → Conexión\n" +
@@ -509,7 +515,7 @@ public partial class MainWindow : Window
     private void About_Click(object sender, RoutedEventArgs e)
     {
         MenuPopup.IsOpen = false;
-        MessageBox.Show(this,
+        Ui.Alert(this,
             "MiDesk 0.1\nClon educativo inspirado en la estructura de AnyDesk.\n\n" +
             "Captura de pantalla, teclado y ratón por LAN o relay.\n" +
             "C# + WPF · .NET 11",
@@ -561,7 +567,7 @@ public partial class MainWindow : Window
     private void CopyId_Click(object sender, RoutedEventArgs e)
     {
         try { Clipboard.SetText(ConfigStore.Config.Id); } catch { }
-        StatusBar.Text = "ID copiado al portapapeles";
+        Ui.Status(StatusBar, "ID copiado al portapapeles");
     }
 
     private void Invite_Click(object sender, RoutedEventArgs e)
@@ -569,10 +575,11 @@ public partial class MainWindow : Window
         var cfg = ConfigStore.Config;
         var relay = App.Relay.Enabled ? App.Relay.Endpoint : "(sin relay)";
         var text = $"Conéctate a mi equipo con MiDesk\n\nID: {FormatId(cfg.Id)}\n" +
-                   $"Red local: {NetUtil.LocalIPv4()}:{cfg.ListenPort}\nRelay: {relay}\n" +
-                   $"Huella TLS: {SecureTransport.LocalFingerprint}";
+                   $"{LocalizationService.T("Red local:")} {NetUtil.LocalIPv4()}:{cfg.ListenPort}\n" +
+                   $"Relay: {relay}\n" +
+                   $"{LocalizationService.T("Huella TLS:")} {SecureTransport.LocalFingerprint}";
         try { Clipboard.SetText(text); } catch { }
-        MessageBox.Show(this, text + "\n\n(Texto copiado al portapapeles)", "Invitar",
+        Ui.Alert(this, text + "\n\n" + LocalizationService.T("(Texto copiado al portapapeles)"), "Invitar",
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }
