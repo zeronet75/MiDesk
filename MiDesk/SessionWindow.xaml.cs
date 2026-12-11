@@ -12,6 +12,8 @@ namespace MiDesk;
 public partial class SessionWindow : Window
 {
     private readonly RemoteGuest _guest;
+    private readonly AudioEngine _audioEngine;
+    private PcmPlayer? _player;
     private readonly string _address;
     private readonly DispatcherTimer _clipTimer;
     private readonly DispatcherTimer _statusTimer;
@@ -28,6 +30,14 @@ public partial class SessionWindow : Window
         InitializeComponent();
         _guest = guest;
         _address = address;
+
+        _audioEngine = new AudioEngine();
+        _audioEngine.MicrophoneBlock += block => _ = _guest.SendMicBlock(
+            new AudioPacket { TimestampMs = block.TimestampMs, Sequence = block.Sequence }, block.Pcm);
+        _audioEngine.Status += message => Dispatcher.BeginInvoke(() => StatusText.Text = message);
+
+        _guest.AudioFormatReceived += OnAudioFormat;
+        _guest.AudioBlockReceived += OnAudioBlock;
 
         RemoteName.Text = string.IsNullOrWhiteSpace(hostName) ? address : hostName;
         RemoteId.Text = MainWindow.FormatId(guest.HostId);
@@ -48,7 +58,11 @@ public partial class SessionWindow : Window
         _statusTimer.Tick += (_, _) => UpdateStatus();
         _statusTimer.Start();
 
-        Loaded += (_, _) => Keyboard.Focus(RemoteImage);
+        Loaded += (_, _) =>
+        {
+            Keyboard.Focus(RemoteImage);
+            if (ConfigStore.Config.TransmitSound) _ = _guest.SendAudioStart();
+        };
         Closed += OnClosed;
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
@@ -340,6 +354,10 @@ public partial class SessionWindow : Window
         ("Reiniciar ordenador", () => NotAvailable("Reiniciar ordenador")),
         ("Remote Shell", OpenShell),
         ("Configurar túnel TCP", OpenTunnel),
+        ("Activar sonido remoto", () => _ = _guest.SendAudioStart()),
+        ("Silenciar sonido remoto", StopRemoteAudio),
+        ("Activar micrófono", StartMicrophone),
+        ("Desactivar micrófono", StopMicrophone),
         ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
         ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false)),
         ("VPN", () => NotAvailable("VPN")));
@@ -394,6 +412,35 @@ public partial class SessionWindow : Window
         window.Show();
     }
 
+    private void OnAudioFormat(AudioFormatMsg format) => Dispatcher.BeginInvoke(() =>
+    {
+        _player?.Dispose();
+        _player = PcmPlayer.TryCreate(message => StatusText.Text = message);
+        StatusText.Text = $"Audio remoto: {format.Rate} Hz · {format.Bits} bits · {format.Channels} canales";
+    });
+
+    private void OnAudioBlock(AudioPacket packet, byte[] pcm) => _player?.Add(pcm);
+
+    private void StopRemoteAudio()
+    {
+        _ = _guest.SendAudioStop();
+        _player?.Dispose();
+        _player = null;
+        StatusText.Text = "Audio remoto silenciado";
+    }
+
+    private void StartMicrophone()
+    {
+        _audioEngine.StartMicrophone(ConfigStore.Config.AudioCaptureDevice);
+        _ = _guest.SendMicStart();
+    }
+
+    private void StopMicrophone()
+    {
+        _audioEngine.StopMicrophone();
+        _ = _guest.SendMicStop();
+    }
+
     private void OpenTunnel()
     {
         var window = new TunnelWindow(_guest) { Owner = this };
@@ -422,6 +469,13 @@ public partial class SessionWindow : Window
     {
         _clipTimer.Stop();
         _statusTimer.Stop();
+
+        _ = _guest.SendAudioStop();
+        _ = _guest.SendMicStop();
+        try { _player?.Dispose(); } catch { }
+        _player = null;
+        try { _audioEngine.Dispose(); } catch { }
+
         try { await _guest.DisposeAsync(); } catch { }
     }
 }

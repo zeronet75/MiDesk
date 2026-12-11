@@ -42,6 +42,26 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public async Task Audio_Block_RoundTrips()
+    {
+        using var stream = new MemoryStream();
+
+        await Protocol.SendAsync(stream, "audio_block",
+            new AudioPacket { TimestampMs = 1234, Sequence = 7 },
+            new byte[] { 1, 2, 3, 4 });
+
+        stream.Position = 0;
+        var envelope = await Protocol.ReceiveAsync(stream);
+
+        Assert.Equal("audio_block", envelope.Type);
+        var packet = envelope.Get<AudioPacket>();
+        Assert.NotNull(packet);
+        Assert.Equal(1234, packet!.TimestampMs);
+        Assert.Equal(7, packet.Sequence);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, envelope.Binary);
+    }
+
+    [Fact]
     public async Task Framing_Rejects_Invalid_Header()
     {
         using var stream = new MemoryStream();

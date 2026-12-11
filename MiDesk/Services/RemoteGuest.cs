@@ -25,6 +25,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action<string, byte[]>? TunnelData;
     public event Action<string>? TunnelClosed;
     public event Action<string>? ShellOutput;
+    public event Action<AudioFormatMsg>? AudioFormatReceived;
+    public event Action<AudioPacket, byte[]>? AudioBlockReceived;
 
     public static async Task<RemoteGuest> ConnectDirectAsync(string host, int port, string fingerprint,
         Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
@@ -185,6 +187,19 @@ public sealed class RemoteGuest : IAsyncDisposable
                         if (message is not null) ShellOutput?.Invoke(message.Text);
                         break;
                     }
+                    case "audio_format":
+                    {
+                        var format = env.Get<AudioFormatMsg>();
+                        if (format is not null) AudioFormatReceived?.Invoke(format);
+                        break;
+                    }
+                    case "audio_block":
+                    {
+                        var packet = env.Get<AudioPacket>();
+                        if (packet is not null && env.Binary is { Length: > 0 })
+                            AudioBlockReceived?.Invoke(packet, env.Binary);
+                        break;
+                    }
                     case "bye":
                         return;
                 }
@@ -234,6 +249,12 @@ public sealed class RemoteGuest : IAsyncDisposable
         SendAsync("shell_input", new ShellMsg { Text = text });
 
     public Task SendShellStop() => SendAsync("shell_stop", new ShellMsg());
+
+    public Task SendAudioStart() => SendAsync("audio_start", new { });
+    public Task SendAudioStop() => SendAsync("audio_stop", new { });
+    public Task SendMicStart() => SendAsync("mic_start", new { });
+    public Task SendMicStop() => SendAsync("mic_stop", new { });
+    public Task SendMicBlock(AudioPacket packet, byte[] pcm) => SendRawAsync("mic_block", packet, pcm);
     private async Task SendRawAsync(string type, object? payload, byte[]? binary)
     {
         var s = _stream;

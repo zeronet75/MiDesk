@@ -84,6 +84,12 @@ public sealed class PermissionTests
             await Task.Delay(300, cts.Token);
             Assert.Equal(0, privacy);
 
+            var audioFormats = 0;
+            guest.AudioFormatReceived += _ => Interlocked.Increment(ref audioFormats);
+            await guest.SendAudioStart();
+            await Task.Delay(300, cts.Token);
+            Assert.Equal(0, audioFormats);
+
             var source = Path.Combine(Path.GetTempPath(), $"midesk-perm-{Guid.NewGuid():N}.txt");
             await File.WriteAllTextAsync(source, "x", cts.Token);
             await guest.SendFile(source);

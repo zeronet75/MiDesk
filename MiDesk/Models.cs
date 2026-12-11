@@ -38,6 +38,8 @@ public sealed class AppConfig
     public string DownloadDirectory { get; set; } = "";
     public bool TransmitSound { get; set; } = false;
     public bool Microphone { get; set; } = false;
+    public string AudioRenderDevice { get; set; } = "";
+    public string AudioCaptureDevice { get; set; } = "";
 
     public string RecordingPath { get; set; } = "";
     public bool RecordIncoming { get; set; } = false;

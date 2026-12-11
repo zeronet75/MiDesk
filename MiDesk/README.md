@@ -17,6 +17,8 @@ C# + WPF (.NET 11). **Sin licencia, sin límites de tiempo ni de funciones.**
 - **Modo privacidad**: oculta la pantalla local durante la sesión.
 - **Túneles TCP**: reenvía un puerto local (loopback) a un destino accesible desde el host.
 - **Remote Shell**: CMD o PowerShell con salida en vivo.
+- **Audio bidireccional**: sonido del sistema (WASAPI loopback) y micrófono, normalizado a
+  48 kHz/16 bits/estéreo, con selección de dispositivo y marcas de tiempo por bloque.
 - **Permisos por sesión** (pantalla, control, portapapeles, archivos, etc.).
 - **Multimonitor**, calidad/FPS ajustables, pantalla completa.
 - **Chat**, **portapapeles** de texto, **transferencia de archivos** por trozos.
@@ -114,9 +116,7 @@ y la recepción de fotogramas, y escribe el resultado en
 
 ## Pendiente / no implementado
 
-- Integración del audio en la sesión y grabación. El **motor WASAPI** (loopback + micrófono,
-  selección de dispositivo, notificaciones y normalización a 48 kHz/16 bits/estéreo) ya está
-  implementado y probado, pero aún no se envía por el protocolo.
+- Grabación MP4 (Media Foundation) — integración en curso.
 - VPN (requiere driver TUN).
 - Impresora remota (requiere driver).
 - Inicio automático con Windows.

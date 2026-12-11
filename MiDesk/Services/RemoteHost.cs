@@ -34,6 +34,19 @@ public sealed class ShellMsg
     public string Shell { get; set; } = "cmd";
 }
 public sealed class ShellOutputMsg { public string Text { get; set; } = ""; }
+
+public sealed class AudioFormatMsg
+{
+    public int Rate { get; set; } = 48000;
+    public int Bits { get; set; } = 16;
+    public int Channels { get; set; } = 2;
+}
+
+public sealed class AudioPacket
+{
+    public long TimestampMs { get; set; }
+    public long Sequence { get; set; }
+}
 public sealed class RejectInfo { public string Reason { get; set; } = ""; }
 public sealed class AcceptedInfo
 {
@@ -345,6 +358,33 @@ public sealed class RemoteHost : IAsyncDisposable
                 }
             }
 
+            AudioEngine? audio = null;
+            AudioEngine? GetAudio()
+            {
+                if (audio is not null) return audio;
+                try
+                {
+                    audio = new AudioEngine();
+                    audio.LoopbackBlock += block =>
+                    {
+                        _ = SendAsync("audio_block", new AudioPacket
+                        {
+                            TimestampMs = block.TimestampMs,
+                            Sequence = block.Sequence
+                        }, block.Pcm);
+                    };
+                    audio.Status += message => Log.Write("Audio host: " + message);
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Audio host: " + ex.Message);
+                    audio = null;
+                }
+                return audio;
+            }
+
+            PcmPlayer? micPlayer = null;
+
             FileStream? incoming = null;
             string? incomingName = null;
 
@@ -439,6 +479,31 @@ public sealed class RemoteHost : IAsyncDisposable
                                 incoming = null;
                                 session.RaiseChat($"[Archivo recibido: {name}]");
                             }
+                            break;
+                        case "audio_start":
+                            if (perms.Sound)
+                            {
+                                GetAudio()?.StartLoopback(_config.AudioRenderDevice);
+                                await SendAsync("audio_format", new AudioFormatMsg());
+                            }
+                            break;
+                        case "audio_stop":
+                            audio?.StopLoopback();
+                            break;
+                        case "mic_start":
+                            if (perms.Sound)
+                                micPlayer ??= PcmPlayer.TryCreate(message => Log.Write("Audio host: " + message));
+                            break;
+                        case "mic_block":
+                            if (perms.Sound && env.Binary is { Length: > 0 })
+                            {
+                                micPlayer ??= PcmPlayer.TryCreate(message => Log.Write("Audio host: " + message));
+                                micPlayer?.Add(env.Binary);
+                            }
+                            break;
+                        case "mic_stop":
+                            micPlayer?.Dispose();
+                            micPlayer = null;
                             break;
                         case "privacy":
                             var privacy = env.Get<PrivacyMsg>();
@@ -545,6 +610,9 @@ public sealed class RemoteHost : IAsyncDisposable
                 sessionCts.Cancel();
                 try { await capture; } catch { }
                 try { incoming?.Dispose(); } catch { }
+                try { audio?.Dispose(); } catch { }
+                try { micPlayer?.Dispose(); } catch { }
+                micPlayer = null;
                 try { shell?.Dispose(); } catch { }
                 shell = null;
                 foreach (var tunnel in tunnels.Values)

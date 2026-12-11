@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using MiDesk.Services;
+using NAudio.CoreAudioApi;
 using WinForms = System.Windows.Forms;
 
 namespace MiDesk;
@@ -331,7 +332,12 @@ public partial class SettingsWindow : Window
         Section("Transmisión");
         Check("Activar la transmisión de sonido", () => _cfg.TransmitSound, v => _cfg.TransmitSound = v);
         Check("Micrófono", () => _cfg.Microphone, v => _cfg.Microphone = v);
-        Note("La transmisión de audio no está implementada en esta versión.");
+
+        Section("Dispositivos");
+        DeviceCombo("Salida del sistema (loopback)", DataFlow.Render,
+            () => _cfg.AudioRenderDevice, value => _cfg.AudioRenderDevice = value);
+        DeviceCombo("Micrófono", DataFlow.Capture,
+            () => _cfg.AudioCaptureDevice, value => _cfg.AudioCaptureDevice = value);
     }
 
     private void BuildRecord()
@@ -465,6 +471,54 @@ public partial class SettingsWindow : Window
         };
         panel.Children.Add(cb);
         ContentPanel.Children.Add(panel);
+    }
+
+    private void DeviceCombo(string label, DataFlow flow, Func<string> get, Action<string> set)
+    {
+        var devices = new List<AudioDevice>();
+        try
+        {
+            using var engine = new AudioEngine();
+            devices = (flow == DataFlow.Render ? engine.GetRenderDevices() : engine.GetCaptureDevices()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Note("No se pudieron enumerar los dispositivos: " + ex.Message);
+            return;
+        }
+
+        var names = new List<string> { "Predeterminado" };
+        names.AddRange(devices.Select(device =>
+            device.IsDefault ? device.Name + "  (predeterminado)" : device.Name));
+
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            Style = (Style)FindResource("Hint"),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
+
+        var combo = new ComboBox { Style = (Style)FindResource("Cb"), ItemsSource = names };
+        var current = get();
+        var selected = 0;
+        for (var i = 0; i < devices.Count; i++)
+        {
+            if (!string.Equals(devices[i].Id, current, StringComparison.OrdinalIgnoreCase)) continue;
+            selected = i + 1;
+            break;
+        }
+        combo.SelectedIndex = selected;
+        combo.SelectionChanged += (_, _) =>
+        {
+            var index = combo.SelectedIndex;
+            set(index <= 0 ? "" : devices[index - 1].Id);
+        };
+
+        panel.Children.Add(combo);
+        ContentPanel.Children.Add(panel);
+
+        if (devices.Count == 0) Note("No se encontraron dispositivos de audio.");
     }
 
     private void Button(string label, Action action)
