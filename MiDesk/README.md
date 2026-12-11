@@ -13,6 +13,8 @@ C# + WPF (.NET 11). **Sin licencia, sin límites de tiempo ni de funciones.**
 - **Contraseña** con PBKDF2 y **aceptación manual** o **acceso desatendido**.
 - **Autenticación de dos factores (TOTP)** además de la contraseña.
 - **Modo privacidad**: oculta la pantalla local durante la sesión.
+- **Túneles TCP**: reenvía un puerto local (loopback) a un destino accesible desde el host.
+- **Remote Shell**: CMD o PowerShell con salida en vivo.
 - **Permisos por sesión** (pantalla, control, portapapeles, archivos, etc.).
 - **Multimonitor**, calidad/FPS ajustables, pantalla completa.
 - **Chat**, **portapapeles** de texto, **transferencia de archivos** por trozos.
@@ -110,7 +112,7 @@ y la recepción de fotogramas, y escribe el resultado en
 
 ## Pendiente / no implementado
 
-- Audio bidireccional, VPN, túneles TCP, Remote Shell.
+- Audio bidireccional y VPN.
 - Grabación de sesión y de pantalla (los menús existen, muestran aviso).
 - Impresora remota.
 - Inicio automático con Windows.

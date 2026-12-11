@@ -338,8 +338,8 @@ public partial class SessionWindow : Window
         ("Bloquear dispositivo", () => NotAvailable("Bloquear dispositivo")),
         ("Cerrar la sesión del usuario", () => NotAvailable("Cerrar sesión del usuario")),
         ("Reiniciar ordenador", () => NotAvailable("Reiniciar ordenador")),
-        ("Remote Shell", () => NotAvailable("Remote Shell")),
-        ("Configurar túnel TCP", () => NotAvailable("Túnel TCP")),
+        ("Remote Shell", OpenShell),
+        ("Configurar túnel TCP", OpenTunnel),
         ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
         ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false)),
         ("VPN", () => NotAvailable("VPN")));
@@ -387,6 +387,18 @@ public partial class SessionWindow : Window
         ("Ctrl + Alt + Del", () => NotAvailable("Ctrl+Alt+Del (requiere servicio)")),
         ("Mostrar teclado", () => NotAvailable("Teclado especial")),
         ("Teclado del chat", () => NotAvailable("Teclado del chat")));
+
+    private void OpenShell()
+    {
+        var window = new ShellWindow(_guest) { Owner = this };
+        window.Show();
+    }
+
+    private void OpenTunnel()
+    {
+        var window = new TunnelWindow(_guest) { Owner = this };
+        window.Show();
+    }
 
     private void NotAvailable(string feature) =>
         MessageBox.Show(this, $"«{feature}» no está disponible en esta versión de MiDesk.",

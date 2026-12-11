@@ -1,0 +1,90 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace MiDesk.Services;
+
+/// <summary>
+/// Shell remoto (CMD o PowerShell) con stdio redirigido. Solo se inicia si la sesión
+/// concedió el permiso correspondiente.
+/// </summary>
+public sealed class ShellHost : IDisposable
+{
+    private readonly Process _process;
+    private readonly Action<string> _onOutput;
+    private readonly CancellationTokenSource _cts = new();
+
+    public static ShellHost Start(string shell, Action<string> onOutput)
+    {
+        var isPowerShell = string.Equals(shell, "powershell", StringComparison.OrdinalIgnoreCase);
+
+        var psi = new ProcessStartInfo(isPowerShell ? "powershell.exe" : "cmd.exe")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        if (!isPowerShell) psi.Arguments = "/Q";
+
+        var process = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar el shell.");
+        var host = new ShellHost(process, onOutput);
+
+        // Fijar UTF-8 para que los acentos no se corrompan.
+        host.Write(isPowerShell
+            ? "[Console]::OutputEncoding=[Text.Encoding]::UTF8\r\n"
+            : "chcp 65001>nul\r\n");
+
+        return host;
+    }
+
+    private ShellHost(Process process, Action<string> onOutput)
+    {
+        _process = process;
+        _onOutput = onOutput;
+        _ = Task.Run(() => PumpAsync(_process.StandardOutput, _cts.Token));
+        _ = Task.Run(() => PumpAsync(_process.StandardError, _cts.Token));
+    }
+
+    private async Task PumpAsync(StreamReader reader, CancellationToken ct)
+    {
+        var buffer = new char[2048];
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+                if (read == 0) break;
+                _onOutput(new string(buffer, 0, read));
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Log.Write("Shell: " + ex.Message);
+        }
+    }
+
+    public void Write(string text)
+    {
+        try
+        {
+            _process.StandardInput.Write(text);
+            _process.StandardInput.Flush();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Shell stdin: " + ex.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        try { _cts.Cancel(); } catch { }
+        try { if (!_process.HasExited) _process.Kill(true); } catch { }
+        try { _process.Dispose(); } catch { }
+        _cts.Dispose();
+    }
+}

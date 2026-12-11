@@ -14,6 +14,26 @@ public sealed class ChallengeInfo
 }
 public sealed class AuthInfo { public string Hash { get; set; } = ""; public string Code { get; set; } = ""; }
 public sealed class PrivacyMsg { public bool Enabled { get; set; } }
+
+public sealed class TunnelOpenMsg
+{
+    public string Id { get; set; } = "";
+    public string Host { get; set; } = "";
+    public int Port { get; set; }
+}
+public sealed class TunnelIdMsg { public string Id { get; set; } = ""; }
+public sealed class TunnelDataMsg { public string Id { get; set; } = ""; }
+public sealed class TunnelErrorMsg
+{
+    public string Id { get; set; } = "";
+    public string Message { get; set; } = "";
+}
+public sealed class ShellMsg
+{
+    public string Text { get; set; } = "";
+    public string Shell { get; set; } = "cmd";
+}
+public sealed class ShellOutputMsg { public string Text { get; set; } = ""; }
 public sealed class RejectInfo { public string Reason { get; set; } = ""; }
 public sealed class AcceptedInfo
 {
@@ -277,6 +297,37 @@ public sealed class RemoteHost : IAsyncDisposable
             using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
             var capture = Task.Run(() => CaptureLoopAsync(stream, sendLock, session, () => monitor, sessionCts.Token), sessionCts.Token);
 
+            var tunnels = new System.Collections.Concurrent.ConcurrentDictionary<string, TcpClient>();
+            ShellHost? shell = null;
+
+            async Task SendAsync(string type, object? payload, byte[]? binary = null)
+            {
+                await sendLock.WaitAsync(sessionCts.Token);
+                try { await Protocol.SendAsync(stream, type, payload, binary, sessionCts.Token); }
+                finally { sendLock.Release(); }
+            }
+
+            async Task PumpTunnelAsync(TcpClient target, string id, CancellationToken ct)
+            {
+                var buffer = new byte[16 * 1024];
+                try
+                {
+                    while (!ct.IsCancellationRequested)
+                    {
+                        var read = await target.GetStream().ReadAsync(buffer, ct);
+                        if (read == 0) break;
+                        await SendAsync("tunnel_data", new TunnelDataMsg { Id = id }, buffer[..read]);
+                    }
+                }
+                catch (Exception ex) { Log.Write("Túnel: " + ex.Message); }
+                finally
+                {
+                    tunnels.TryRemove(id, out _);
+                    try { target.Dispose(); } catch { }
+                    try { await SendAsync("tunnel_closed", new TunnelIdMsg { Id = id }); } catch { }
+                }
+            }
+
             FileStream? incoming = null;
             string? incomingName = null;
 
@@ -377,6 +428,93 @@ public sealed class RemoteHost : IAsyncDisposable
                             if (privacy is not null && perms.Privacy)
                                 PrivacyRequested?.Invoke(privacy.Enabled);
                             break;
+                        case "tunnel_open":
+                        {
+                            var open = env.Get<TunnelOpenMsg>();
+                            if (open is null || string.IsNullOrWhiteSpace(open.Host) || open.Port is < 1 or > 65535)
+                            {
+                                await SendAsync("tunnel_error",
+                                    new TunnelErrorMsg { Id = open?.Id ?? "", Message = "parámetros no válidos" });
+                                break;
+                            }
+                            if (!perms.TcpTunnel)
+                            {
+                                await SendAsync("tunnel_error",
+                                    new TunnelErrorMsg { Id = open.Id, Message = "permiso de túnel TCP no concedido" });
+                                break;
+                            }
+                            _ = Task.Run(async () =>
+                            {
+                                try
+                                {
+                                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token);
+                                    timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                                    var target = new TcpClient();
+                                    await target.ConnectAsync(open.Host, open.Port, timeout.Token);
+                                    tunnels[open.Id] = target;
+                                    await SendAsync("tunnel_ok", new TunnelIdMsg { Id = open.Id });
+                                    _ = Task.Run(() => PumpTunnelAsync(target, open.Id, sessionCts.Token), sessionCts.Token);
+                                }
+                                catch (Exception ex)
+                                {
+                                    await SendAsync("tunnel_error",
+                                        new TunnelErrorMsg { Id = open.Id, Message = ex.Message });
+                                }
+                            }, sessionCts.Token);
+                            break;
+                        }
+                        case "tunnel_data":
+                        {
+                            var data = env.Get<TunnelDataMsg>();
+                            if (data is not null && env.Binary is { Length: > 0 }
+                                && tunnels.TryGetValue(data.Id, out var target))
+                            {
+                                try { await target.GetStream().WriteAsync(env.Binary, sessionCts.Token); }
+                                catch (Exception ex) { Log.Write("Túnel: " + ex.Message); }
+                            }
+                            break;
+                        }
+                        case "tunnel_close":
+                        {
+                            var close = env.Get<TunnelIdMsg>();
+                            if (close is not null && tunnels.TryRemove(close.Id, out var target))
+                            {
+                                try { target.Dispose(); } catch { }
+                                await SendAsync("tunnel_closed", new TunnelIdMsg { Id = close.Id });
+                            }
+                            break;
+                        }
+                        case "shell_start":
+                        {
+                            var request = env.Get<ShellMsg>();
+                            if (!perms.RemoteShell)
+                            {
+                                await SendAsync("shell_output",
+                                    new ShellOutputMsg { Text = "[Remote Shell no permitido por el host]\r\n" });
+                                break;
+                            }
+                            if (shell is null)
+                            {
+                                try
+                                {
+                                    shell = ShellHost.Start(request?.Shell ?? "cmd",
+                                        chunk => _ = SendAsync("shell_output", new ShellOutputMsg { Text = chunk }));
+                                }
+                                catch (Exception ex)
+                                {
+                                    await SendAsync("shell_output",
+                                        new ShellOutputMsg { Text = "[Error: " + ex.Message + "]\r\n" });
+                                }
+                            }
+                            break;
+                        }
+                        case "shell_input":
+                            shell?.Write(env.Get<ShellMsg>()?.Text ?? "");
+                            break;
+                        case "shell_stop":
+                            shell?.Dispose();
+                            shell = null;
+                            break;
                         case "bye":
                             sessionCts.Cancel();
                             break;
@@ -390,6 +528,13 @@ public sealed class RemoteHost : IAsyncDisposable
                 sessionCts.Cancel();
                 try { await capture; } catch { }
                 try { incoming?.Dispose(); } catch { }
+                try { shell?.Dispose(); } catch { }
+                shell = null;
+                foreach (var tunnel in tunnels.Values)
+                {
+                    try { tunnel.Dispose(); } catch { }
+                }
+                tunnels.Clear();
                 session.RaiseClosed();
                 ActiveSession = null;
                 SessionClosed?.Invoke();

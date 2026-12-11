@@ -20,6 +20,11 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action<string>? ClipboardReceived;
     public event Action? Disconnected;
     public event Action? MonitorsReceived;
+    public event Action<string>? TunnelOpened;
+    public event Action<string, string>? TunnelError;
+    public event Action<string, byte[]>? TunnelData;
+    public event Action<string>? TunnelClosed;
+    public event Action<string>? ShellOutput;
 
     public static async Task<RemoteGuest> ConnectDirectAsync(string host, int port, string fingerprint,
         Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
@@ -139,6 +144,37 @@ public sealed class RemoteGuest : IAsyncDisposable
                         var clip = env.Get<ChatMsg>();
                         if (clip is not null) ClipboardReceived?.Invoke(clip.Text);
                         break;
+                    case "tunnel_ok":
+                    {
+                        var message = env.Get<TunnelIdMsg>();
+                        if (message is not null) TunnelOpened?.Invoke(message.Id);
+                        break;
+                    }
+                    case "tunnel_error":
+                    {
+                        var message = env.Get<TunnelErrorMsg>();
+                        if (message is not null) TunnelError?.Invoke(message.Id, message.Message);
+                        break;
+                    }
+                    case "tunnel_data":
+                    {
+                        var message = env.Get<TunnelDataMsg>();
+                        if (message is not null && env.Binary is { Length: > 0 })
+                            TunnelData?.Invoke(message.Id, env.Binary);
+                        break;
+                    }
+                    case "tunnel_closed":
+                    {
+                        var message = env.Get<TunnelIdMsg>();
+                        if (message is not null) TunnelClosed?.Invoke(message.Id);
+                        break;
+                    }
+                    case "shell_output":
+                    {
+                        var message = env.Get<ShellOutputMsg>();
+                        if (message is not null) ShellOutput?.Invoke(message.Text);
+                        break;
+                    }
                     case "bye":
                         return;
                 }
@@ -171,6 +207,23 @@ public sealed class RemoteGuest : IAsyncDisposable
     public Task SendChat(string text) => SendAsync("chat", new ChatMsg { Text = text });
     public Task SendClipboard(string text) => SendAsync("clipboard", new ChatMsg { Text = text });
     public Task SendPrivacy(bool enabled) => SendAsync("privacy", new PrivacyMsg { Enabled = enabled });
+
+    public Task SendTunnelOpen(string id, string host, int port) =>
+        SendAsync("tunnel_open", new TunnelOpenMsg { Id = id, Host = host, Port = port });
+
+    public Task SendTunnelData(string id, byte[] data) =>
+        SendRawAsync("tunnel_data", new TunnelDataMsg { Id = id }, data);
+
+    public Task SendTunnelClose(string id) =>
+        SendAsync("tunnel_close", new TunnelIdMsg { Id = id });
+
+    public Task SendShellStart(string shell) =>
+        SendAsync("shell_start", new ShellMsg { Shell = shell });
+
+    public Task SendShellInput(string text) =>
+        SendAsync("shell_input", new ShellMsg { Text = text });
+
+    public Task SendShellStop() => SendAsync("shell_stop", new ShellMsg());
     private async Task SendRawAsync(string type, object? payload, byte[]? binary)
     {
         var s = _stream;
