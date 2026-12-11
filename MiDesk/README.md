@@ -6,6 +6,8 @@ C# + WPF (.NET 11). **Sin licencia, sin límites de tiempo ni de funciones.**
 ## Qué incluye
 
 - **Pantalla, teclado y ratón** en tiempo real (JPEG + SendInput).
+- **Captura DXGI Desktop Duplication** con multi-monitor y DPI (`PerMonitorV2`), **GDI como respaldo**
+  si el monitor no se puede duplicar (RDP, acceso perdido, sin GPU).
 - **LAN**: conexión por ID con descubrimiento UDP automático, o por `IP:puerto`.
 - **Internet**: mediante un **servidor relay** propio que empareja dos equipos por ID
   (equivalente funcional a la red de relays de AnyDesk).
