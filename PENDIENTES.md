@@ -1,11 +1,13 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 88/88. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 91/91. Autoprueba: OK.
 
 ## Hecho
 
 - Conexión directa/relay, TLS con pinning, 2FA, permisos por sesión y multi-sesión.
-- Pantalla DXGI con GDI de respaldo, multi-monitor, DPI y **cursor remoto dibujado**.
+- Pantalla DXGI con GDI de respaldo, multi-monitor y PerMonitorV2. Captura física por monitor probada
+  (`CaptureTests`); **DPI mixto A MEDIAS**: falta probar dos monitores con escalas distintas.
+- Consentimiento interactivo y permisos por sesión probados: aceptar con permisos concretos y rechazar (`ConsentTests`).
 - Teclado/ratón, multi-monitor, calidad/FPS, ViewMode.
 - Chat, portapapeles de texto y **archivos bidireccionales + portapapeles de archivos**.
 - Audio WASAPI (loopback + micrófono), selección de dispositivo y **mezcla de micrófono en la grabación**.
