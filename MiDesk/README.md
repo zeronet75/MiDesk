@@ -114,9 +114,11 @@ y la recepción de fotogramas, y escribe el resultado en
 
 ## Pendiente / no implementado
 
-- Audio bidireccional y VPN.
-- Grabación de sesión y de pantalla (los menús existen, muestran aviso).
-- Impresora remota.
+- Integración del audio en la sesión y grabación. El **motor WASAPI** (loopback + micrófono,
+  selección de dispositivo, notificaciones y normalización a 48 kHz/16 bits/estéreo) ya está
+  implementado y probado, pero aún no se envía por el protocolo.
+- VPN (requiere driver TUN).
+- Impresora remota (requiere driver).
 - Inicio automático con Windows.
 - El canal de control del relay (IDs/tokens) no va cifrado; el contenido de la sesión sí.
 - El certificado es autofirmado y se autentica por **pinning** (huella), no por una CA.
