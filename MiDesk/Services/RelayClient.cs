@@ -47,7 +47,8 @@ public sealed class RelayClient : IAsyncDisposable
             try
             {
                 s = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
-                await NetUtil.WriteLineAsync(s, $"REG {_config.Id} {SecureTransport.LocalFingerprint}", ct);
+                await NetUtil.WriteLineAsync(s,
+                    $"REG {_config.Id} {SecureTransport.LocalFingerprint} {_config.ListenPort} {NetUtil.LocalIPv4()}", ct);
                 SetStatus(true);
                 Log.Write($"Relay conectado ({Endpoint}) como {_config.Id}");
 
@@ -87,6 +88,28 @@ public sealed class RelayClient : IAsyncDisposable
     }
 
     /// <summary>
+    /// Pide al relay el endpoint directo publicado por el host. Devuelve null si
+    /// el relay no lo conoce o el host no anunció puerto.
+    /// </summary>
+    public async Task<P2pCandidate?> GetCandidateAsync(string id, CancellationToken ct)
+    {
+        if (!Enabled) return null;
+
+        using var signal = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+        await NetUtil.WriteLineAsync(signal, $"CANDIDATES {id}", ct);
+        var line = await NetUtil.ReadLineAsync(signal, ct);
+        var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 4 || parts[0] != "CANDIDATES") return null;
+
+        var fingerprint = parts[1];
+        if (!SecureTransport.IsValidFingerprint(fingerprint)) return null;
+        if (!int.TryParse(parts[3], out var port) || port is <= 0 or > 65535) return null;
+
+        var lan = parts.Length >= 5 ? parts[4] : "";
+        return new P2pCandidate(fingerprint, parts[2], port, lan);
+    }
+
+    /// <summary>
     /// Pide al relay una sesión contra el ID indicado y devuelve el flujo emparejado
     /// junto con la huella TLS publicada por el host.
     /// </summary>
@@ -120,3 +143,5 @@ public sealed class RelayClient : IAsyncDisposable
         await Task.CompletedTask;
     }
 }
+
+public sealed record P2pCandidate(string Fingerprint, string PublicHost, int Port, string LanHost);

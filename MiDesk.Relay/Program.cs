@@ -12,7 +12,7 @@ Console.WriteLine("  CONNECT <id>    → solicitar sesión contra un equipo");
 Console.WriteLine("  PAIR <token>    → conexión de datos emparejada");
 Console.WriteLine();
 
-var hosts = new ConcurrentDictionary<string, (TcpClient Client, string Fingerprint)>();
+var hosts = new ConcurrentDictionary<string, HostEntry>();
 var pending = new ConcurrentDictionary<string, byte>();
 var pairs = new ConcurrentDictionary<string, (TcpClient? A, TcpClient? B)>();
 
@@ -30,7 +30,7 @@ async Task HandleAsync(TcpClient client)
         using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var line = await ReadLineAsync(stream, readCts.Token);
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2 || parts.Length > 3)
+        if (parts.Length < 2 || parts.Length > 5)
         {
             client.Dispose();
             return;
@@ -42,12 +42,17 @@ async Task HandleAsync(TcpClient client)
             {
                 var id = parts[1];
                 var fingerprint = parts.Length >= 3 ? parts[2] : "";
+                var port = parts.Length >= 4 && int.TryParse(parts[3], out var parsedPort) ? parsedPort : 0;
+                var lanIp = parts.Length >= 5 ? parts[4] : "";
+                var publicIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+
                 if (hosts.TryRemove(id, out var old))
                 {
                     try { old.Client.Dispose(); } catch { }
                 }
-                hosts[id] = (client, fingerprint);
-                Console.WriteLine($"[REG] {id} desde {client.Client.RemoteEndPoint} fp={fingerprint}");
+                hosts[id] = new HostEntry(client, fingerprint, port, lanIp, publicIp);
+                var entry = hosts[id];
+                Console.WriteLine($"[REG] {id} desde {publicIp} puerto={port} fp={fingerprint}");
                 await WriteLineAsync(stream, "OK");
 
                 // Mantener viva la conexión de control hasta que el equipo se desconecte
@@ -57,9 +62,25 @@ async Task HandleAsync(TcpClient client)
                     var n = await stream.ReadAsync(buffer);
                     if (n == 0) break;
                 }
-                hosts.TryRemove(new KeyValuePair<string, (TcpClient, string)>(id, (client, fingerprint)));
+                hosts.TryRemove(new KeyValuePair<string, HostEntry>(id, entry));
                 client.Dispose();
                 Console.WriteLine($"[REG] {id} desconectado");
+                break;
+            }
+
+            case "CANDIDATES":
+            {
+                var id = parts[1];
+                if (!hosts.TryGetValue(id, out var host) || !host.Client.Connected || host.Port <= 0)
+                {
+                    await WriteLineAsync(stream, "OFFLINE");
+                    client.Dispose();
+                    return;
+                }
+
+                await WriteLineAsync(stream,
+                    $"CANDIDATES {host.Fingerprint} {host.PublicIp} {host.Port} {host.LanIp} {host.Port}");
+                client.Dispose();
                 break;
             }
 
@@ -193,3 +214,5 @@ static async Task<string> ReadLineAsync(Stream s, CancellationToken ct)
     }
     return sb.ToString();
 }
+
+internal sealed record HostEntry(TcpClient Client, string Fingerprint, int Port, string LanIp, string PublicIp);

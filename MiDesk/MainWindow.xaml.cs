@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Security.Authentication;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -333,6 +334,38 @@ public partial class MainWindow : Window
 
         if (App.Relay.Enabled && ConfigStore.Config.UseRelay)
         {
+            // Primero se intenta la ruta directa publicada por el host; si no
+            // responde, se usa el relay como hasta ahora.
+            P2pCandidate? candidate = null;
+            try { candidate = await App.Relay.GetCandidateAsync(id, ct); }
+            catch (Exception ex) { Log.Write("P2P candidato: " + ex.Message); }
+
+            if (candidate is not null && candidate.Port > 0)
+            {
+                using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                directCts.CancelAfter(TimeSpan.FromSeconds(2));
+                try
+                {
+                    var direct = await RemoteGuest.ConnectDirectAsync(candidate.PublicHost, candidate.Port,
+                        candidate.Fingerprint, password, Ask2FaAsync, directCts.Token);
+                    KnownHosts.Set("id:" + id, candidate.Fingerprint);
+                    Log.Write($"P2P directo a {candidate.PublicHost}:{candidate.Port}");
+                    return direct;
+                }
+                catch (AuthenticationException)
+                {
+                    throw;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Log.Write($"P2P directo falló ({candidate.PublicHost}:{candidate.Port}): {ex.Message}");
+                }
+            }
+
             var (stream, fingerprint) = await App.Relay.ConnectAsync(id, ct);
             KnownHosts.RequireUnchanged(id, fingerprint);
             var guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, Ask2FaAsync, ct);
