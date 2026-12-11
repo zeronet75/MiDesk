@@ -49,6 +49,8 @@ public sealed class AppConfig
     public string RecordingNamePrefix { get; set; } = "midesk";
     public bool RecordIncoming { get; set; } = false;
     public bool RecordOutgoing { get; set; } = false;
+    public bool RecordScreenAudio { get; set; } = true;
+    public bool RecordScreenMicrophone { get; set; } = false;
     public string ScreenshotPath { get; set; } = "";
 
     public bool OpenAddressBookOnStart { get; set; } = true;

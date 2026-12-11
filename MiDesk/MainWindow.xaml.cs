@@ -468,7 +468,9 @@ public partial class MainWindow : Window
         try
         {
             _screenRecorder = new ScreenRecorder(path, monitor, ConfigStore.Config.Fps,
-                message => Dispatcher.BeginInvoke(() => StatusBar.Text = message));
+                message => Dispatcher.BeginInvoke(() => StatusBar.Text = message),
+                ConfigStore.Config.RecordScreenAudio, ConfigStore.Config.RecordScreenMicrophone,
+                ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice);
             RecordingBadge.Visibility = Visibility.Visible;
             StatusBar.Text = "Grabando pantalla…";
         }

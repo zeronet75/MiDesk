@@ -83,7 +83,9 @@ public partial class IncomingWindow : Window
                     var path = RecordingPaths.Build(ConfigStore.Config.RecordingPath,
                         ConfigStore.Config.RecordingNamePrefix, "entrante");
                     _recorder = new ScreenRecorder(path, monitors[0], ConfigStore.Config.Fps,
-                        message => Dispatcher.BeginInvoke(() => StatusMessage(message)));
+                        message => Dispatcher.BeginInvoke(() => StatusMessage(message)),
+                        ConfigStore.Config.RecordScreenAudio, ConfigStore.Config.RecordScreenMicrophone,
+                        ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice);
                     RecordingBadge.Visibility = Visibility.Visible;
                 }
                 catch (Exception ex)

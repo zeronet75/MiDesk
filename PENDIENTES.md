@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 60/60. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 61/61. Autoprueba: OK.
 
 ## Hecho
 
@@ -10,6 +10,7 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 60/60. Autoprueba: OK.
 - Chat, portapapeles de texto y **archivos bidireccionales + portapapeles de archivos**.
 - Audio WASAPI (loopback + micrófono), selección de dispositivo y **mezcla de micrófono en la grabación**.
 - Grabación MP4 H.264+AAC de sesión y pantalla, aviso «● Grabando», cierre y parada abrupta.
+  La grabación de pantalla incluye **audio del sistema y micrófono mezclado** con relleno de silencio.
 - Acciones de sistema (lock/logoff/restart/switch/elevate/sas) e **impresión remota de archivos**.
 - **Túnel TCP directo e inverso**, **proxy HTTP CONNECT (Basic)** aplicado al relay.
 - **Pizarra blanca** con overlay host y dibujo en el invitado.
@@ -21,7 +22,6 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 60/60. Autoprueba: OK.
 1. **VPN** real (driver TUN/WinTun) e **impresora virtual** (driver/port monitor). La impresión de archivos ya funciona.
 2. **Tema claro e idiomas** (solo oscuro/español).
 3. **Invitaciones y Noticias** reales (requieren backend de cuentas).
-4. **Audio en grabación de pantalla**; la mezcla de micrófono requiere que haya audio remoto.
-5. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
-6. Proxy: solo Basic; NTLM no implementado.
-7. Cursor remoto: flecha sintética, no la forma real del puntero.
+4. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
+5. Proxy: solo Basic; NTLM no implementado.
+6. Cursor remoto: flecha sintética, no la forma real del puntero.

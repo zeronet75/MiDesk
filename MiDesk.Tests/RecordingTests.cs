@@ -143,6 +143,38 @@ public sealed class RecordingTests
         }
     }
 
+    [Fact]
+    public async Task ScreenRecorder_With_System_Audio_Adds_Audio_Track()
+    {
+        var monitors = ScreenCapturer.Monitors;
+        if (monitors.Count == 0) return;
+
+        using (var engine = new AudioEngine())
+        {
+            if (engine.GetRenderDevices().Count == 0) return;
+        }
+
+        var path = Path.Combine(Path.GetTempPath(), $"midesk-screen-audio-{Guid.NewGuid():N}.mp4");
+
+        try
+        {
+            using (var recorder = new ScreenRecorder(path, monitors[0], 10, null, true))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1.5));
+            }
+
+            var bytes = File.ReadAllBytes(path);
+            Assert.Equal("ftyp", Encoding.ASCII.GetString(bytes, 4, 4));
+
+            var tracks = ReadMdhdDurations(bytes);
+            Assert.True(tracks.Count >= 2, $"pistas encontradas: {tracks.Count}");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
     private static (ulong Timescale, ulong Duration) ReadMvhd(byte[] bytes)
     {
         // El bitstream H.264 puede contener la cadena "mvhd": buscar desde el final

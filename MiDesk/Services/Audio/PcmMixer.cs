@@ -4,21 +4,31 @@ namespace MiDesk.Services.Audio;
 public sealed class PcmMixer
 {
     private readonly Queue<byte[]> _microphone = new();
+    private readonly object _gate = new();
 
     public byte[]? AddHost(byte[] hostPcm)
     {
-        if (_microphone.Count == 0) return hostPcm;
-        return Mix(hostPcm, _microphone.Dequeue());
+        lock (_gate)
+        {
+            if (_microphone.Count == 0) return hostPcm;
+            return Mix(hostPcm, _microphone.Dequeue());
+        }
     }
 
     public byte[]? AddMicrophone(byte[] microphonePcm)
     {
-        _microphone.Enqueue(microphonePcm);
-        while (_microphone.Count > 5) _microphone.Dequeue();
-        return null;
+        lock (_gate)
+        {
+            _microphone.Enqueue(microphonePcm);
+            while (_microphone.Count > 5) _microphone.Dequeue();
+            return null;
+        }
     }
 
-    public void Clear() => _microphone.Clear();
+    public void Clear()
+    {
+        lock (_gate) _microphone.Clear();
+    }
 
     private static byte[] Mix(byte[] host, byte[] microphone)
     {

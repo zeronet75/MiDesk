@@ -29,6 +29,9 @@ public sealed class AudioEngine : IDisposable
     public event Action<AudioBlock>? MicrophoneBlock;
     public event Action<string>? Status;
 
+    public bool LoopbackActive => _loopback is not null;
+    public bool MicrophoneActive => _microphone is not null;
+
     public AudioEngine()
     {
         _notifications = new NotificationClient(this);

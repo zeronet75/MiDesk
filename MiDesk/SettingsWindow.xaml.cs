@@ -207,7 +207,13 @@ public partial class SettingsWindow : Window
                 Rebuild();
             }
         });
-        Note("La grabación de pantalla no está implementada en esta versión.");
+
+        Section("Audio");
+        Check("Incluir el sonido del sistema (loopback)",
+            () => _cfg.RecordScreenAudio, v => _cfg.RecordScreenAudio = v);
+        Check("Incluir el micrófono (mezclado)",
+            () => _cfg.RecordScreenMicrophone, v => _cfg.RecordScreenMicrophone = v);
+        Note("Se usa el dispositivo elegido en Audio. Si no hay ninguno disponible, el vídeo se graba sin pista de audio.");
     }
 
     private void BuildAccess()
