@@ -236,6 +236,39 @@ public sealed class RecordingTests
         }
     }
 
+    [Fact]
+    public void Fast_Burst_Does_Not_Block_And_Finalizes()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"midesk-burst-{Guid.NewGuid():N}.mp4");
+
+        try
+        {
+            var recorder = Mp4Recorder.TryCreate(path, 160, 120, 15, true, _ => { });
+            Assert.NotNull(recorder);
+
+            var bgra = new byte[160 * 120 * 4];
+            for (var frame = 0; frame < 1800; frame++) recorder!.AddVideoFrame(bgra, 160, 120);
+
+            var audio = new byte[AudioBlock.BlockBytes];
+            for (var block = 0; block < 6000; block++) recorder!.AddAudio(audio);
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            recorder!.Dispose();
+            watch.Stop();
+
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15),
+                $"Dispose tardó {watch.Elapsed.TotalSeconds:0.###} s");
+
+            var data = File.ReadAllBytes(path);
+            Assert.True(Mp4Probe.HasTopLevel(data, "ftyp"));
+            Assert.True(Mp4Probe.HasTopLevel(data, "moov"));
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
     private static (ulong Timescale, ulong Duration) ReadMvhd(byte[] bytes)
     {
         // El bitstream H.264 puede contener la cadena "mvhd": buscar desde el final

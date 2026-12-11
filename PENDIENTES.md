@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 87/87. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 88/88. Autoprueba: OK.
 
 ## Hecho
 
@@ -11,8 +11,9 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 87/87. Autoprueba: OK.
 - Audio WASAPI (loopback + micrófono), selección de dispositivo y **mezcla de micrófono en la grabación**.
 - Grabación MP4 H.264+AAC de sesión y pantalla, aviso «● Grabando», cierre y parada abrupta.
   La grabación de pantalla incluye **audio del sistema y micrófono mezclado** con relleno de silencio.
-  **Estado: A MEDIAS** — pistas, índice y búsqueda validados en archivo corto; la deriva A/V de 10 min
-  solo está demostrada sobre la línea de tiempo, no sobre un MP4 codificado de 10 min. Desactivada por defecto.
+  **HECHO y validado**: 10 min reales a 1920×1080/15 fps con audio, 606,4 s, 9096 fotogramas de vídeo,
+  28425 tramas AAC, deriva **0,046 ms**; ffprobe confirma pistas, fps y duración, ffmpeg busca a 300 s y
+  VLC reproduce el tramo. Parada a mitad: archivo finalizado y reproducible. Desactivada por defecto por privacidad.
 - Acciones de sistema (lock/logoff/restart/switch/elevate/sas) e **impresión remota de archivos**.
 - **Túnel TCP directo e inverso**, **proxy HTTP CONNECT (Basic y NTLMv2)** aplicado al relay.
 - **Pizarra blanca** con overlay host y dibujo en el invitado.
@@ -28,3 +29,11 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 87/87. Autoprueba: OK.
 1. **VPN** real (driver TUN/WinTun) e **impresora virtual** (driver/port monitor). La impresión de archivos ya funciona.
 2. **Invitaciones y Noticias** reales (requieren backend de cuentas).
 3. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
+4. **P2P propio** (aprobado, no iniciar hasta cerrar las tareas y pruebas anteriores):
+   - Señalización por ID sobre `MiDesk.Relay`: intercambio de candidatos, tipo de NAT y keepalive.
+   - Descubrimiento tipo STUN de IP/puerto público.
+   - **UDP hole punching** y intentos TCP simultáneos.
+   - **Fallback automático al relay** si el P2P falla.
+   - Mantener TLS con fijado de huella también en la ruta directa.
+   - Criterios: conexión directa cuando la red lo permita, relay cuando no, sin regresión de seguridad; pruebas con dos redes/NAT/CGNAT distintas.
+   - Implementación propia; no copiar código ni usar la red de AnyDesk/RustDesk.

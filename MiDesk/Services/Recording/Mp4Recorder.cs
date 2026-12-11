@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using MiDesk.Services.Audio;
 using Vortice.MediaFoundation;
 
 namespace MiDesk.Services.Recording;
@@ -21,11 +23,20 @@ public sealed class Mp4Recorder : IDisposable
     private readonly int _audioIndex;
     private readonly bool _withAudio;
     private readonly object _gate = new();
+    private readonly BlockingCollection<QueuedSample> _videoQueue;
+    private readonly BlockingCollection<QueuedSample> _audioQueue;
+    private readonly Thread _writerThread;
     private bool _disposed;
     private byte[]? _nv12;
+    private byte[]? _lastNv12;
+    private int _dropped;
+    private int _finalized;
 
     public string Path { get; }
     public double DurationSeconds => _timeline.VideoEnd100ns / 10_000_000.0;
+    public double AudioDurationSeconds => _timeline.AudioEnd100ns / 10_000_000.0;
+
+    private sealed record QueuedSample(int StreamIndex, byte[] Data, long Timestamp, long Duration);
 
     private Mp4Recorder(IMFSinkWriter writer, string path, int width, int height, int fps, bool withAudio,
         int videoIndex, int audioIndex)
@@ -38,6 +49,17 @@ public sealed class Mp4Recorder : IDisposable
         _timeline = new Mp4Timeline(fps);
         _videoIndex = videoIndex;
         _audioIndex = audioIndex;
+
+        // Colas separadas: el vídeo puede descartarse si el codificador se atasca,
+        // pero el audio nunca debe ser expulsado por presión de vídeo.
+        _videoQueue = new BlockingCollection<QueuedSample>(Math.Max(30, _timeline.Fps * 5));
+        _audioQueue = new BlockingCollection<QueuedSample>(3000);
+        _writerThread = new Thread(WriterLoop)
+        {
+            IsBackground = true,
+            Name = "MiDesk.MP4.Writer"
+        };
+        _writerThread.Start();
     }
 
     public static Mp4Recorder? TryCreate(string path, int width, int height, int fps, bool withAudio,
@@ -55,7 +77,10 @@ public sealed class Mp4Recorder : IDisposable
             var directory = System.IO.Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-            var writer = MediaFactory.MFCreateSinkWriterFromURL(path, null, null);
+            using var attributes = MediaFactory.MFCreateAttributes(2);
+            attributes.Set(SinkWriterAttributeKeys.ReadwriteEnableHardwareTransforms, 1u);
+            attributes.Set(SinkWriterAttributeKeys.DisableThrottling, 1u);
+            var writer = MediaFactory.MFCreateSinkWriterFromURL(path, null, attributes);
 
             int videoIndex;
             using (var videoOut = MediaFactory.MFCreateMediaType())
@@ -107,7 +132,41 @@ public sealed class Mp4Recorder : IDisposable
 
             var timestamp = _timeline.NextVideoTimestamp();
             var duration = 10_000_000L / _timeline.Fps;
-            WriteSample(_videoIndex, _nv12, timestamp, duration);
+            var data = (byte[])_nv12.Clone();
+            _lastNv12 = data;
+            Enqueue(_videoQueue, new QueuedSample(_videoIndex, data, timestamp, duration));
+        }
+    }
+
+    /// <summary>Alinea ambos finales al más cercano (medio fotograma o medio bloque).</summary>
+    public void AlignTracks()
+    {
+        lock (_gate) AlignTracksCore();
+    }
+
+    private void AlignTracksCore()
+    {
+        if (_lastNv12 is null && !_withAudio) return;
+
+        var frameDuration = 10_000_000L / _timeline.Fps;
+        var audioDuration = 10_000_000L / 50; // 20 ms
+
+        var guard = 0;
+        while (_withAudio &&
+               _timeline.VideoEnd100ns - _timeline.AudioEnd100ns > frameDuration / 2 &&
+               guard++ < 500)
+        {
+            var timestamp = _timeline.NextAudioTimestamp(AudioBlock.BlockBytes);
+            Enqueue(_audioQueue, new QueuedSample(_audioIndex, new byte[AudioBlock.BlockBytes], timestamp, audioDuration));
+        }
+
+        guard = 0;
+        while (_lastNv12 is not null &&
+               _timeline.AudioEnd100ns - _timeline.VideoEnd100ns > frameDuration / 2 &&
+               guard++ < _timeline.Fps * 2)
+        {
+            var timestamp = _timeline.NextVideoTimestamp();
+            Enqueue(_videoQueue, new QueuedSample(_videoIndex, (byte[])_lastNv12.Clone(), timestamp, frameDuration));
         }
     }
 
@@ -119,7 +178,63 @@ public sealed class Mp4Recorder : IDisposable
             if (_disposed) return;
             var timestamp = _timeline.NextAudioTimestamp(pcm.Length);
             var duration = pcm.Length / 4 * 10_000_000L / 48000;
-            WriteSample(_audioIndex, pcm, timestamp, duration);
+            Enqueue(_audioQueue, new QueuedSample(_audioIndex, (byte[])pcm.Clone(), timestamp, duration));
+        }
+    }
+
+    private void Enqueue(BlockingCollection<QueuedSample> queue, QueuedSample sample)
+    {
+        if (queue.IsAddingCompleted) return;
+
+        try
+        {
+            if (queue.TryAdd(sample)) return;
+
+            // El codificador va por detrás: se descarta la muestra más antigua en vez
+            // de bloquear el hilo de captura indefinidamente.
+            queue.TryTake(out _);
+            if (!queue.TryAdd(sample)) return;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        var dropped = Interlocked.Increment(ref _dropped);
+        if (dropped == 1 || dropped % 100 == 0)
+            Log.Write($"MP4: codificador lento, {dropped} muestras descartadas.");
+    }
+
+    private void WriterLoop()
+    {
+        try
+        {
+            while (!_videoQueue.IsCompleted || !_audioQueue.IsCompleted)
+            {
+                var wrote = false;
+                if (_audioQueue.TryTake(out var audio, 1))
+                {
+                    WriteSample(audio.StreamIndex, audio.Data, audio.Timestamp, audio.Duration);
+                    wrote = true;
+                }
+                if (_videoQueue.TryTake(out var video, 1))
+                {
+                    WriteSample(video.StreamIndex, video.Data, video.Timestamp, video.Duration);
+                    wrote = true;
+                }
+                if (!wrote) Thread.Sleep(1);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("MP4 escritor: " + ex.Message);
+        }
+        finally
+        {
+            try { _writer.Finalize(); }
+            catch (Exception ex) { Log.Write("MP4: " + ex.Message); }
+            try { _writer.Dispose(); } catch { }
+            Interlocked.Exchange(ref _finalized, 1);
         }
     }
 
@@ -170,7 +285,7 @@ public sealed class Mp4Recorder : IDisposable
     private static void BgraToNv12(byte[] bgra, int width, int height, byte[] nv12)
     {
         var ySize = width * height;
-        for (var y = 0; y < height; y++)
+        Parallel.For(0, height, y =>
         {
             var row = y * width;
             for (var x = 0; x < width; x++)
@@ -182,11 +297,12 @@ public sealed class Mp4Recorder : IDisposable
                 var value = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
                 nv12[row + x] = (byte)Math.Clamp(value, 16, 235);
             }
-        }
+        });
 
         var uvOffset = ySize;
-        for (var y = 0; y < height; y += 2)
+        Parallel.For(0, height / 2, row =>
         {
+            var y = row * 2;
             for (var x = 0; x < width; x += 2)
             {
                 var u = 0;
@@ -211,11 +327,11 @@ public sealed class Mp4Recorder : IDisposable
                     }
                 }
 
-                var index = uvOffset + (y / 2) * width + x;
+                var index = uvOffset + row * width + x;
                 nv12[index] = (byte)Math.Clamp(u / Math.Max(1, count), 16, 240);
                 nv12[index + 1] = (byte)Math.Clamp(v / Math.Max(1, count), 16, 240);
             }
-        }
+        });
     }
 
     private static void EnsureMediaFoundation()
@@ -236,10 +352,28 @@ public sealed class Mp4Recorder : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-
-            try { _writer.Finalize(); }
-            catch (Exception ex) { Log.Write("MP4: " + ex.Message); }
-            try { _writer.Dispose(); } catch { }
+            AlignTracksCore();
         }
+
+        try { _videoQueue.CompleteAdding(); } catch { }
+        try { _audioQueue.CompleteAdding(); } catch { }
+
+        // Margen para volcar las colas pendientes; si el codificador sigue atascado,
+        // se descarta lo que quede para que el cierre no se eternice.
+        var deadline = Environment.TickCount64 + 3000;
+        while ((_videoQueue.Count > 0 || _audioQueue.Count > 0) &&
+               Environment.TickCount64 < deadline)
+            Thread.Sleep(10);
+        while (_videoQueue.TryTake(out _)) { }
+        while (_audioQueue.TryTake(out _)) { }
+
+        if (!_writerThread.Join(TimeSpan.FromSeconds(5)))
+        {
+            Log.Write("MP4: el codificador no terminó en 5 s; el archivo puede quedar incompleto.");
+            return;
+        }
+
+        if (Volatile.Read(ref _finalized) == 0)
+            Log.Write("MP4: el hilo escritor terminó sin finalizar el archivo.");
     }
 }

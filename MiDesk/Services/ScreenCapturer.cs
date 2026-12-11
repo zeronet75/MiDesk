@@ -58,9 +58,9 @@ public static class ScreenCapturer
     private static readonly DxgiCapturer Dxgi = new();
 
     /// <summary>DXGI Desktop Duplication con GDI como respaldo.</summary>
-    public static BitmapSource Capture(MonitorInfo monitor, bool drawCursor = true)
+    public static BitmapSource Capture(MonitorInfo monitor, bool drawCursor = true, int waitMs = 50)
     {
-        var frame = Dxgi.TryCapture(monitor, drawCursor);
+        var frame = Dxgi.TryCapture(monitor, drawCursor, waitMs);
         return frame ?? CaptureGdi(monitor, drawCursor);
     }
 

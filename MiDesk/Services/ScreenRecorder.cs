@@ -17,9 +17,12 @@ public sealed class ScreenRecorder : IDisposable
     private readonly AudioEngine? _audio;
     private readonly System.Diagnostics.Stopwatch? _audioClock;
     private readonly System.Threading.Timer? _audioTimer;
+    private readonly int _fps;
+    private System.Diagnostics.Stopwatch? _captureClock;
     private Mp4Recorder? _recorder;
     private int _busy;
     private int _disposed;
+    private int _framesCaptured;
     private long _audioBlocksWritten;
 
     public string Path { get; }
@@ -30,6 +33,7 @@ public sealed class ScreenRecorder : IDisposable
     {
         Path = path;
         _monitor = monitor;
+        _fps = Math.Clamp(fps, 1, 30);
 
         if (withSystemAudio || withMicrophone)
         {
@@ -54,7 +58,7 @@ public sealed class ScreenRecorder : IDisposable
 
         if (_audio is not null) _recorder.AddAudio(new byte[AudioBlock.BlockBytes]);
 
-        var period = Math.Max(40, 1000 / Math.Clamp(fps, 1, 30));
+        var period = Math.Max(40, 1000 / _fps);
         _timer = new System.Threading.Timer(_ => Capture(), null, 0, period);
 
         if (_audio is not null)
@@ -62,6 +66,10 @@ public sealed class ScreenRecorder : IDisposable
             _audioClock = System.Diagnostics.Stopwatch.StartNew();
             _audioTimer = new System.Threading.Timer(_ => PumpSilence(), null, 20, 20);
         }
+
+        // Vídeo y audio deben contar desde el mismo instante; si el vídeo arranca
+        // antes de terminar de inicializar el audio, el MP4 queda desalineado.
+        _captureClock = System.Diagnostics.Stopwatch.StartNew();
     }
 
     /// <summary>
@@ -119,16 +127,44 @@ public sealed class ScreenRecorder : IDisposable
             var recorder = _recorder;
             if (recorder is null) return;
 
-            var frame = ScreenCapturer.Capture(_monitor);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var frame = ScreenCapturer.Capture(_monitor, true, 0);
+            var captured = System.Diagnostics.Stopwatch.GetTimestamp();
             var width = frame.PixelWidth;
             var height = frame.PixelHeight;
 
-            var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+            var source = frame;
+            if (frame.Format != PixelFormats.Bgra32 && frame.Format != PixelFormats.Bgr32)
+                source = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+
             var stride = width * 4;
             var pixels = new byte[stride * height];
-            converted.CopyPixels(pixels, stride, 0);
+            source.CopyPixels(pixels, stride, 0);
+            var copied = System.Diagnostics.Stopwatch.GetTimestamp();
 
             recorder.AddVideoFrame(pixels, width, height);
+            _framesCaptured++;
+
+            // Si el temporizador pierde algún tick, se repite el fotograma actual
+            // para que el vídeo siga el reloj y no se desalinee del audio.
+            var expected = (int)((_captureClock?.Elapsed.TotalSeconds ?? 0) * _fps);
+            var target = Math.Min(expected, _framesCaptured + _fps);
+            while (_framesCaptured < target)
+            {
+                recorder.AddVideoFrame(pixels, width, height);
+                _framesCaptured++;
+            }
+
+            var added = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            if (_framesCaptured % 30 == 0)
+            {
+                Log.Write($"ScreenRecorder {width}x{height}: captura=" +
+                          $"{System.Diagnostics.Stopwatch.GetElapsedTime(started, captured).TotalMilliseconds:0} ms, " +
+                          $"copia={System.Diagnostics.Stopwatch.GetElapsedTime(captured, copied).TotalMilliseconds:0} ms, " +
+                          $"add={System.Diagnostics.Stopwatch.GetElapsedTime(copied, added).TotalMilliseconds:0} ms, " +
+                          $"total={System.Diagnostics.Stopwatch.GetElapsedTime(started, added).TotalMilliseconds:0} ms");
+            }
         }
         catch (Exception ex)
         {

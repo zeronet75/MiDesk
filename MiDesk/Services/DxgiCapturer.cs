@@ -26,7 +26,7 @@ public sealed class DxgiCapturer : IDisposable
     private DateTime _disabledUntil = DateTime.MinValue;
     private bool _missingLogged;
 
-    public BitmapSource? TryCapture(MonitorInfo monitor, bool drawCursor = true)
+    public BitmapSource? TryCapture(MonitorInfo monitor, bool drawCursor = true, int waitMs = 50)
     {
         lock (_gate)
         {
@@ -35,7 +35,7 @@ public sealed class DxgiCapturer : IDisposable
             try
             {
                 var state = GetOrCreate(monitor);
-                return state?.Capture(drawCursor);
+                return state?.Capture(drawCursor, waitMs);
             }
             catch (Exception ex)
             {
@@ -161,9 +161,9 @@ public sealed class DxgiCapturer : IDisposable
         public int Width { get; }
         public int Height { get; }
 
-        public BitmapSource? Capture(bool drawCursor)
+        public BitmapSource? Capture(bool drawCursor, int waitMs)
         {
-            var result = _duplication.AcquireNextFrame(50, out var frameInfo, out var resource);
+            var result = _duplication.AcquireNextFrame((uint)waitMs, out var frameInfo, out var resource);
             if (result.Code == Vortice.DXGI.ResultCode.WaitTimeout) return _last;
             if (result.Failure) throw new InvalidOperationException("AcquireNextFrame: " + result);
 
