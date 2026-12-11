@@ -176,7 +176,7 @@ public partial class SettingsWindow : Window
             v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.ProxyPort = p; });
         Text("Usuario proxy", () => _cfg.ProxyUser, v => _cfg.ProxyUser = v.Trim());
         Text("Contraseña proxy", () => _cfg.ProxyPassword, v => _cfg.ProxyPassword = v);
-        Note("Se usa CONNECT con autenticación Basic; NTLM no está implementado.");
+        Note("Se usa CONNECT con negociación automática: NTLMv2 si el proxy lo ofrece y Basic en caso contrario.");
     }
 
     private void BuildWol()

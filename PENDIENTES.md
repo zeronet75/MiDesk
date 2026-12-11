@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-11. Build: 0/0. Tests: 71/71. Autoprueba: OK.
+Fecha: 2026-12-11. Build: 0/0. Tests: 83/83. Autoprueba: OK.
 
 ## Hecho
 
@@ -18,6 +18,7 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 71/71. Autoprueba: OK.
 - Libreta con favoritos, WOL, **import/export JSON**, **multi-agenda** y **etiquetas jerárquicas** con filtros.
 - **Tema claro/oscuro** con cambio en caliente y opción de seguir la configuración del sistema.
 - **Cursor remoto real**: forma y transparencia del puntero del host, con su punto activo, en DXGI y GDI; se puede ocultar desde el invitado.
+- **Proxy NTLMv2**: negociación automática Basic/NTLM según el reto 407, con MD4/HMAC-MD5 y prueba de integración.
 
 ## Pendiente
 
@@ -25,4 +26,3 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 71/71. Autoprueba: OK.
 2. **Idiomas** (solo español; el tema claro ya está hecho).
 3. **Invitaciones y Noticias** reales (requieren backend de cuentas).
 4. **Portabilidad a Ubuntu**: núcleo separado + Avalonia + PipeWire/X11/PulseAudio/FFmpeg. El relay ya es portable.
-5. Proxy: solo Basic; NTLM no implementado.
