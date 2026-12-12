@@ -171,6 +171,24 @@ public partial class SettingsWindow : Window
              "El equipo se registra en el relay principal y en los adicionales; al conectar se " +
              "prueba cada uno hasta encontrar al otro equipo. Reinicie MiDesk tras cambiarlos.");
 
+        Check("Compartir este equipo como relay para mis contactos", () => _cfg.ShareRelay,
+            v => _cfg.ShareRelay = v);
+        Text("Puerto que comparte este equipo", () => _cfg.ShareRelayPort.ToString(),
+            v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.ShareRelayPort = p; });
+        Note("Compartir el equipo es opcional y explícito: hay que instalar el servicio del relay " +
+             "y abrir el puerto en el router (necesita IP pública; no funciona tras CGNAT). " +
+             "El resto de equipos deben añadir este relay en «Relays adicionales» con el formato " +
+             "host:puerto. Si este equipo se apaga, los demás caen al siguiente relay de su lista.");
+
+        if (_cfg.ShareRelay)
+        {
+            var publicIp = _cfg.P2pPublicIp;
+            var endpoint = string.IsNullOrWhiteSpace(publicIp)
+                ? $"{NetUtil.LocalIPv4()}:{_cfg.ShareRelayPort}"
+                : $"{publicIp}:{_cfg.ShareRelayPort}";
+            Note("Endpoint para tus contactos: " + endpoint);
+        }
+
         Section("HTTP-Proxy");
         Combo("Modo de proxy", ProxyItems,
             () => _cfg.ProxyMode switch

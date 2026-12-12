@@ -22,6 +22,9 @@ public sealed class AppConfig
     public int RelayPort { get; set; } = 7080;
     /// <summary>Relays adicionales separados por comas, formato host:puerto.</summary>
     public string ExtraRelays { get; set; } = "";
+    /// <summary>Este equipo comparte su relay con los contactos (opt-in explícito).</summary>
+    public bool ShareRelay { get; set; }
+    public int ShareRelayPort { get; set; } = 7080;
     public bool UseRelay { get; set; } = true;
     public string ProxyMode { get; set; } = "auto";
     public string ProxyServer { get; set; } = "";
