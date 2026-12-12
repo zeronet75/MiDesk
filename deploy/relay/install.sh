@@ -17,7 +17,7 @@ fi
 id -u midesk >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin midesk
 
 mkdir -p "$DEST"
-cp -f "$SOURCE/MiDesk.Relay" "$DEST/MiDesk.Relay"
+cp -a "$SOURCE/." "$DEST/"
 chmod 755 "$DEST/MiDesk.Relay"
 chown -R midesk:midesk "$DEST"
 
