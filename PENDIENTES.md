@@ -43,3 +43,36 @@ Fecha: 2026-12-11. Build: 0/0. Tests: 105/105. Autoprueba: OK.
    - Hole punching: **BLOQUEADO en esta red** por NAT simétrico (`AddressDependent`); requiere transporte
      fiable sobre UDP y pruebas con dos redes. La ruta directa actual usa UPnP/NAT-PMP + puerto abierto.
    - Implementación propia; no copiar código ni usar la red de AnyDesk/RustDesk.
+
+---
+
+## Sesión 2026-12-12 (pruebas PC <-> portátil)
+
+Equipos: PC 273610213 y portátil DESKTOP-5TF3FR7 (536213629, usuario jose,
+SSH 192.168.31.237). Paquete: D:\MiDesk-win-x64.zip.
+
+### Hecho y verificado
+
+- Clic con coordenadas reales (antes pulsaba en 0,0).
+- Portapapeles bidireccional (por Win32; el host corre en MTA).
+- Menús del tema, campo de ID sin recorte, minimizar/cerrar en la sesión.
+- Icono multi-tamaño embebido en el ejecutable.
+- 120 s de margen para aceptar una conexión (antes 10).
+- Grabaciones MP4 finalizadas al cerrar la aplicación.
+- Varios relays con failover (ExtraRelays) y reconexión automática de la sesión.
+- Verificado en LAN, por internet (relay) y desde la red móvil.
+
+### Pendiente
+
+1. **Audio**: verificado que llega y se graba (H.264 + AAC 48 kHz estéreo, ffprobe OK).
+   Falta: comprobación auditiva en el PC, sentido inverso (PC a portátil), micrófono y
+   selección de dispositivo concreto (AudioRenderDevice / AudioCaptureDevice).
+2. **Acceso desatendido con contraseña** en el portátil: descartado por ahora. Sin él,
+   la reconexión automática vuelve a pedir consentimiento en cada conexión.
+3. **P2P UDP**: hole punching sin implementar; la red del usuario es NAT simétrico.
+
+### Nota sobre git
+
+El "ruido" de dos commits era solo del mensaje de git commit: los diffs reales son
+limpios (5/2, 147/53, 207/12). Los archivos del working tree están en CRLF con
+core.autocrlf=true. No hay nada que reescribir.
