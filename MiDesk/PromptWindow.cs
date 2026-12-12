@@ -9,7 +9,7 @@ public sealed class PromptWindow : Window
     private readonly TextBox _box;
     public string? Value { get; private set; }
 
-    public PromptWindow(string title, string message)
+    public PromptWindow(string title, string message, string initial = "")
     {
         Title = title;
         Width = 560;
@@ -30,9 +30,15 @@ public sealed class PromptWindow : Window
         _box = new TextBox
         {
             Style = (Style)Application.Current.FindResource("Tb"),
-            Height = 30
+            Height = 30,
+            Text = initial
         };
         panel.Children.Add(_box);
+        Loaded += (_, _) =>
+        {
+            _box.Focus();
+            _box.SelectAll();
+        };
 
         var buttons = new StackPanel
         {
@@ -66,9 +72,9 @@ public sealed class PromptWindow : Window
         Content = panel;
     }
 
-    public static string? Ask(Window owner, string title, string message)
+    public static string? Ask(Window owner, string title, string message, string initial = "")
     {
-        var window = new PromptWindow(title, message) { Owner = owner };
+        var window = new PromptWindow(title, message, initial) { Owner = owner };
         return window.ShowDialog() == true ? window.Value : null;
     }
 }

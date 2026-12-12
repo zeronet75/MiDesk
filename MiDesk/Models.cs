@@ -20,6 +20,8 @@ public sealed class AppConfig
     public bool AllowDirect { get; set; } = true;
     public string RelayHost { get; set; } = "";
     public int RelayPort { get; set; } = 7080;
+    /// <summary>Relays adicionales separados por comas, formato host:puerto.</summary>
+    public string ExtraRelays { get; set; } = "";
     public bool UseRelay { get; set; } = true;
     public string ProxyMode { get; set; } = "auto";
     public string ProxyServer { get; set; } = "";
@@ -177,8 +179,12 @@ public sealed class RecentSession
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    /// <summary>Nombre elegido por el usuario; si está vacío se usa el del equipo.</summary>
+    public string CustomName { get; set; } = "";
     public DateTime When { get; set; }
-    public string Display => string.IsNullOrWhiteSpace(Name) ? Id : Name;
+    public string Display => !string.IsNullOrWhiteSpace(CustomName)
+        ? CustomName
+        : string.IsNullOrWhiteSpace(Name) ? Id : Name;
 }
 
 public sealed class PeerInfo

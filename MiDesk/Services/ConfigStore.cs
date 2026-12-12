@@ -110,9 +110,26 @@ public static class ConfigStore
     public static void AddRecent(string id, string name)
     {
         var list = LoadRecents();
+        var custom = list.FirstOrDefault(r => r.Id == id)?.CustomName ?? "";
         list.RemoveAll(r => r.Id == id);
-        list.Insert(0, new RecentSession { Id = id, Name = name, When = DateTime.Now });
+        list.Insert(0, new RecentSession { Id = id, Name = name, CustomName = custom, When = DateTime.Now });
         if (list.Count > 20) list = list.Take(20).ToList();
+        SaveRecents(list);
+    }
+
+    public static void RenameRecent(string id, string customName)
+    {
+        var list = LoadRecents();
+        var item = list.FirstOrDefault(r => r.Id == id);
+        if (item is null) return;
+        item.CustomName = customName.Trim();
+        SaveRecents(list);
+    }
+
+    public static void RemoveRecent(string id)
+    {
+        var list = LoadRecents();
+        list.RemoveAll(r => r.Id == id);
         SaveRecents(list);
     }
 }
