@@ -108,7 +108,8 @@ public sealed class RemoteGuest : IAsyncDisposable
         Envelope response;
         using (var hs = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            hs.CancelAfter(TimeSpan.FromSeconds(10));
+            // El host muestra la solicitud y espera a que la persona la acepte.
+            hs.CancelAfter(TimeSpan.FromSeconds(120));
             await Protocol.SendAsync(stream, "auth", new AuthInfo { Hash = hash, Code = code ?? "" },
                 ct: hs.Token);
             response = await Protocol.ReceiveAsync(stream, hs.Token);
@@ -289,7 +290,9 @@ public sealed class RemoteGuest : IAsyncDisposable
     }
 
     public Task SendMove(double x, double y) => SendAsync("input", new InputEvent { Kind = "move", X = x, Y = y });
-    public Task SendButton(string button, bool down) => SendAsync("input", new InputEvent { Kind = down ? "down" : "up", Button = button });
+    // El host mueve el cursor a (X, Y) antes de pulsar; si no se envían, salta a (0, 0).
+    public Task SendButton(string button, bool down, double x, double y) =>
+        SendAsync("input", new InputEvent { Kind = down ? "down" : "up", Button = button, X = x, Y = y });
     public Task SendWheel(int delta) => SendAsync("input", new InputEvent { Kind = "wheel", Delta = delta });
     public Task SendKey(int vk, bool down) => SendAsync("input", new InputEvent { Kind = "key", Vk = vk, Down = down });
     public Task SendChat(string text) => SendAsync("chat", new ChatMsg { Text = text });
