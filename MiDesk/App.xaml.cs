@@ -110,6 +110,9 @@ public partial class App : Application
         Discovery = new DiscoveryService(ConfigStore.Config);
         Discovery.Start();
 
+        // DDNS de Cloudflare dentro de la app (sin tareas ni ventanas).
+        _ = Task.Run(() => CloudflareDdns.RunAsync(CancellationToken.None));
+
         var main = new MainWindow();
         MainWindow = main;
 
