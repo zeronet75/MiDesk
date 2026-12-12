@@ -34,8 +34,12 @@ public partial class IncomingWindow : Window
 
         Closed += (_, _) =>
         {
-            _recorder?.Dispose();
-            _recorder = null;
+            if (_recorder is not null)
+            {
+                RecordingRegistry.Remove(_recorder);
+                try { _recorder.Dispose(); } catch { }
+                _recorder = null;
+            }
             if (!_accepted) _request.Reject();
         };
     }
@@ -86,6 +90,7 @@ public partial class IncomingWindow : Window
                         message => Dispatcher.BeginInvoke(() => StatusMessage(message)),
                         ConfigStore.Config.RecordScreenAudio, ConfigStore.Config.RecordScreenMicrophone,
                         ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice);
+                    RecordingRegistry.Add(_recorder);
                     RecordingBadge.Visibility = Visibility.Visible;
                 }
                 catch (Exception ex)

@@ -31,8 +31,10 @@ public partial class SessionWindow : Window
     private long _lastTick;
     private double _fps;
     private BitmapSource? _currentFrame;
-    private Popup? _popup;
+    private (double X, double Y)? _lastPoint;
+    private ContextMenu? _menu;
     private bool _fullscreen;
+    private Rect? _restoreBounds;
 
     public SessionWindow(RemoteGuest guest, string address, string hostName)
     {
@@ -130,13 +132,18 @@ public partial class SessionWindow : Window
         Ui.Status(StatusText, $"Conectado · {_fps:0} fps · {size} · {RemoteName.Text}");
     }
 
+    /// <summary>Se dispara si la sesión cae sin que el usuario la cierre, para reintentar sola.</summary>
+    public event Action<string>? ReconnectRequested;
+
+    private bool _userClosing;
+
     private void OnDisconnected()
     {
         Dispatcher.BeginInvoke(() =>
         {
-            Ui.Status(StatusText, "Sesión finalizada");
-            Ui.Alert(this, "La sesión remota ha finalizado.", "MiDesk",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            if (_userClosing) return;
+            Ui.Status(StatusText, "Sesión interrumpida. Reconectando…");
+            ReconnectRequested?.Invoke(_address);
             Close();
         });
     }
@@ -170,7 +177,10 @@ public partial class SessionWindow : Window
         }
 
         if (MapPoint(e.GetPosition(RemoteImage)) is { } p)
+        {
+            _lastPoint = p;
             _ = _guest.SendMove(p.X, p.Y);
+        }
     }
 
     private void RemoteImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -186,8 +196,15 @@ public partial class SessionWindow : Window
 
         Keyboard.Focus(RemoteImage);
         RemoteImage.CaptureMouse();
-        if (MapPoint(e.GetPosition(RemoteImage)) is { } p) _ = _guest.SendMove(p.X, p.Y);
-        _ = _guest.SendButton("left", true);
+        if (MapPoint(e.GetPosition(RemoteImage)) is not { } p)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        _lastPoint = p;
+        _ = _guest.SendMove(p.X, p.Y);
+        _ = _guest.SendButton("left", true, p.X, p.Y);
         e.Handled = true;
     }
 
@@ -202,20 +219,29 @@ public partial class SessionWindow : Window
         }
 
         RemoteImage.ReleaseMouseCapture();
-        _ = _guest.SendButton("left", false);
+        if ((MapPoint(e.GetPosition(RemoteImage)) ?? _lastPoint) is { } p)
+            _ = _guest.SendButton("left", false, p.X, p.Y);
         e.Handled = true;
     }
 
     private void RemoteImage_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (MapPoint(e.GetPosition(RemoteImage)) is { } p) _ = _guest.SendMove(p.X, p.Y);
-        _ = _guest.SendButton("right", true);
+        if (MapPoint(e.GetPosition(RemoteImage)) is not { } p)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        _lastPoint = p;
+        _ = _guest.SendMove(p.X, p.Y);
+        _ = _guest.SendButton("right", true, p.X, p.Y);
         e.Handled = true;
     }
 
     private void RemoteImage_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
-        _ = _guest.SendButton("right", false);
+        if ((MapPoint(e.GetPosition(RemoteImage)) ?? _lastPoint) is { } p)
+            _ = _guest.SendButton("right", false, p.X, p.Y);
         e.Handled = true;
     }
 
@@ -271,13 +297,18 @@ public partial class SessionWindow : Window
             var text = Clipboard.GetText();
             if (string.IsNullOrEmpty(text) || text == _lastClip) return;
             _lastClip = text;
+            Log.Write($"Portapapeles: enviando {text.Length} caracteres.");
             _ = _guest.SendClipboard(text);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Write("Portapapeles: no se pudo leer/enviar: " + ex.Message);
+        }
     }
 
     private void OnClipboard(string text)
     {
+        Log.Write($"Portapapeles: recibidos del host {text.Length} caracteres.");
         Dispatcher.BeginInvoke(() =>
         {
             try
@@ -285,7 +316,10 @@ public partial class SessionWindow : Window
                 _lastClip = text;
                 Clipboard.SetText(text);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Log.Write("Portapapeles: no se pudo aplicar el del host: " + ex.Message);
+            }
         });
     }
 
@@ -364,45 +398,28 @@ public partial class SessionWindow : Window
 
     private void ShowMenu(FrameworkElement anchor, params (string Text, Action Action)[] items)
     {
-        _popup?.SetCurrentValue(Popup.IsOpenProperty, false);
-        var panel = new StackPanel();
+        _menu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
+
+        var menu = new ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom
+        };
+
         foreach (var (text, action) in items)
         {
-            var b = new Button
+            var item = new MenuItem
             {
-                Content = LocalizationService.T(text),
-                Style = (Style)FindResource("GhostBtn"),
-                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Header = LocalizationService.T(text),
                 Padding = new Thickness(10, 7, 10, 7),
                 MinWidth = 220
             };
-            b.Click += (_, _) =>
-            {
-                _popup!.IsOpen = false;
-                action();
-            };
-            panel.Children.Add(b);
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
         }
 
-        var border = new Border
-        {
-            Background = (System.Windows.Media.Brush)FindResource("Panel2"),
-            BorderBrush = (System.Windows.Media.Brush)FindResource("Border"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(6),
-            Child = panel
-        };
-
-        _popup = new Popup
-        {
-            PlacementTarget = anchor,
-            Placement = PlacementMode.Bottom,
-            StaysOpen = false,
-            AllowsTransparency = true,
-            Child = border
-        };
-        _popup.IsOpen = true;
+        _menu = menu;
+        menu.IsOpen = true;
     }
 
     private void Actions_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
@@ -525,6 +542,7 @@ public partial class SessionWindow : Window
                     Dispatcher.BeginInvoke(() => RecordingBadge.Visibility = Visibility.Collapsed);
                     return;
                 }
+                RecordingRegistry.Add(_sessionRecorder);
                 if (withAudio) _sessionRecorder.AddAudio(new byte[AudioBlock.BlockBytes]);
             }
 
@@ -680,9 +698,17 @@ public partial class SessionWindow : Window
         _recordingSession = false;
         RecordingBadge.Visibility = Visibility.Collapsed;
         var path = _sessionRecordingPath;
-        _sessionRecorder?.Dispose();
-        _sessionRecorder = null;
+        CloseRecorder();
         Ui.Status(StatusText, path is null ? "Grabación detenida" : "Grabación guardada: " + path);
+    }
+
+    /// <summary>Finaliza el MP4 en curso (lo quite el usuario o la aplicación).</summary>
+    private void CloseRecorder()
+    {
+        if (_sessionRecorder is null) return;
+        RecordingRegistry.Remove(_sessionRecorder);
+        try { _sessionRecorder.Dispose(); } catch { }
+        _sessionRecorder = null;
     }
 
     private Action ConfirmAndRun(string action, string question) => () =>
@@ -735,15 +761,44 @@ public partial class SessionWindow : Window
 
     private void Fullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
     private void ToggleFullscreen()
     {
         _fullscreen = !_fullscreen;
-        WindowState = _fullscreen ? WindowState.Maximized : WindowState.Normal;
-        WindowStyle = _fullscreen ? WindowStyle.None : WindowStyle.None;
-        ResizeMode = _fullscreen ? ResizeMode.NoResize : ResizeMode.CanResize;
+        if (_fullscreen)
+        {
+            _restoreBounds = new Rect(Left, Top, Width, Height);
+            WindowState = WindowState.Normal;
+
+            // Maximizar una ventana sin borde cubre la barra de tareas y oculta la barra
+            // de estado (fps, aviso de grabación). Ajustamos al área de trabajo real.
+            var area = SystemParameters.WorkArea;
+            Left = area.Left;
+            Top = area.Top;
+            Width = area.Width;
+            Height = area.Height;
+            ResizeMode = ResizeMode.NoResize;
+        }
+        else
+        {
+            WindowState = WindowState.Normal;
+            if (_restoreBounds is { } bounds)
+            {
+                Left = bounds.X;
+                Top = bounds.Y;
+                Width = bounds.Width;
+                Height = bounds.Height;
+            }
+            ResizeMode = ResizeMode.CanResize;
+        }
     }
 
-    private void CloseSession_Click(object sender, RoutedEventArgs e) => Close();
+    private void CloseSession_Click(object sender, RoutedEventArgs e)
+    {
+        _userClosing = true;
+        Close();
+    }
 
     private async void OnClosed(object? sender, EventArgs e)
     {
@@ -751,8 +806,7 @@ public partial class SessionWindow : Window
         _statusTimer.Stop();
 
         _recordingSession = false;
-        try { _sessionRecorder?.Dispose(); } catch { }
-        _sessionRecorder = null;
+        CloseRecorder();
 
         _ = _guest.SendAudioStop();
         _ = _guest.SendMicStop();
