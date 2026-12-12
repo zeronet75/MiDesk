@@ -9,6 +9,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     private readonly SemaphoreSlim _send = new(1, 1);
     private CancellationTokenSource? _cts;
     private int _closed;
+    /// <summary>True si el host cerró la sesión voluntariamente (mensaje «bye»).</summary>
+    public bool RemoteSaidBye { get; private set; }
 
     public Permissions Permissions { get; private set; } = new();
     public string HostName { get; private set; } = "";
@@ -265,6 +267,7 @@ public sealed class RemoteGuest : IAsyncDisposable
                         break;
                     }
                     case "bye":
+                        RemoteSaidBye = true;
                         return;
                 }
             }

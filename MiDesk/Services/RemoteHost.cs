@@ -122,6 +122,7 @@ public sealed class HostSession
 {
     private readonly Stream _stream;
     private readonly SemaphoreSlim _send;
+    private CancellationTokenSource? _sessionCts;
     public string RemoteId { get; set; } = "";
     public string RemoteAlias { get; set; } = "";
     public Permissions Permissions { get; set; } = new();
@@ -134,6 +135,34 @@ public sealed class HostSession
     {
         _stream = stream;
         _send = send;
+    }
+
+    /// <summary>Permite cerrar la sesión desde el host (botón «Finalizar sesión»).</summary>
+    internal void AttachCancellation(CancellationTokenSource cts) => _sessionCts = cts;
+
+    /// <summary>Corta la sesión en curso: el invitado pierde el control al instante.</summary>
+    public void Close() => _ = CloseAsync();
+
+    private async Task CloseAsync()
+    {
+        // Avisa al invitado de que el cierre es voluntario (no una caída).
+        try
+        {
+            var bye = Task.Run(async () =>
+            {
+                await _send.WaitAsync();
+                try { await Protocol.SendAsync(_stream, "bye", new { }); }
+                finally { _send.Release(); }
+            });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await bye.WaitAsync(timeout.Token);
+        }
+        catch
+        {
+            // el stream puede estar ya cerrado o tardar demasiado
+        }
+
+        try { _sessionCts?.Cancel(); } catch { }
     }
 
     public async Task SendChatAsync(string text)
@@ -358,6 +387,7 @@ public sealed class RemoteHost : IAsyncDisposable
             var monitor = monitors.Count > 0 ? monitors[0] : new MonitorInfo(0, "pantalla", 0, 0, 1920, 1080);
 
             using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            session.AttachCancellation(sessionCts);
             var capture = Task.Run(() => CaptureLoopAsync(stream, sendLock, session, () => monitor, sessionCts.Token), sessionCts.Token);
             _ = Task.Run(() => ClipboardLoopAsync(session, sessionCts.Token), sessionCts.Token);
 

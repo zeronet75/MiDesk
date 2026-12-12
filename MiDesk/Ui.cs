@@ -30,4 +30,11 @@ public static class Ui
 
     public static string Format(string template, params object[] args) =>
         string.Format(LocalizationService.T(template), args);
+
+    /// <summary>Muestra un aviso flotante que se cierra solo (4 s por defecto).</summary>
+    public static void Toast(string text, TimeSpan? duration = null)
+    {
+        var window = new ToastWindow(LocalizationService.T(text), duration ?? TimeSpan.FromSeconds(4));
+        window.Show();
+    }
 }

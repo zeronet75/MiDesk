@@ -142,6 +142,16 @@ public partial class SessionWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_userClosing) return;
+
+            Ui.Toast("Conexión remota finalizada");
+
+            if (_guest.RemoteSaidBye)
+            {
+                // El otro equipo cerró la sesión: no se reintenta.
+                Close();
+                return;
+            }
+
             Ui.Status(StatusText, "Sesión interrumpida. Reconectando…");
             ReconnectRequested?.Invoke(_address);
             Close();
@@ -804,6 +814,12 @@ public partial class SessionWindow : Window
     {
         _clipTimer.Stop();
         _statusTimer.Stop();
+
+        // Avisa al host de que el cierre es voluntario (no una caída de red).
+        if (_userClosing)
+        {
+            try { await _guest.Bye(); } catch { }
+        }
 
         _recordingSession = false;
         CloseRecorder();

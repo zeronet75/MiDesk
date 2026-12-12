@@ -35,7 +35,11 @@ public partial class IncomingWindow : Window
         request.Session.FilesReceived += OnFilesReceived;
         request.Session.Closed += () => Dispatcher.BeginInvoke(() =>
         {
-            if (_accepted) Close();
+            if (_accepted)
+            {
+                Ui.Toast("Conexión remota finalizada");
+                Close();
+            }
         });
 
         Closed += (_, _) =>
@@ -113,7 +117,11 @@ public partial class IncomingWindow : Window
         Close();
     }
 
-    private void CloseSession_Click(object sender, RoutedEventArgs e) => Close();
+    private void CloseSession_Click(object sender, RoutedEventArgs e)
+    {
+        _request.Session.Close();
+        Close();
+    }
 
     private void StatusMessage(string text) =>
         ChatList.Items.Add("• " + LocalizationService.T(text));
