@@ -3,6 +3,25 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
+// Modo servicio de Windows: el servicio arranca este mismo ejecutable como hijo.
+if (args.Length > 0 && args[0] == "--service")
+{
+    var servicePort = args.Length > 1 && int.TryParse(args[1], out var parsedServicePort) ? parsedServicePort : 7080;
+    if (OperatingSystem.IsWindows())
+    {
+        RunWindowsService(servicePort);
+    }
+    else
+    {
+        Console.Error.WriteLine("El modo --service solo está disponible en Windows.");
+    }
+    return;
+}
+
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+static void RunWindowsService(int port) =>
+    System.ServiceProcess.ServiceBase.Run(new MiDesk.Relay.RelayService(port));
+
 var port = args.Length > 0 && int.TryParse(args[0], out var p) ? p : 7080;
 var listener = new TcpListener(IPAddress.Any, port);
 listener.Start();
