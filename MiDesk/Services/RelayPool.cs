@@ -55,16 +55,30 @@ public sealed class RelayPool : IAsyncDisposable
         foreach (var c in _clients) await c.RestartAsync();
     }
 
+    /// <summary>
+    /// Relays en el orden en que conviene probarlos: primero los que ya tienen la
+    /// conexión de control establecida (un relay caído no se espera).
+    /// </summary>
+    private IEnumerable<RelayClient> Ordered() =>
+        _clients.Where(c => c.Enabled).OrderByDescending(c => c.Connected);
+
     /// <summary>Empareja contra el ID probando todos los relays en orden.</summary>
     public async Task<(Stream Stream, string Fingerprint)> ConnectAsync(string id, CancellationToken ct)
     {
         Exception? last = null;
-        foreach (var c in _clients)
+        foreach (var c in Ordered())
         {
-            if (!c.Enabled) continue;
+            // Si un relay no responde (caído o inalcanzable), no se espera al
+            // timeout del socket: se pasa al siguiente en pocos segundos.
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(PerRelayTimeout);
             try
             {
-                return await c.ConnectAsync(id, ct);
+                return await c.ConnectAsync(id, attempt.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                last = new TimeoutException($"El relay {c.Endpoint} no respondió a tiempo.");
             }
             catch (Exception ex)
             {
@@ -78,17 +92,18 @@ public sealed class RelayPool : IAsyncDisposable
     /// <summary>Primer endpoint directo publicado por cualquiera de los relays.</summary>
     public async Task<P2pCandidate?> GetCandidateAsync(string id, CancellationToken ct)
     {
-        foreach (var c in _clients)
+        foreach (var c in Ordered())
         {
-            if (!c.Enabled) continue;
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(PerRelayTimeout);
             try
             {
-                var candidate = await c.GetCandidateAsync(id, ct);
+                var candidate = await c.GetCandidateAsync(id, attempt.Token);
                 if (candidate is not null) return candidate;
             }
             catch
             {
-                // ese relay no conoce al peer; se prueba el siguiente
+                // ese relay no conoce al peer o no responde; se prueba el siguiente
             }
         }
 
@@ -101,6 +116,9 @@ public sealed class RelayPool : IAsyncDisposable
     }
 
     private static readonly char[] Separators = { ',', ';', '\n' };
+
+    /// <summary>Tiempo máximo por relay antes de probar el siguiente.</summary>
+    private static readonly TimeSpan PerRelayTimeout = TimeSpan.FromSeconds(4);
 
     private static IEnumerable<(string Host, int Port)> Parse(string value, int defaultPort)
     {
