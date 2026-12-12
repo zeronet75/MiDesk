@@ -277,10 +277,14 @@ public partial class MainWindow : Window
 
     // ---------- Conexión ----------
 
+    private string? _lastPassword;
+    private readonly Dictionary<string, string> _passwords = new(StringComparer.OrdinalIgnoreCase);
+
     private Task<string?> AskPasswordAsync()
     {
         var dlg = new PasswordWindow { Owner = this };
         var ok = dlg.ShowDialog() == true;
+        if (ok) _lastPassword = dlg.Password;
         return Task.FromResult(ok ? dlg.Password : null);
     }
 
@@ -293,7 +297,7 @@ public partial class MainWindow : Window
 
     private bool _connecting;
 
-    public async Task ConnectAsync(string address, bool quiet = false)
+    public async Task ConnectAsync(string address, bool quiet = false, string? password = null)
     {
         if (string.IsNullOrWhiteSpace(address)) return;
         if (_connecting) return;
@@ -301,7 +305,17 @@ public partial class MainWindow : Window
         Ui.Status(StatusBar, "Conectando…");
         try
         {
-            var guest = await ConnectTransportAsync(address.Trim(), AskPasswordAsync, CancellationToken.None);
+            _lastPassword = null;
+            Func<Task<string?>> provider = password is not null
+                ? () => Task.FromResult<string?>(password)
+                : AskPasswordAsync;
+
+            var guest = await ConnectTransportAsync(address.Trim(), provider, CancellationToken.None);
+
+            // Se recuerda la contraseña solo en memoria, para la reconexión automática.
+            if (!string.IsNullOrEmpty(_lastPassword))
+                _passwords[address.Trim()] = _lastPassword;
+
             ConfigStore.AddRecent(guest.HostId, guest.HostName);
             LoadRecents();
             var win = new SessionWindow(guest, address.Trim(), guest.HostName);
@@ -323,12 +337,15 @@ public partial class MainWindow : Window
     /// <summary>Reintenta la sesión caída por el siguiente relay disponible.</summary>
     private async Task ReconnectAsync(string address)
     {
+        var key = address.Trim();
+        var saved = _passwords.TryGetValue(key, out var p) ? p : null;
+
         for (var attempt = 1; attempt <= 5; attempt++)
         {
             await Task.Delay(TimeSpan.FromSeconds(3));
             try
             {
-                await ConnectAsync(address, quiet: true);
+                await ConnectAsync(key, quiet: true, password: saved);
                 return;
             }
             catch
