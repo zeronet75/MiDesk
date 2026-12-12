@@ -8,7 +8,7 @@ public partial class App : Application
 {
     private static Mutex? _mutex;
     public static RemoteHost Host { get; private set; } = null!;
-    public static RelayClient Relay { get; private set; } = null!;
+    public static RelayPool Relay { get; private set; } = null!;
     public static DiscoveryService Discovery { get; private set; } = null!;
     public static PrivacyOverlay Privacy { get; } = new();
     public static TrayService? Tray { get; private set; }
@@ -64,7 +64,7 @@ public partial class App : Application
         });
         Host.Start();
 
-        Relay = new RelayClient(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
+        Relay = new RelayPool(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
         Relay.Start();
 
         if (ConfigStore.Config.P2pUpnp)
@@ -127,6 +127,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Cierra cualquier MP4 abierto para que no quede a 0 bytes.
+        try { RecordingRegistry.DisposeAll(); } catch { }
         try { Tray?.Dispose(); } catch { }
         try { PortMapping?.DisposeAsync().AsTask().Wait(1000); } catch { }
         try { Whiteboard.Dispose(); } catch { }

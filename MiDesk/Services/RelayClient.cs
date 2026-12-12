@@ -20,9 +20,16 @@ public sealed class RelayClient : IAsyncDisposable
         _onIncoming = onIncoming;
     }
 
-    public bool Enabled => !string.IsNullOrWhiteSpace(_config.RelayHost) && _config.RelayPort > 0;
-    public string Endpoint => $"{_config.RelayHost}:{_config.RelayPort}";
+    public bool Enabled => !string.IsNullOrWhiteSpace(Host) && Port > 0;
+    public string Endpoint => $"{Host}:{Port}";
     public bool Connected => Volatile.Read(ref _status) == 1;
+
+    /// <summary>Relay concreto cuando el pool usa varios; vacío = el de la configuración.</summary>
+    public string HostOverride { get; init; } = "";
+    public int PortOverride { get; init; }
+
+    private string Host => string.IsNullOrWhiteSpace(HostOverride) ? _config.RelayHost : HostOverride;
+    private int Port => PortOverride > 0 ? PortOverride : _config.RelayPort;
 
     /// <summary>Puerto directo publicado (puede diferir del local si UPnP lo remapea).</summary>
     public int AdvertisedPort { get; set; }
@@ -53,7 +60,7 @@ public sealed class RelayClient : IAsyncDisposable
             Stream? s = null;
             try
             {
-                s = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+                s = await ProxyService.ConnectAsync(Host, Port, _config, ct);
                 var advertisedPort = AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort;
                 await NetUtil.WriteLineAsync(s,
                     $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}", ct);
@@ -87,7 +94,7 @@ public sealed class RelayClient : IAsyncDisposable
     {
         try
         {
-            var stream = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+            var stream = await ProxyService.ConnectAsync(Host, Port, _config, ct);
             await NetUtil.WriteLineAsync(stream, $"PAIR {token}", ct);
             await _onIncoming(stream, "relay:" + token);
             stream.Dispose();
@@ -103,7 +110,7 @@ public sealed class RelayClient : IAsyncDisposable
     {
         if (!Enabled) return null;
 
-        using var signal = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
         await NetUtil.WriteLineAsync(signal, $"CANDIDATES {id}", ct);
         var line = await NetUtil.ReadLineAsync(signal, ct);
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -123,7 +130,7 @@ public sealed class RelayClient : IAsyncDisposable
     /// </summary>
     public async Task<(Stream Stream, string Fingerprint)> ConnectAsync(string id, CancellationToken ct)
     {
-        using var signal = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
         await NetUtil.WriteLineAsync(signal, $"CONNECT {id}", ct);
         var line = await NetUtil.ReadLineAsync(signal, ct);
 
@@ -138,7 +145,7 @@ public sealed class RelayClient : IAsyncDisposable
         if (!SecureTransport.IsValidFingerprint(fingerprint))
             throw new InvalidOperationException("El relay no publicó una huella de certificado válida.");
 
-        var data = await ProxyService.ConnectAsync(_config.RelayHost, _config.RelayPort, _config, ct);
+        var data = await ProxyService.ConnectAsync(Host, Port, _config, ct);
         await NetUtil.WriteLineAsync(data, $"PAIR {token}", ct);
         return (data, fingerprint);
     }

@@ -131,6 +131,7 @@ public partial class MainWindow : Window
         foreach (var r in _recents)
         {
             AddRow(RecentsList, r.Display, $"{FormatId(r.Id)}   {r.When:g}", r);
+            if (RecentsList.Items[^1] is ListBoxItem item) item.ContextMenu = RecentMenu(r);
             RecentCards.Children.Add(RecentCard(r));
         }
         if (_recents.Count == 0)
@@ -175,7 +176,36 @@ public partial class MainWindow : Window
         {
             if (e.ClickCount == 2) _ = ConnectAsync(r.Id);
         };
+        border.ContextMenu = RecentMenu(r);
         return border;
+    }
+
+    /// <summary>Menú para renombrar o quitar una sesión reciente (el nombre se guarda).</summary>
+    private ContextMenu RecentMenu(RecentSession r)
+    {
+        var menu = new ContextMenu();
+
+        var rename = new MenuItem { Header = LocalizationService.T("Cambiar nombre…") };
+        rename.Click += (_, _) =>
+        {
+            var name = PromptWindow.Ask(this, LocalizationService.T("Cambiar nombre"),
+                LocalizationService.T("Nombre para esta sesión (vacío para usar el del equipo):"),
+                r.CustomName);
+            if (name is null) return;
+            ConfigStore.RenameRecent(r.Id, name);
+            LoadRecents();
+        };
+
+        var remove = new MenuItem { Header = LocalizationService.T("Quitar de recientes") };
+        remove.Click += (_, _) =>
+        {
+            ConfigStore.RemoveRecent(r.Id);
+            LoadRecents();
+        };
+
+        menu.Items.Add(rename);
+        menu.Items.Add(remove);
+        return menu;
     }
 
     private void LoadDiscovered()
@@ -261,9 +291,13 @@ public partial class MainWindow : Window
         return Task.FromResult(code);
     }
 
-    public async Task ConnectAsync(string address)
+    private bool _connecting;
+
+    public async Task ConnectAsync(string address, bool quiet = false)
     {
         if (string.IsNullOrWhiteSpace(address)) return;
+        if (_connecting) return;
+        _connecting = true;
         Ui.Status(StatusBar, "Conectando…");
         try
         {
@@ -271,16 +305,40 @@ public partial class MainWindow : Window
             ConfigStore.AddRecent(guest.HostId, guest.HostName);
             LoadRecents();
             var win = new SessionWindow(guest, address.Trim(), guest.HostName);
+            win.ReconnectRequested += target => _ = ReconnectAsync(target);
             win.Show();
         }
         catch (Exception ex)
         {
+            if (quiet) throw;
             Ui.Alert(this, ex.Message, "No se pudo conectar", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
+            _connecting = false;
             UpdateStatus();
         }
+    }
+
+    /// <summary>Reintenta la sesión caída por el siguiente relay disponible.</summary>
+    private async Task ReconnectAsync(string address)
+    {
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            try
+            {
+                await ConnectAsync(address, quiet: true);
+                return;
+            }
+            catch
+            {
+                // se reintenta
+            }
+        }
+
+        Ui.Alert(this, "No se pudo restablecer la sesión con " + address + ".", "MiDesk",
+            MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private async Task<RemoteGuest> ConnectTransportAsync(string address,

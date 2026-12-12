@@ -164,10 +164,12 @@ public partial class SettingsWindow : Window
         Text("Servidor relay (host o IP)", () => _cfg.RelayHost, v => _cfg.RelayHost = v.Trim());
         Text("Puerto del relay", () => _cfg.RelayPort.ToString(),
             v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.RelayPort = p; });
+        Text("Relays adicionales (host:puerto, separados por comas)", () => _cfg.ExtraRelays,
+            v => _cfg.ExtraRelays = v.Trim());
         Check("Usar relay cuando el equipo no esté en la red local", () => _cfg.UseRelay, v => _cfg.UseRelay = v);
         Note("El relay permite conectar dos equipos por ID a través de internet. " +
-             "Ejecute MiDesk.Relay en un servidor con IP pública y use aquí su host y puerto. " +
-             "Reinicie MiDesk tras cambiar el relay.");
+             "El equipo se registra en el relay principal y en los adicionales; al conectar se " +
+             "prueba cada uno hasta encontrar al otro equipo. Reinicie MiDesk tras cambiarlos.");
 
         Section("HTTP-Proxy");
         Combo("Modo de proxy", ProxyItems,
