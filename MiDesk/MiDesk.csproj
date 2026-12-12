@@ -10,6 +10,7 @@
     <AssemblyName>MiDesk</AssemblyName>
     <RootNamespace>MiDesk</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- El manifiesto fija PerMonitorV2 para WPF/DXGI; el analizador de WinForms no aplica. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
