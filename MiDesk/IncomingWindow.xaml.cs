@@ -12,6 +12,12 @@ public partial class IncomingWindow : Window
     private bool _accepted;
     private ScreenRecorder? _recorder;
 
+    /// <summary>ID del equipo que solicita la conexión (para no duplicar avisos).</summary>
+    public string RemoteId => _request.RemoteId;
+
+    /// <summary>True si la solicitud ya fue aceptada (sesión en curso).</summary>
+    public bool IsAccepted => _accepted;
+
     public IncomingWindow(IncomingRequest request)
     {
         InitializeComponent();

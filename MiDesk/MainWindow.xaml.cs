@@ -401,7 +401,9 @@ public partial class MainWindow : Window
             if (candidate is not null && candidate.Port > 0)
             {
                 using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                directCts.CancelAfter(TimeSpan.FromSeconds(2));
+                // Margen suficiente para el TLS por hairpin; si se corta antes,
+                // el host ya mostro la solicitud y luego llega otra por relay.
+                directCts.CancelAfter(TimeSpan.FromSeconds(6));
                 try
                 {
                     var direct = await RemoteGuest.ConnectDirectAsync(candidate.PublicHost, candidate.Port,
@@ -454,6 +456,23 @@ public partial class MainWindow : Window
     {
         Dispatcher.Invoke(() =>
         {
+            // Si ya hay una solicitud del mismo equipo, no se duplica el aviso.
+            var existing = Application.Current.Windows.OfType<IncomingWindow>()
+                .FirstOrDefault(w => w.RemoteId == req.RemoteId);
+            if (existing is not null)
+            {
+                if (existing.IsAccepted)
+                {
+                    // Ya hay una sesión con ese equipo: esta conexión sobra.
+                    req.Reject();
+                    existing.Activate();
+                    return;
+                }
+
+                // La anterior es un intento abandonado (P2P cancelado): se cierra.
+                existing.Close();
+            }
+
             if (ConfigStore.Config.NotifyInvitations)
             {
                 App.Tray?.ShowBalloon("Solicitud de conexión",
