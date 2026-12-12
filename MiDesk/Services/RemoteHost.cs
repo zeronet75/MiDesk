@@ -162,6 +162,7 @@ public sealed class RemoteHost : IAsyncDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
+    private string _lastAppliedClip = "";
 
     public event Action<IncomingRequest>? Incoming;
     public event Action<InputEvent>? InputReceived;
@@ -358,6 +359,7 @@ public sealed class RemoteHost : IAsyncDisposable
 
             using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
             var capture = Task.Run(() => CaptureLoopAsync(stream, sendLock, session, () => monitor, sessionCts.Token), sessionCts.Token);
+            _ = Task.Run(() => ClipboardLoopAsync(session, sessionCts.Token), sessionCts.Token);
 
             var tunnels = new System.Collections.Concurrent.ConcurrentDictionary<string, TcpClient>();
             var reverseListeners = new Dictionary<string, TcpListener>();
@@ -473,8 +475,18 @@ public sealed class RemoteHost : IAsyncDisposable
                                 ClipboardReceived?.Invoke(clip.Text);
                                 if (_config.ApplyRemoteClipboard)
                                 {
-                                    try { System.Windows.Clipboard.SetText(clip.Text); } catch { }
+                                    var applied = ClipboardNative.TrySetText(clip.Text);
+                                    _lastAppliedClip = clip.Text;
+                                    Log.Write($"Portapapeles: recibidos {clip.Text.Length} caracteres, aplicado={applied}.");
                                 }
+                                else
+                                {
+                                    Log.Write("Portapapeles: ApplyRemoteClipboard desactivado.");
+                                }
+                            }
+                            else if (clip is not null)
+                            {
+                                Log.Write("Portapapeles: el permiso del host lo deniega.");
                             }
                             break;
                         case "select_monitor":
@@ -543,7 +555,7 @@ public sealed class RemoteHost : IAsyncDisposable
                                 await incoming.FlushAsync(sessionCts.Token);
                                 incoming.Dispose();
                                 incoming = null;
-                                session.RaiseChat($"[Archivo recibido: {name}]");
+                                session.RaiseChat($"[Archivo recibido: {path}]");
                                 session.RaiseFiles(path, incomingClipboard);
                                 FilesReceived?.Invoke(path, incomingClipboard);
                                 incomingClipboard = false;
@@ -840,8 +852,40 @@ public sealed class RemoteHost : IAsyncDisposable
             }
     }
 
-    private static void ApplyInput(InputEvent e, MonitorInfo m)
+    /// <summary>Envía al invitado los cambios del portapapeles del host (sentido inverso).</summary>
+    private async Task ClipboardLoopAsync(HostSession session, CancellationToken ct)
     {
+        var last = "";
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (session.Permissions.Clipboard && _config.ClipboardSync &&
+                    ClipboardNative.TryGetText(out var text) &&
+                    !string.IsNullOrEmpty(text) && text != last && text != _lastAppliedClip)
+                {
+                    last = text;
+                    Log.Write($"Portapapeles: enviando {text.Length} caracteres al invitado.");
+                    await session.SendClipboardAsync(text);
+                }
+            }
+            catch
+            {
+                // el portapapeles puede estar bloqueado por otro proceso
+            }
+
+            try
+            {
+                await Task.Delay(800, ct);
+            }
+            catch
+            {
+                break;
+            }
+        }
+    }
+
+    private static void ApplyInput(InputEvent e, MonitorInfo m)    {
         var x = m.X + (int)Math.Round(Math.Clamp(e.X, 0, 1) * (m.Width - 1));
         var y = m.Y + (int)Math.Round(Math.Clamp(e.Y, 0, 1) * (m.Height - 1));
         switch (e.Kind)
