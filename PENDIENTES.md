@@ -181,6 +181,13 @@ core.autocrlf=true. No hay nada que reescribir.
   MiDesk reintenta 5 veces (1 s entre intentos) en segundo plano en vez de quedarse sin
   escuchar. Verificado en el PC ocupando el puerto a propósito: intentos 1-4 fallidos,
   al 5.º `Host escuchando en 7075`. El túnel WireGuard huérfano del PC se retiró.
+- **VPS: archivar y desarchivar desde el script**: `vps-relay.ps1 on|off` ahora usa la API
+  de Clouding (`api.clouding.io/v1`, grupo «Operador») con una clave guardada cifrada con
+  DPAPI en `%APPDATA%\MiDesk\clouding.key`. `off` quita el relay, archiva el servidor y
+  espera a que quede archivado; `on` desarchiva, espera a estado activo y a que el 443
+  responda, y vuelve a añadir el relay. `status` muestra también el estado del servidor.
+  Verificado en real: `off` → `Archived/Shutdown`; `on` → `Unarchiving` → `Active`
+  y relay conectado en el PC y en el portátil (el portátil reconecta solo).
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
