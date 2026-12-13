@@ -1,158 +1,66 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>Ideas para el VPS de MiDesk</title>
+<title>VPS: ideas y servicios</title>
 <style>
   :root {
-    --ink: #1b2430;
-    --muted: #5b6b7f;
-    --brand: #0f5c8c;
-    --brand-2: #12a3a0;
-    --accent: #e8734a;
-    --bg: #ffffff;
-    --soft: #f3f7fa;
-    --line: #dde6ee;
-    --ok: #1f8a5b;
-    --warn: #b3541e;
+    --ink: #1b2430; --muted: #5b6b7f; --brand: #0f5c8c; --brand-2: #12a3a0;
+    --accent: #e8734a; --soft: #f3f7fa; --line: #dde6ee; --ok: #1f8a5b; --warn: #b3541e;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
-  body {
-    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-    font-size: 10.5pt;
-    line-height: 1.45;
-  }
+  html, body { margin: 0; padding: 0; background: #fff; color: var(--ink); }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; }
   @page { size: A4; margin: 15mm 14mm 16mm 14mm; }
 
-  .cover {
-    background: linear-gradient(135deg, #0b3f63 0%, #0f5c8c 45%, #12a3a0 100%);
-    color: #fff;
-    border-radius: 14px;
-    padding: 26px 28px 24px 28px;
-    margin-bottom: 18px;
-  }
-  .cover .kicker {
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    font-size: 8pt;
-    opacity: .85;
-  }
-  .cover h1 { font-size: 23pt; margin: 6px 0 6px 0; line-height: 1.15; }
+  .cover { background: linear-gradient(135deg, #0b3f63 0%, #0f5c8c 45%, #12a3a0 100%);
+    color: #fff; border-radius: 14px; padding: 24px 26px 22px 26px; margin-bottom: 16px; }
+  .cover .kicker { text-transform: uppercase; letter-spacing: 2px; font-size: 8pt; opacity: .85; }
+  .cover h1 { font-size: 22pt; margin: 6px 0 6px 0; line-height: 1.15; }
   .cover p { margin: 0; font-size: 10pt; opacity: .95; max-width: 150mm; }
-  .cover .chips { margin-top: 14px; }
-  .chip {
-    display: inline-block;
-    background: rgba(255,255,255,.16);
-    border: 1px solid rgba(255,255,255,.35);
-    border-radius: 999px;
-    padding: 3px 10px;
-    font-size: 8.5pt;
-    margin-right: 6px;
-  }
+  .cover .chips { margin-top: 12px; }
+  .chip { display: inline-block; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px; padding: 3px 10px; font-size: 8.5pt; margin-right: 6px; }
 
-  h2 {
-    font-size: 13pt;
-    color: var(--brand);
-    margin: 20px 0 8px 0;
-    padding-bottom: 5px;
-    border-bottom: 2px solid var(--line);
-  }
-  h2 .num {
-    display: inline-block;
-    background: var(--brand-2);
-    color: #fff;
-    width: 20px; height: 20px;
-    border-radius: 6px;
-    text-align: center;
-    line-height: 20px;
-    font-size: 9.5pt;
-    margin-right: 8px;
-    vertical-align: 2px;
-  }
-  h3 { font-size: 10.5pt; margin: 12px 0 4px 0; color: var(--ink); }
-  p { margin: 5px 0; }
-  ul { margin: 5px 0 5px 0; padding-left: 18px; }
+  h2 { font-size: 12.5pt; color: var(--brand); margin: 16px 0 7px 0; padding-bottom: 4px; border-bottom: 2px solid var(--line); }
+  h2 .num { display: inline-block; background: var(--brand-2); color: #fff; width: 19px; height: 19px;
+    border-radius: 6px; text-align: center; line-height: 19px; font-size: 9.5pt; margin-right: 7px; vertical-align: 2px; }
+  h3 { font-size: 10pt; margin: 0 0 1px 0; }
+  p { margin: 3px 0; }
+  ul { margin: 4px 0; padding-left: 18px; }
   li { margin: 2px 0; }
 
-  .card {
-    border: 1px solid var(--line);
-    border-left: 4px solid var(--brand-2);
-    border-radius: 10px;
-    padding: 10px 12px;
-    margin: 8px 0;
-    background: var(--soft);
-    page-break-inside: avoid;
-  }
-  .card h3 { margin-top: 0; display: flex; align-items: center; gap: 6px; }
-  .badge {
-    display: inline-block;
-    font-size: 8pt;
-    border-radius: 999px;
-    padding: 1px 8px;
-    margin-left: 6px;
-    vertical-align: 1px;
-    border: 1px solid currentColor;
-    white-space: nowrap;
-  }
-  .b-ok { color: var(--ok); }
-  .b-warn { color: var(--warn); }
-  .b-info { color: var(--brand); }
-  .meta { color: var(--muted); font-size: 9pt; }
-  .use { margin-top: 4px; }
+  .card { border: 1px solid var(--line); border-left: 4px solid var(--brand-2); border-radius: 9px;
+    padding: 8px 10px; margin: 6px 0; background: var(--soft); page-break-inside: avoid; }
+  .badge { display: inline-block; font-size: 8pt; border-radius: 999px; padding: 1px 8px; margin-left: 5px;
+    vertical-align: 1px; border: 1px solid currentColor; white-space: nowrap; }
+  .b-ok { color: var(--ok); } .b-warn { color: var(--warn); } .b-info { color: var(--brand); }
+  .meta { color: var(--muted); font-size: 8.8pt; }
 
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 8px 0 4px 0;
-    font-size: 9.5pt;
-  }
-  th {
-    background: var(--brand);
-    color: #fff;
-    text-align: left;
-    padding: 6px 8px;
-    font-weight: 600;
-  }
-  td { border-bottom: 1px solid var(--line); padding: 6px 8px; vertical-align: top; }
-  tr:nth-child(even) td { background: #fafcfe; }
-
-  .cols { display: flex; gap: 12px; }
+  .cols { display: flex; gap: 10px; page-break-inside: avoid; }
   .cols > div { flex: 1; }
 
-  .note {
-    border: 1px solid #f0d3c4;
-    background: #fdf3ee;
-    border-left: 4px solid var(--accent);
-    border-radius: 8px;
-    padding: 9px 12px;
-    margin: 10px 0;
-    page-break-inside: avoid;
-  }
+  table { width: 100%; border-collapse: collapse; margin: 7px 0 3px 0; font-size: 9.3pt; page-break-inside: avoid; }
+  th { background: var(--brand); color: #fff; text-align: left; padding: 5px 8px; font-weight: 600; }
+  td { border-bottom: 1px solid var(--line); padding: 5px 8px; vertical-align: top; }
+  tr:nth-child(even) td { background: #fafcfe; }
+
+  .note { border: 1px solid #f0d3c4; background: #fdf3ee; border-left: 4px solid var(--accent);
+    border-radius: 8px; padding: 8px 11px; margin: 9px 0; page-break-inside: avoid; }
   .note strong { color: var(--warn); }
 
   .check { list-style: none; padding-left: 0; }
-  .check li { padding-left: 20px; position: relative; margin: 4px 0; }
-  .check li::before {
-    content: "✓";
-    position: absolute; left: 0; top: 0;
-    color: var(--ok); font-weight: 700;
-  }
+  .check li { padding-left: 19px; position: relative; margin: 3px 0; }
+  .check li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--ok); font-weight: 700; }
 
-  footer {
-    margin-top: 16px;
-    border-top: 1px solid var(--line);
-    padding-top: 8px;
-    color: var(--muted);
-    font-size: 8.5pt;
-  }
+  footer { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 7px; color: var(--muted); font-size: 8.3pt; }
   .pb { page-break-before: always; }
 </style>
 </head>
 <body>
 
 <div class="cover">
-  <div class="kicker">Documentación · MiDesk</div>
+  <div class="kicker">Documentación · uso personal</div>
   <h1>Qué puedo hacer con el VPS de los relays</h1>
   <p>Ideas de servicios autoalojados para un servidor pequeño (1 GB de RAM, 0,5 vCPU, 5 GB de SSD),
      ordenadas por utilidad real. Todo con software libre y sin coste añadido sobre el servidor que ya tienes.</p>
@@ -165,12 +73,12 @@
   </div>
 </div>
 
-<h2><span class="num">1</span>Los cinco usos que mejor encajan</h2>
+<h2><span class="num">1</span>Los cinco usos que mejor encajan (con MiDesk)</h2>
 
 <div class="card">
   <h3>Monitorización de tu red <span class="badge b-ok">Recomendado</span><span class="badge b-info">~150 MB</span></h3>
   <p class="meta">Uptime Kuma</p>
-  <p class="use">Vigila desde <em>fuera</em> de casa que respondan: el relay del PC (7080), el del Zorin (7081),
+  <p>Vigila desde <em>fuera</em> de casa que respondan: el relay del PC (7080), el del Zorin (7081),
     el del VPS (443), la VPN (51821), el DDNS y tu web. Avisa a Telegram o correo cuando algo cae.</p>
   <p class="meta">Sirve para enterarte tú antes que un cliente. Es el uso con mejor relación valor/esfuerzo.</p>
 </div>
@@ -178,7 +86,7 @@
 <div class="card">
   <h3>Notificaciones push propias <span class="badge b-ok">Recomendado</span><span class="badge b-info">~50 MB</span></h3>
   <p class="meta">ntfy</p>
-  <p class="use">Un servidor de avisos al móvil sin depender de Google ni Apple. Cualquier script hace un
+  <p>Un servidor de avisos al móvil sin depender de Google ni Apple. Cualquier script hace un
     <code>POST</code> y el aviso llega al instante: copias terminadas, sensor de casa, relay caído, etc.</p>
   <p class="meta">Se combina de forma natural con la monitorización: Uptime Kuma detecta, ntfy avisa.</p>
 </div>
@@ -186,15 +94,15 @@
 <div class="card">
   <h3>VPN de salida para redes públicas <span class="badge b-ok">Útil</span><span class="badge b-info">~30 MB</span></h3>
   <p class="meta">WireGuard (servidor)</p>
-  <p class="use">El VPS tiene IP pública: el portátil se conecta a él y navega cifrado en hoteles,
-    aeropuertos o cafeterías. No sirve para “ocultarse”, sino para no fiarse del WiFi ajeno.</p>
+  <p>El VPS tiene IP pública: el portátil se conecta a él y navega cifrado en hoteles, aeropuertos
+    o cafeterías. No sirve para “ocultarse”, sino para no fiarse del WiFi ajeno.</p>
   <p class="meta">Con 0,5 vCPU el ancho de banda es limitado: bien para navegar y correo, no para vídeo pesado.</p>
 </div>
 
 <div class="card">
   <h3>Entrada a casa sin abrir puertos <span class="badge b-warn">Según necesidad</span><span class="badge b-info">~40 MB</span></h3>
   <p class="meta">Túnel inverso + proxy (WireGuard o SSH + Caddy/nginx)</p>
-  <p class="use">El PC abre un túnel al VPS y este publica un servicio concreto (un panel, una web de pruebas,
+  <p>El PC abre un túnel al VPS y este publica un servicio concreto (un panel, una web de pruebas,
     el NAS). Evita tocar los routers y funciona incluso con CGNAT o doble NAT.</p>
   <p class="meta">Aquí conviene ser estricto: publica solo lo necesario y con autenticación.</p>
 </div>
@@ -202,37 +110,106 @@
 <div class="card">
   <h3>Sincronización de configuraciones <span class="badge b-warn">Justo de disco</span><span class="badge b-info">~120 MB</span></h3>
   <p class="meta">Syncthing</p>
-  <p class="use">Para cosas pequeñas: claves, scripts, ficheros de configuración de MiDesk o de los relays.</p>
+  <p>Para cosas pequeñas: claves, scripts, ficheros de configuración de MiDesk o de los relays.</p>
   <p class="meta">Con 5 GB no da para fotos, copias de seguridad ni vídeos.</p>
 </div>
 
-<h2 class="pb"><span class="num">2</span>Otros usos posibles</h2>
+<h2 class="pb"><span class="num">2</span>Otros usos posibles (también con MiDesk)</h2>
 
-<div class="card">
-  <h3>Bot de Telegram para casa <span class="badge b-info">~80 MB</span></h3>
-  <p class="use">Encender el PC por Wake-On-LAN, consultar si los relays están arriba, lanzar una copia o
-    pedir el estado del VPS, todo con un mensaje.</p>
+<div class="cols">
+  <div>
+    <div class="card">
+      <h3>Bot de Telegram para casa <span class="badge b-info">~80 MB</span></h3>
+      <p>Encender el PC por Wake-On-LAN, consultar si los relays están arriba, lanzar una copia o
+        pedir el estado del VPS, todo con un mensaje.</p>
+    </div>
+    <div class="card">
+      <h3>Página de estado pública <span class="badge b-info">~30 MB</span></h3>
+      <p>Una web mínima que muestre si el servicio está operativo. Útil si algún día compartes MiDesk
+        con clientes y quieres que vean el estado sin preguntarte.</p>
+    </div>
+  </div>
+  <div>
+    <div class="card">
+      <h3>Pequeño repositorio Git privado <span class="badge b-warn">Ajustado</span></h3>
+      <p>Gitea con uno o dos repositorios. Cabe, pero 1 GB de RAM y 5 GB de disco obligan a ir con
+        cuidado y a no guardar binarios.</p>
+    </div>
+    <div class="card">
+      <h3>Automatizaciones y tareas programadas <span class="badge b-info">~20 MB</span></h3>
+      <p>Un cron que compruebe certificados, renueve DNS, haga una petición diaria o envíe el resumen
+        de estado por la mañana.</p>
+    </div>
+  </div>
 </div>
 
-<div class="card">
-  <h3>Página de estado pública <span class="badge b-info">~30 MB</span></h3>
-  <p class="use">Una web mínima que muestre si el servicio está operativo. Útil si algún día compartes MiDesk
-    con clientes y quieres que vean el estado sin preguntarte.</p>
+<h2><span class="num">3</span>Utilidades generales (sin relación con MiDesk)</h2>
+<p class="meta">Servicios de uso personal que caben en 1 GB de RAM. Todo software libre, se instalan una vez.</p>
+
+<div class="cols">
+  <div>
+    <div class="card">
+      <h3>Lector de noticias RSS <span class="badge b-ok">Recomendado</span><span class="badge b-info">~100 MB</span></h3>
+      <p class="meta">FreshRSS</p>
+      <p>Reúne los blogs y webs que sigues, sin anuncios ni algoritmos, y lo consultas desde el móvil
+        o el navegador. Sincroniza si lo usas en varios equipos.</p>
+    </div>
+    <div class="card">
+      <h3>Marcadores y enlaces <span class="badge b-ok">Recomendado</span><span class="badge b-info">~80 MB</span></h3>
+      <p class="meta">Linkding</p>
+      <p>Guarda enlaces con etiquetas y búsqueda. Sustituye la interminable lista de favoritos del
+        navegador y es accesible desde cualquier dispositivo.</p>
+    </div>
+    <div class="card">
+      <h3>Notas rápidas <span class="badge b-ok">Recomendado</span><span class="badge b-info">~60 MB</span></h3>
+      <p class="meta">Memos</p>
+      <p>Notas cortas tipo diario o ideas, con etiquetas y búsqueda. Muy ligero y con app para el móvil.</p>
+    </div>
+    <div class="card">
+      <h3>Wiki personal <span class="badge b-info">~60 MB</span></h3>
+      <p class="meta">DokuWiki (sin base de datos)</p>
+      <p>Documentación propia: procedimientos, configuraciones, apuntes de los equipos. Guarda todo en
+        ficheros de texto, así que la copia de seguridad es trivial.</p>
+    </div>
+  </div>
+  <div>
+    <div class="card">
+      <h3>Gestor de contraseñas <span class="badge b-warn">Con cuidado</span><span class="badge b-info">~100 MB</span></h3>
+      <p class="meta">Vaultwarden (compatible con Bitwarden)</p>
+      <p>Contraseñas, notas seguras y códigos 2FA, con app oficial. Todo cifrado en el cliente.</p>
+      <p class="meta">Solo si lo mantienes actualizado y con copia de la base de datos: es lo más sensible
+        que podrías poner aquí.</p>
+    </div>
+    <div class="card">
+      <h3>DNS con bloqueo de publicidad <span class="badge b-warn">Opcional</span><span class="badge b-info">~100 MB</span></h3>
+      <p class="meta">AdGuard Home</p>
+      <p>Bloquea anuncios y rastreadores en toda la casa, y da DNS cifrado (DoH/DoT) al móvil cuando
+        estés fuera.</p>
+      <p class="meta">Si el VPS está archivado, la casa se queda sin ese DNS: úsalo solo con un segundo
+        DNS configurado.</p>
+    </div>
+    <div class="card">
+      <h3>Panel del servidor <span class="badge b-info">~50 MB</span></h3>
+      <p class="meta">Cockpit</p>
+      <p>Ver CPU, memoria, discos, servicios y logs desde el navegador, con terminal integrada.
+        Cómodo para revisar el VPS sin SSH.</p>
+    </div>
+    <div class="card">
+      <h3>Panel de inicio y web estática <span class="badge b-info">~20 MB</span></h3>
+      <p class="meta">Homer + nginx</p>
+      <p>Una página con enlaces a todos tus servicios y, si quieres, una web de presentación o una API
+        mínima con SQLite. Consumo ridículo.</p>
+    </div>
+  </div>
 </div>
 
-<div class="card">
-  <h3>Pequeño repositorio Git privado <span class="badge b-warn">Ajustado</span></h3>
-  <p class="use">Gitea con uno o dos repositorios. Cabe, pero 1 GB de RAM y 5 GB de disco obligan a ir con cuidado
-    y a no guardar binarios.</p>
+<div class="note">
+  <strong>Consejo práctico:</strong> con 1 GB de RAM, Docker añade entre 100 y 200 MB solo por el motor.
+  Si vas a poner varios servicios, instálalos como paquetes o binarios con <code>systemd</code>;
+  reserva Docker para lo que no tenga otra forma sencilla.
 </div>
 
-<div class="card">
-  <h3>Automatizaciones y tareas programadas <span class="badge b-info">~20 MB</span></h3>
-  <p class="use">Un cron que compruebe certificados, renueve DNS, haga una petición diaria o envíe el resumen
-    de estado por la mañana.</p>
-</div>
-
-<h2><span class="num">3</span>Lo que <em>no</em> conviene poner aquí</h2>
+<h2><span class="num">4</span>Lo que <em>no</em> conviene poner aquí</h2>
 
 <table>
   <tr><th>Servicio</th><th>Por qué no</th></tr>
@@ -243,7 +220,7 @@
   <tr><td>Servicios con muchas dependencias</td><td>Más superficie de ataque y más consumo de disco en actualizaciones.</td></tr>
 </table>
 
-<h2><span class="num">4</span>Reglas de seguridad para cualquier servicio</h2>
+<h2><span class="num">5</span>Reglas de seguridad para cualquier servicio</h2>
 
 <ul class="check">
   <li>Firewall cerrado por defecto: abre solo los puertos que uses (hoy: 22 y 443).</li>
@@ -260,7 +237,7 @@
   Para tenerlos activos hay que desarchivarlo (unos minutos) y volver a añadir el relay en MiDesk.
 </div>
 
-<h2><span class="num">5</span>Estado actual del VPS</h2>
+<h2><span class="num">6</span>Estado actual del VPS</h2>
 
 <table>
   <tr><th>Elemento</th><th>Valor</th></tr>
@@ -273,8 +250,8 @@
 </table>
 
 <footer>
-  Documento generado como referencia personal. Servicios y cifras de memoria son orientativos:
-  conviene comprobarlos al instalar cada uno.
+  Documento de referencia personal. Los consumos de memoria son orientativos: conviene comprobarlos
+  al instalar cada servicio. Generado el 13/12/2026.
 </footer>
 
 </body>
