@@ -131,15 +131,15 @@ core.autocrlf=true. No hay nada que reescribir.
   solo escuchaba en el PC registró `GET / HTTP/1.1 de 127.0.0.1` y curl recibió
   `hola-midesk`. Sin proxy, curl falla (`Could not connect`) → el tráfico va por el túnel.
   No es una VPN de nivel IP: no instala adaptadores ni cambia rutas.
-- **WireGuard probado en los dos equipos (túnel IP completo, montaje manual)**:
-  instalado WireGuard 1.1.1 (MSI firmado por WireGuard LLC) con dos túneles de servicio
-  automático: `midesk-pc` (10.8.0.1/24, escucha UDP 51820) y `midesk-lap` (10.8.0.2/24,
-  endpoint 192.168.31.186:51820, keepalive 25 s, AllowedIPs 10.8.0.0/24).
-  Verificado: handshake activo, `ping 10.8.0.1` 4/4 (2-3 ms) y TCP a `10.8.0.1:51999`
-  con un listener enlazado **solo** a la IP del túnel devolviendo `hola-por-el-tunel-ip`.
-  Reglas de firewall: UDP 51820 («MiDesk WireGuard») e ICMP («MiDesk WG ICMP»).
-  **Falta integrarlo en MiDesk**: hoy las claves y los .conf se generan a mano; la app no
-  crea, arranca ni para el túnel, y no hay permiso asociado.
+- **VPN de nivel IP integrada en MiDesk (WireGuard)**: en una sesión, «Acciones →
+  VPN WireGuard (red del host)» intercambia las claves por el canal cifrado, escribe los
+  `.conf` y deja dos túneles de servicio (pide UAC en cada extremo):
+  host `10.9.0.1/24` UDP 51821 y invitado `10.9.0.2/24`. El invitado queda dentro de la red
+  del host como si estuviera conectado. «Quitar VPN WireGuard» los retira.
+  Requiere el permiso nuevo «Permitir crear túneles VPN» (activado en el PC) y WireGuard
+  instalado (1.1.1, MSI firmado por WireGuard LLC).
+  Verificado en real: túnel arriba en 24 s, `ping 10.9.0.1` 4/4 (2-4 ms) y handshake activo.
+  Los túneles manuales de prueba (`midesk-pc`/`midesk-lap`, 10.8.0.x) se retiraron.
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
   Cierre voluntario por `bye` para no reconectar.
@@ -152,9 +152,9 @@ core.autocrlf=true. No hay nada que reescribir.
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
    una segunda red para probarlo. La ruta directa por TCP + relay ya funciona.
-2. **VPN de nivel IP**: funciona con WireGuard montado a mano (ver arriba). Falta integrarlo en
-   MiDesk: generar claves y `.conf`, instalar/arrancar el servicio con elevación, permiso propio
-   y limpieza al cerrar. Un túnel IP real necesita adaptador TUN/TAP y administrador.
+2. **VPN por internet**: el túnel integrado usa la IP local del host. Para usarlo desde otra
+   red hay que publicar **UDP 51821** en el router (y valorar el doble NAT Xiaomi→Livebox).
+   WireGuard debe estar instalado aparte: no se empaqueta con MiDesk.
 3. **Impresora virtual**: sin implementar. La impresión de archivos sí funciona;
    un driver de impresora virtual es un proyecto aparte (firma de driver en Windows).
 4. **Cliente para Ubuntu**: la UI es WPF, así que no es un simple recompilado;
