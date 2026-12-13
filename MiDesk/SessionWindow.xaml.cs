@@ -101,6 +101,12 @@ public partial class SessionWindow : Window
 
             if (ConfigStore.Config.RecordOutgoing) ToggleRecording();
         };
+        Closing += (_, _) =>
+        {
+            // Cierre del usuario (X, Alt+F4 o el botón): es voluntario, no una caída.
+            // El cierre provocado por una desconexión se marca antes de llamar a Close().
+            if (!_closingDueToDisconnect) _userClosing = true;
+        };
         Closed += OnClosed;
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
@@ -136,6 +142,7 @@ public partial class SessionWindow : Window
     public event Action<string>? ReconnectRequested;
 
     private bool _userClosing;
+    private bool _closingDueToDisconnect;
 
     private void OnDisconnected()
     {
@@ -148,12 +155,14 @@ public partial class SessionWindow : Window
             if (_guest.RemoteSaidBye)
             {
                 // El otro equipo cerró la sesión: no se reintenta.
+                _closingDueToDisconnect = true;
                 Close();
                 return;
             }
 
             Ui.Status(StatusText, "Sesión interrumpida. Reconectando…");
             ReconnectRequested?.Invoke(_address);
+            _closingDueToDisconnect = true;
             Close();
         });
     }
