@@ -117,7 +117,13 @@ core.autocrlf=true. No hay nada que reescribir.
 - **Acceso desatendido en el PC probado**: contraseña `midesk`, `Unattended=true`,
   `AccessMode=always`. Conexión real desde el portátil: entra sin diálogo de aceptación
   (el PC no mostró ninguna ventana) y el PC pasa a capturar (`DXGI activo en DISPLAY2`).
-  El PC queda con contraseña pero **sin 2FA**.
+- **2FA activado también en el PC** (secreto `6ZXI5P72AJB4AMWSKPVKUEZ6ZSIHYFJ2`).
+  Verificado desde el portátil con capturas: código correcto → sesión con escritorio remoto;
+  código `000000` → «No se pudo conectar: código 2FA incorrecto».
+- **Fallo corregido**: cerrar una sesión con Alt+F4 o la X no marcaba el cierre como
+  voluntario, no se enviaba `bye` y la reconexión automática volvía a abrir sesión
+  (de ahí las ventanas duplicadas). Ahora `Closing` marca el cierre del usuario;
+  verificado: tras Alt+F4 no reaparece ninguna ventana.
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
   Cierre voluntario por `bye` para no reconectar.
@@ -128,8 +134,12 @@ core.autocrlf=true. No hay nada que reescribir.
 
 ### Pendiente
 
-1. **2FA en el PC**: el PC entra solo con contraseña; conviene activar TOTP también.
-2. **P2P UDP (hole punching)**: bloqueado por NAT simétrico.
-3. **VPN e impresora virtual**: sin implementar (la impresión de archivos sí funciona).
-4. **Portabilidad a Ubuntu** del cliente (el relay ya es portable).
+1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
+   una segunda red para probarlo. La ruta directa por TCP + relay ya funciona.
+2. **VPN**: sin implementar. Requiere adaptador TUN/TAP y permisos de administrador;
+   conviene apoyarse en WireGuard (proceso propio) antes que reinventarlo.
+3. **Impresora virtual**: sin implementar. La impresión de archivos sí funciona;
+   un driver de impresora virtual es un proyecto aparte (firma de driver en Windows).
+4. **Cliente para Ubuntu**: la UI es WPF, así que no es un simple recompilado;
+   el relay ya es portable y el protocolo está separado de la UI.
 5. Documentación: esta sección sustituye a la nota de git del 12 (ya no aplica).
