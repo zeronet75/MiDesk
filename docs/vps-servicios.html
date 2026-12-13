@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ideas para el VPS de MiDesk</title>
+<style>
+  :root {
+    --ink: #1b2430;
+    --muted: #5b6b7f;
+    --brand: #0f5c8c;
+    --brand-2: #12a3a0;
+    --accent: #e8734a;
+    --bg: #ffffff;
+    --soft: #f3f7fa;
+    --line: #dde6ee;
+    --ok: #1f8a5b;
+    --warn: #b3541e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.45;
+  }
+  @page { size: A4; margin: 15mm 14mm 16mm 14mm; }
+
+  .cover {
+    background: linear-gradient(135deg, #0b3f63 0%, #0f5c8c 45%, #12a3a0 100%);
+    color: #fff;
+    border-radius: 14px;
+    padding: 26px 28px 24px 28px;
+    margin-bottom: 18px;
+  }
+  .cover .kicker {
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    font-size: 8pt;
+    opacity: .85;
+  }
+  .cover h1 { font-size: 23pt; margin: 6px 0 6px 0; line-height: 1.15; }
+  .cover p { margin: 0; font-size: 10pt; opacity: .95; max-width: 150mm; }
+  .cover .chips { margin-top: 14px; }
+  .chip {
+    display: inline-block;
+    background: rgba(255,255,255,.16);
+    border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 8.5pt;
+    margin-right: 6px;
+  }
+
+  h2 {
+    font-size: 13pt;
+    color: var(--brand);
+    margin: 20px 0 8px 0;
+    padding-bottom: 5px;
+    border-bottom: 2px solid var(--line);
+  }
+  h2 .num {
+    display: inline-block;
+    background: var(--brand-2);
+    color: #fff;
+    width: 20px; height: 20px;
+    border-radius: 6px;
+    text-align: center;
+    line-height: 20px;
+    font-size: 9.5pt;
+    margin-right: 8px;
+    vertical-align: 2px;
+  }
+  h3 { font-size: 10.5pt; margin: 12px 0 4px 0; color: var(--ink); }
+  p { margin: 5px 0; }
+  ul { margin: 5px 0 5px 0; padding-left: 18px; }
+  li { margin: 2px 0; }
+
+  .card {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--brand-2);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin: 8px 0;
+    background: var(--soft);
+    page-break-inside: avoid;
+  }
+  .card h3 { margin-top: 0; display: flex; align-items: center; gap: 6px; }
+  .badge {
+    display: inline-block;
+    font-size: 8pt;
+    border-radius: 999px;
+    padding: 1px 8px;
+    margin-left: 6px;
+    vertical-align: 1px;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+  }
+  .b-ok { color: var(--ok); }
+  .b-warn { color: var(--warn); }
+  .b-info { color: var(--brand); }
+  .meta { color: var(--muted); font-size: 9pt; }
+  .use { margin-top: 4px; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0 4px 0;
+    font-size: 9.5pt;
+  }
+  th {
+    background: var(--brand);
+    color: #fff;
+    text-align: left;
+    padding: 6px 8px;
+    font-weight: 600;
+  }
+  td { border-bottom: 1px solid var(--line); padding: 6px 8px; vertical-align: top; }
+  tr:nth-child(even) td { background: #fafcfe; }
+
+  .cols { display: flex; gap: 12px; }
+  .cols > div { flex: 1; }
+
+  .note {
+    border: 1px solid #f0d3c4;
+    background: #fdf3ee;
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin: 10px 0;
+    page-break-inside: avoid;
+  }
+  .note strong { color: var(--warn); }
+
+  .check { list-style: none; padding-left: 0; }
+  .check li { padding-left: 20px; position: relative; margin: 4px 0; }
+  .check li::before {
+    content: "✓";
+    position: absolute; left: 0; top: 0;
+    color: var(--ok); font-weight: 700;
+  }
+
+  footer {
+    margin-top: 16px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+    color: var(--muted);
+    font-size: 8.5pt;
+  }
+  .pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="kicker">Documentación · MiDesk</div>
+  <h1>Qué puedo hacer con el VPS de los relays</h1>
+  <p>Ideas de servicios autoalojados para un servidor pequeño (1 GB de RAM, 0,5 vCPU, 5 GB de SSD),
+     ordenadas por utilidad real. Todo con software libre y sin coste añadido sobre el servidor que ya tienes.</p>
+  <div class="chips">
+    <span class="chip">Debian 12</span>
+    <span class="chip">1 GB RAM · 0,5 vCPU · 5 GB</span>
+    <span class="chip">IP 46.183.117.181</span>
+    <span class="chip">vps.movileslaguna.com</span>
+    <span class="chip">Puerto 443 · relay MiDesk</span>
+  </div>
+</div>
+
+<h2><span class="num">1</span>Los cinco usos que mejor encajan</h2>
+
+<div class="card">
+  <h3>Monitorización de tu red <span class="badge b-ok">Recomendado</span><span class="badge b-info">~150 MB</span></h3>
+  <p class="meta">Uptime Kuma</p>
+  <p class="use">Vigila desde <em>fuera</em> de casa que respondan: el relay del PC (7080), el del Zorin (7081),
+    el del VPS (443), la VPN (51821), el DDNS y tu web. Avisa a Telegram o correo cuando algo cae.</p>
+  <p class="meta">Sirve para enterarte tú antes que un cliente. Es el uso con mejor relación valor/esfuerzo.</p>
+</div>
+
+<div class="card">
+  <h3>Notificaciones push propias <span class="badge b-ok">Recomendado</span><span class="badge b-info">~50 MB</span></h3>
+  <p class="meta">ntfy</p>
+  <p class="use">Un servidor de avisos al móvil sin depender de Google ni Apple. Cualquier script hace un
+    <code>POST</code> y el aviso llega al instante: copias terminadas, sensor de casa, relay caído, etc.</p>
+  <p class="meta">Se combina de forma natural con la monitorización: Uptime Kuma detecta, ntfy avisa.</p>
+</div>
+
+<div class="card">
+  <h3>VPN de salida para redes públicas <span class="badge b-ok">Útil</span><span class="badge b-info">~30 MB</span></h3>
+  <p class="meta">WireGuard (servidor)</p>
+  <p class="use">El VPS tiene IP pública: el portátil se conecta a él y navega cifrado en hoteles,
+    aeropuertos o cafeterías. No sirve para “ocultarse”, sino para no fiarse del WiFi ajeno.</p>
+  <p class="meta">Con 0,5 vCPU el ancho de banda es limitado: bien para navegar y correo, no para vídeo pesado.</p>
+</div>
+
+<div class="card">
+  <h3>Entrada a casa sin abrir puertos <span class="badge b-warn">Según necesidad</span><span class="badge b-info">~40 MB</span></h3>
+  <p class="meta">Túnel inverso + proxy (WireGuard o SSH + Caddy/nginx)</p>
+  <p class="use">El PC abre un túnel al VPS y este publica un servicio concreto (un panel, una web de pruebas,
+    el NAS). Evita tocar los routers y funciona incluso con CGNAT o doble NAT.</p>
+  <p class="meta">Aquí conviene ser estricto: publica solo lo necesario y con autenticación.</p>
+</div>
+
+<div class="card">
+  <h3>Sincronización de configuraciones <span class="badge b-warn">Justo de disco</span><span class="badge b-info">~120 MB</span></h3>
+  <p class="meta">Syncthing</p>
+  <p class="use">Para cosas pequeñas: claves, scripts, ficheros de configuración de MiDesk o de los relays.</p>
+  <p class="meta">Con 5 GB no da para fotos, copias de seguridad ni vídeos.</p>
+</div>
+
+<h2 class="pb"><span class="num">2</span>Otros usos posibles</h2>
+
+<div class="card">
+  <h3>Bot de Telegram para casa <span class="badge b-info">~80 MB</span></h3>
+  <p class="use">Encender el PC por Wake-On-LAN, consultar si los relays están arriba, lanzar una copia o
+    pedir el estado del VPS, todo con un mensaje.</p>
+</div>
+
+<div class="card">
+  <h3>Página de estado pública <span class="badge b-info">~30 MB</span></h3>
+  <p class="use">Una web mínima que muestre si el servicio está operativo. Útil si algún día compartes MiDesk
+    con clientes y quieres que vean el estado sin preguntarte.</p>
+</div>
+
+<div class="card">
+  <h3>Pequeño repositorio Git privado <span class="badge b-warn">Ajustado</span></h3>
+  <p class="use">Gitea con uno o dos repositorios. Cabe, pero 1 GB de RAM y 5 GB de disco obligan a ir con cuidado
+    y a no guardar binarios.</p>
+</div>
+
+<div class="card">
+  <h3>Automatizaciones y tareas programadas <span class="badge b-info">~20 MB</span></h3>
+  <p class="use">Un cron que compruebe certificados, renueve DNS, haga una petición diaria o envíe el resumen
+    de estado por la mañana.</p>
+</div>
+
+<h2><span class="num">3</span>Lo que <em>no</em> conviene poner aquí</h2>
+
+<table>
+  <tr><th>Servicio</th><th>Por qué no</th></tr>
+  <tr><td>Almacenamiento o copias de seguridad</td><td>5 GB se llenan solos; para eso hay almacenamiento objeto barato.</td></tr>
+  <tr><td>Servidor de correo</td><td>El puerto 25 suele estar bloqueado y la reputación de una IP nueva es un problema.</td></tr>
+  <tr><td>Bases de datos grandes o Git con muchos repos</td><td>0,5 vCPU y 5 GB no dan para cargas sostenidas.</td></tr>
+  <tr><td>Gestor de contraseñas expuesto</td><td>Solo si lo vas a mantener actualizado; si no, es un riesgo innecesario.</td></tr>
+  <tr><td>Servicios con muchas dependencias</td><td>Más superficie de ataque y más consumo de disco en actualizaciones.</td></tr>
+</table>
+
+<h2><span class="num">4</span>Reglas de seguridad para cualquier servicio</h2>
+
+<ul class="check">
+  <li>Firewall cerrado por defecto: abre solo los puertos que uses (hoy: 22 y 443).</li>
+  <li>Un servicio por función, con su usuario sin privilegios y <code>systemd</code> con <code>Restart=always</code>.</li>
+  <li>Actualizaciones automáticas de seguridad activadas (<code>unattended-upgrades</code>).</li>
+  <li>Acceso por clave SSH; la contraseña de root solo como rescate.</li>
+  <li>Nada de tokens con permisos amplios dentro del VPS (por ejemplo, el de Cloudflare).</li>
+  <li>Lo que publiques queda visible en internet: si no lo usarás, no lo dejes escuchando.</li>
+</ul>
+
+<div class="note">
+  <strong>Recuerda:</strong> mientras el VPS esté <em>archivado</em> solo se factura el disco (≈0,50 €/mes),
+  pero <strong>ninguno de estos servicios estará disponible</strong>: archivado significa apagado.
+  Para tenerlos activos hay que desarchivarlo (unos minutos) y volver a añadir el relay en MiDesk.
+</div>
+
+<h2><span class="num">5</span>Estado actual del VPS</h2>
+
+<table>
+  <tr><th>Elemento</th><th>Valor</th></tr>
+  <tr><td>Proveedor</td><td>Clouding.io · Debian 12 · 1 GB / 0,5 vCPU / 5 GB</td></tr>
+  <tr><td>IP pública</td><td>46.183.117.181 (se conserva al archivar)</td></tr>
+  <tr><td>Nombre DNS</td><td>vps.movileslaguna.com (registro A, sin proxy)</td></tr>
+  <tr><td>Relay MiDesk</td><td>Puerto 443 · servicio <code>midesk-relay</code> (usuario <code>midesk</code>)</td></tr>
+  <tr><td>Gestión desde MiDesk</td><td>Ajustes → Conexión → Relay del VPS (marcar, archivar, desarchivar)</td></tr>
+  <tr><td>Gestión por consola</td><td><code>vps-relay.ps1 status | on | off</code></td></tr>
+</table>
+
+<footer>
+  Documento generado como referencia personal. Servicios y cifras de memoria son orientativos:
+  conviene comprobarlos al instalar cada uno.
+</footer>
+
+</body>
+</html>
