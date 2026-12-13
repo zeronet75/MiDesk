@@ -206,6 +206,13 @@ core.autocrlf=true. No hay nada que reescribir.
     Verificado con un relay muerto de prueba (`127.0.0.1:9`): 13 intentos en 45 s → 2 líneas.
   - El cierre normal de un cliente SOCKS ya no escribe «Unable to read…».
   - Nota de Ajustes corregida: la casilla del VPS se aplica al momento.
+- **Impresora virtual (sin driver)**: Ajustes → Impresora permite vigilar una carpeta durante
+  la sesión; cada PDF/imagen/documento que aparezca se envía al host con `SendFile(print)` y
+  allí se imprime en su impresora. Los enviados se mueven a `Enviados`. Un `FileSystemWatcher`
+  con espera de estabilidad evita enviar ficheros a medio escribir. Probado con tests
+  (`PrintBridgeTests`: filtro por extensión, exclusión de `Enviados` y envío + movimiento real).
+  Requiere el permiso «Permitir imprimir» en el host. No es un driver: se apoya en
+  «Microsoft Print to PDF» (o cualquier impresora que guarde en disco).
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta

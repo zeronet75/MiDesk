@@ -562,8 +562,25 @@ public partial class SettingsWindow : Window
     private void BuildPrinter()
     {
         PageTitle("Impresora");
-        Section("Trabajos de impresión");
-        Note("La impresora remota (AnyDesk Printer) no está disponible en esta versión.");
+        Section("Impresora virtual (carpeta vigilada)");
+        Check("Enviar a imprimir lo que aparezca en la carpeta durante la sesión",
+            () => _cfg.PrintWatchEnabled, v => _cfg.PrintWatchEnabled = v);
+        Text("Carpeta", () => _cfg.PrintWatchFolder, v => _cfg.PrintWatchFolder = v.Trim());
+        Button("Elegir carpeta…", () =>
+        {
+            using var dlg = new WinForms.FolderBrowserDialog();
+            if (dlg.ShowDialog() == WinForms.DialogResult.OK)
+            {
+                _cfg.PrintWatchFolder = dlg.SelectedPath;
+                _cfg.PrintWatchEnabled = true;
+                Rebuild();
+            }
+        });
+        Note("No necesita instalar ningún driver. Configure «Microsoft Print to PDF» (o cualquier " +
+             "impresora que guarde en disco) para que guarde en esa carpeta: MiDesk enviará cada " +
+             "documento al equipo remoto y allí se imprimirá en su impresora predeterminada. " +
+             "Los enviados se mueven a la subcarpeta «Enviados». El host debe conceder el permiso " +
+             "«Permitir imprimir».");
     }
 
     private void BuildAccount()

@@ -18,6 +18,9 @@ public sealed class AppConfig
     /// <summary>Relay de respaldo en VPS gestionado con la API de Clouding.</summary>
     public string VpsRelay { get; set; } = "46.183.117.181:443";
     public string VpsServerName { get; set; } = "midesk-relay-01";
+    /// <summary>«Impresora virtual»: carpeta vigilada durante la sesión.</summary>
+    public bool PrintWatchEnabled { get; set; }
+    public string PrintWatchFolder { get; set; } = "";
 
     public string Theme { get; set; } = "oscuro";
     public string Language { get; set; } = "es";

@@ -100,6 +100,7 @@ public partial class SessionWindow : Window
             }
 
             if (ConfigStore.Config.RecordOutgoing) ToggleRecording();
+            StartPrintBridge();
         };
         Closing += (_, _) =>
         {
@@ -813,6 +814,27 @@ public partial class SessionWindow : Window
             "MiDesk");
     }
 
+    private PrintBridge? _printBridge;
+
+    /// <summary>Envía a imprimir lo que aparezca en la carpeta vigilada (impresora virtual).</summary>
+    private void StartPrintBridge()
+    {
+        var folder = ConfigStore.Config.PrintWatchFolder;
+        if (!ConfigStore.Config.PrintWatchEnabled || string.IsNullOrWhiteSpace(folder)) return;
+
+        try
+        {
+            var bridge = new PrintBridge(folder, path => _guest.SendFile(path, print: true));
+            bridge.Status += message => Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message));
+            bridge.Start();
+            _printBridge = bridge;
+        }
+        catch (Exception ex)
+        {
+            Ui.Status(StatusText, "Impresora virtual: " + ex.Message);
+        }
+    }
+
     private void OnSocksStatus(string message) =>
         Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message));
 
@@ -944,6 +966,9 @@ public partial class SessionWindow : Window
             await _socks.DisposeAsync();
             _socks = null;
         }
+
+        _printBridge?.Dispose();
+        _printBridge = null;
 
         // Avisa al host de que el cierre es voluntario (no una caída de red).
         if (_userClosing)
