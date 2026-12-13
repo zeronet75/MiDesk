@@ -180,14 +180,14 @@ public partial class SettingsWindow : Window
              "El resto de equipos deben añadir este relay en «Relays adicionales» con el formato " +
              "host:puerto. Si este equipo se apaga, los demás caen al siguiente relay de su lista.");
 
-        if (_cfg.ShareRelay)
-        {
-            var publicIp = _cfg.P2pPublicIp;
-            var endpoint = string.IsNullOrWhiteSpace(publicIp)
-                ? $"{NetUtil.LocalIPv4()}:{_cfg.ShareRelayPort}"
-                : $"{publicIp}:{_cfg.ShareRelayPort}";
-            Note("Endpoint para tus contactos: " + endpoint);
-        }
+        // Endpoint público para los contactos: si el puerto compartido es el del relay
+        // configurado, el nombre del relay ya es la dirección pública (DDNS o IP fija).
+        var shareHost = !string.IsNullOrWhiteSpace(_cfg.P2pPublicIp)
+            ? _cfg.P2pPublicIp
+            : !string.IsNullOrWhiteSpace(_cfg.RelayHost) && _cfg.ShareRelayPort == _cfg.RelayPort
+                ? _cfg.RelayHost
+                : NetUtil.LocalIPv4();
+        Note("Endpoint para sus contactos: " + $"{shareHost}:{_cfg.ShareRelayPort}");
 
         Section("HTTP-Proxy");
         Combo("Modo de proxy", ProxyItems,
