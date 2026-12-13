@@ -195,6 +195,10 @@ core.autocrlf=true. No hay nada que reescribir.
   Al marcar la casilla o al archivar/desarchivar, el pool de relays se recarga **sin reiniciar**
   la app. Verificado en la UI: archivar → `Archived/Shutdown`, casilla apagada y relays
   7080/7081; desarchivar → `Active/Running`, casilla encendida y 443 conectado.
+- **Nombre DNS para el relay del VPS**: `vps.movileslaguna.com` → A `46.183.117.181`
+  (Cloudflare, sin proxy, TTL 120). Como el VPS tiene IP fija no hace falta cliente DDNS:
+  basta el registro A (la IP se conserva al archivar). PC y portátil usan ya
+  `vps.movileslaguna.com:443` y conectan por nombre.
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta

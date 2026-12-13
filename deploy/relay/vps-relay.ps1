@@ -17,7 +17,7 @@ param(
     [ValidateSet('status', 'on', 'off')]
     [string]$Action = 'status',
 
-    [string]$Endpoint = '46.183.117.181:443',
+    [string]$Endpoint = 'vps.movileslaguna.com:443',
     [string]$ServerName = 'midesk-relay-01',
     [switch]$SkipCloud
 )
