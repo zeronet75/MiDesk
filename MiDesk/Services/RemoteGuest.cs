@@ -27,6 +27,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action<string, string>? TunnelError;
     public event Action<string, byte[]>? TunnelData;
     public event Action<string>? TunnelClosed;
+    public event Action<WgReplyMsg>? WgReplied;
     public event Action<string>? ReverseTunnelConnectionReceived;
     public event Action<string, string>? ReverseTunnelError;
     public event Action<string>? ShellOutput;
@@ -192,6 +193,12 @@ public sealed class RemoteGuest : IAsyncDisposable
                         if (message is not null) TunnelClosed?.Invoke(message.Id);
                         break;
                     }
+                    case "wg_reply":
+                    {
+                        var message = env.Get<WgReplyMsg>();
+                        if (message is not null) WgReplied?.Invoke(message);
+                        break;
+                    }
                     case "rtunnel_conn":
                     {
                         var message = env.Get<TunnelIdMsg>();
@@ -310,6 +317,9 @@ public sealed class RemoteGuest : IAsyncDisposable
 
     public Task SendTunnelClose(string id) =>
         SendAsync("tunnel_close", new TunnelIdMsg { Id = id });
+
+    public Task SendWgRequest(string publicKey, int port) =>
+        SendAsync("wg_request", new WgRequestMsg { PublicKey = publicKey, Port = port });
 
     public Task SendReverseTunnelStart(string id, int listenPort) =>
         SendAsync("rtunnel_start", new ReverseTunnelStartMsg { Id = id, ListenPort = listenPort });

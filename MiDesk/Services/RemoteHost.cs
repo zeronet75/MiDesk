@@ -23,6 +23,18 @@ public sealed class TunnelOpenMsg
 }
 public sealed class TunnelIdMsg { public string Id { get; set; } = ""; }
 public sealed class TunnelDataMsg { public string Id { get; set; } = ""; }
+public sealed class WgRequestMsg
+{
+    public string PublicKey { get; set; } = "";
+    public int Port { get; set; } = 51821;
+}
+public sealed class WgReplyMsg
+{
+    public string PublicKey { get; set; } = "";
+    public string Endpoint { get; set; } = "";
+    public int Port { get; set; }
+    public string Error { get; set; } = "";
+}
 public sealed class TunnelErrorMsg
 {
     public string Id { get; set; } = "";
@@ -759,6 +771,46 @@ public sealed class RemoteHost : IAsyncDisposable
                             if (tunnels.TryRemove(stop.Id, out var client))
                             {
                                 try { client.Dispose(); } catch { }
+                            }
+                            break;
+                        }
+                        case "wg_request":
+                        {
+                            var request = env.Get<WgRequestMsg>();
+                            if (request is null || string.IsNullOrWhiteSpace(request.PublicKey))
+                                break;
+
+                            if (!perms.Vpn)
+                            {
+                                await SendAsync("wg_reply",
+                                    new WgReplyMsg { Error = "permiso de VPN no concedido" });
+                                break;
+                            }
+                            if (!WireGuardService.IsInstalled)
+                            {
+                                await SendAsync("wg_reply",
+                                    new WgReplyMsg { Error = "WireGuard no está instalado en este equipo" });
+                                break;
+                            }
+
+                            try
+                            {
+                                var port = request.Port is > 0 and < 65536
+                                    ? request.Port
+                                    : WireGuardService.DefaultPort;
+                                var hostKey = await Task.Run(() =>
+                                    WireGuardService.ConfigureHost(port, request.PublicKey));
+                                var endpoint = string.IsNullOrWhiteSpace(_config.P2pPublicIp)
+                                    ? NetUtil.LocalIPv4()
+                                    : _config.P2pPublicIp;
+                                Log.Write($"VPN: túnel WireGuard preparado (10.9.0.1:{port}).");
+                                await SendAsync("wg_reply",
+                                    new WgReplyMsg { PublicKey = hostKey, Endpoint = endpoint, Port = port });
+                            }
+                            catch (Exception ex)
+                            {
+                                Log.Write("VPN: " + ex.Message);
+                                await SendAsync("wg_reply", new WgReplyMsg { Error = ex.Message });
                             }
                             break;
                         }

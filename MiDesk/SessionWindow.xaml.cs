@@ -464,7 +464,9 @@ public partial class SessionWindow : Window
         ("Limpiar pizarra", ClearWhiteboard),
         ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
         ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false)),
-        ("Proxy SOCKS5 (VPN de aplicaciones)", ToggleSocks));
+        ("Proxy SOCKS5 (VPN de aplicaciones)", ToggleSocks),
+        ("VPN WireGuard (red del host)", StartWireGuardVpn),
+        ("Quitar VPN WireGuard", RemoveWireGuardVpn));
 
     private void Monitors_Click(object sender, RoutedEventArgs e)
     {
@@ -811,6 +813,75 @@ public partial class SessionWindow : Window
 
     private void OnSocksStatus(string message) =>
         Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message));
+
+    /// <summary>Pide al host un túnel WireGuard y deja el invitado dentro de su red (10.9.0.x).</summary>
+    private async void StartWireGuardVpn()
+    {
+        if (!WireGuardService.IsInstalled)
+        {
+            Ui.Alert(this, "WireGuard no está instalado en este equipo.\n\n" +
+                "Instálelo desde wireguard.com y vuelva a intentarlo.",
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (WireGuardService.IsRunning)
+        {
+            Ui.Alert(this, "El túnel VPN ya está activo (10.9.0.2 → 10.9.0.1).",
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var reply = new TaskCompletionSource<WgReplyMsg>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnReply(WgReplyMsg message) => reply.TrySetResult(message);
+        _guest.WgReplied += OnReply;
+        Ui.Status(StatusText, "Preparando VPN WireGuard…");
+        try
+        {
+            var keys = await Task.Run(WireGuardService.NewKeyPair);
+            await _guest.SendWgRequest(keys.PublicKey, WireGuardService.DefaultPort);
+            var answer = await reply.Task.WaitAsync(TimeSpan.FromSeconds(180));
+            if (answer.Error.Length > 0)
+                throw new InvalidOperationException(answer.Error);
+
+            await Task.Run(() => WireGuardService.ConfigureGuest(
+                answer.PublicKey, answer.Endpoint, answer.Port, keys.PrivateKey));
+
+            Ui.Status(StatusText, "VPN WireGuard activa.");
+            Ui.Alert(this, "VPN activa: este equipo es 10.9.0.2 y el host 10.9.0.1.\n\n" +
+                "Pruebe con: ping 10.9.0.1\n\n" +
+                "Se retira desde «Acciones → Quitar VPN WireGuard».",
+                "MiDesk");
+        }
+        catch (OperationCanceledException)
+        {
+            Ui.Alert(this, "No se pudo completar la VPN: se canceló el permiso de administrador.",
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            Ui.Status(StatusText, "VPN WireGuard falló.");
+            Ui.Alert(this, "No se pudo activar la VPN WireGuard:\n\n" + ex.Message,
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _guest.WgReplied -= OnReply;
+        }
+    }
+
+    private void RemoveWireGuardVpn()
+    {
+        try
+        {
+            WireGuardService.Remove();
+            Ui.Status(StatusText, "VPN WireGuard retirada.");
+        }
+        catch (Exception ex)
+        {
+            Ui.Alert(this, "No se pudo retirar el túnel:\n\n" + ex.Message,
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     private void NotAvailable(string feature) =>
         Ui.Alert(this, LocalizationService.Format("«{0}» no está disponible en esta versión de MiDesk.",
