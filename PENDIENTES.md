@@ -225,3 +225,47 @@ core.autocrlf=true. No hay nada que reescribir.
 4. **Cliente para Ubuntu**: la UI es WPF, así que no es un simple recompilado;
    el relay ya es portable y el protocolo está separado de la UI.
 5. Documentación: esta sección sustituye a la nota de git del 12 (ya no aplica).
+---
+
+## Pendiente de infraestructura: dejar un solo NAT (Livebox)
+
+**Objetivo**: eliminar el doble NAT (Livebox → Xiaomi). El Xiaomi pasaría a ser punto de acceso
+y conmutador; solo la Livebox enrutaría. Ventajas: el P2P deja de tropezar con dos NAT, una sola
+lista de puertos y un salto menos en VPN y relay.
+
+### Pasos (los físicos los hace el usuario)
+
+1. Cable de un puerto **LAN de la Livebox** a un puerto **LAN del Xiaomi** (nunca al WAN).
+2. En el Xiaomi: **desactivar su DHCP** y asignarle una IP de la red de la Livebox fuera del rango
+   DHCP (por ejemplo `192.168.1.2`). Si el modelo lo permite, modo **punto de acceso**.
+3. Comprobar que los equipos reciben IP `192.168.1.x` de la Livebox.
+
+### Reglas que hay que rehacer después
+
+| Regla | Antes (destino) | Después (destino) |
+|---|---|---|
+| 7075 TCP · P2P | 192.168.1.11 (Xiaomi) | IP nueva del PC |
+| 51821 UDP · VPN | 192.168.1.11 (Xiaomi) | IP nueva del PC |
+| 7080 TCP · relay del PC | 192.168.1.11 (Xiaomi) | IP nueva del PC |
+| 7081 TCP · relay del Zorin | 192.168.1.11 (Xiaomi) | IP nueva del Zorin |
+
+El DDNS y la IP pública no cambian; en MiDesk no hay que tocar relays.
+
+### Riesgos
+
+- Corte breve de la red local durante el cambio.
+- Si queda el DHCP del Xiaomi activo, aparecen dos DHCP y cortes intermitentes.
+- Las IPs cambian: hay que actualizar las cuatro reglas de arriba.
+- Si algo falla, hay que resolverlo delante de los equipos (no por remoto).
+
+### Verificación tras el cambio
+
+1. `Test-NetConnection` a 7075 y 7081 desde fuera (o el comprobador de puertos).
+2. VPN: handshake y `ping 10.9.0.2` con el portátil en datos móviles.
+3. Sesión por ID desde el portátil: debe salir **P2P directo** en el registro del PC.
+4. Comprobar que el relay del Zorin sigue registrando y que el del PC también.
+
+### Qué queda de mi parte cuando esté hecho
+
+Actualizar las cuatro reglas en la Livebox, indicar la IP nueva de cada equipo y repetir las
+pruebas de arriba. Documentar el resultado en esta misma sección.
