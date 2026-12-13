@@ -110,6 +110,10 @@ core.autocrlf=true. No hay nada que reescribir.
     ahora la ventana es de 150 s (`RemoteHost.HandleStreamAsync`);
   - el sondeo P2P y el relay pedían contraseña y 2FA **dos veces**; ahora se memorizan
     por intento de conexión (`MainWindow.ConnectAsync`).
+- **«Compartir este equipo como relay» (opt-in) probado**: la casilla persiste tras reiniciar
+  y el endpoint que muestra es `midesk.movileslaguna.com:7080` (antes enseñaba la IP local).
+  El relay del PC ya empareja sesiones reales (la del 2FA se enrutó por `MiDeskRelay`).
+  La casilla no arranca nada: el servicio del relay va aparte (`MiDeskRelay`).
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
   Cierre voluntario por `bye` para no reconectar.
@@ -120,9 +124,8 @@ core.autocrlf=true. No hay nada que reescribir.
 
 ### Pendiente
 
-1. **"Compartir equipo como relay" (opt-in)**: la casilla existe; sin probar.
-2. **Acceso desatendido en el PC**: el PC sigue pidiendo aceptar.
-3. **P2P UDP (hole punching)**: bloqueado por NAT simétrico.
-4. **VPN e impresora virtual**: sin implementar (la impresión de archivos sí funciona).
-5. **Portabilidad a Ubuntu** del cliente (el relay ya es portable).
-6. Documentación: esta sección sustituye a la nota de git del 12 (ya no aplica).
+1. **Acceso desatendido en el PC**: el PC sigue pidiendo aceptar.
+2. **P2P UDP (hole punching)**: bloqueado por NAT simétrico.
+3. **VPN e impresora virtual**: sin implementar (la impresión de archivos sí funciona).
+4. **Portabilidad a Ubuntu** del cliente (el relay ya es portable).
+5. Documentación: esta sección sustituye a la nota de git del 12 (ya no aplica).
