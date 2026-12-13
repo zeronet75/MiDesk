@@ -170,6 +170,13 @@ core.autocrlf=true. No hay nada que reescribir.
   (`[REG] 273610213`). Clave SSH: `%USERPROFILE%\.ssh\clouding_midesk_rsa` (root).
   **Falta añadirlo en el portátil**: Ajustes → Conexión → Relays adicionales →
   `midesk.movileslaguna.com:7081, 46.183.117.181:443`.
+- **Relay del VPS: activar/desactivar sin tocar los demás**. `deploy/relay/vps-relay.ps1`
+  (también va en el paquete, raíz): `status` muestra los relays; `off` quita solo
+  `46.183.117.181:443`; `on` lo vuelve a poner. Para MiDesk, escribe `config.json`
+  (parando y reiniciando la app) y **no toca** el relay del PC (7080) ni el del Zorin (7081).
+  Probado en el PC: `off` → solo 7081; `on` → 7081 + VPS, y los tres relays conectados.
+  Uso previsto: `off` al archivar el VPS (evita perder 4 s por relay muerto) y `on` al
+  desarchivarlo. Hay que ejecutarlo en cada equipo.
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
