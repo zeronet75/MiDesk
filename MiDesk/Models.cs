@@ -13,6 +13,8 @@ public sealed class AppConfig
     public string TwoFactorSecret { get; set; } = "";
     public int ListenPort { get; set; } = 7070;
     public int DiscoveryPort { get; set; } = 7071;
+    /// <summary>Puerto local del proxy SOCKS5 de la sesión (VPN de aplicaciones).</summary>
+    public int SocksPort { get; set; } = 1080;
 
     public string Theme { get; set; } = "oscuro";
     public string Language { get; set; } = "es";

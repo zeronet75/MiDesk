@@ -464,7 +464,7 @@ public partial class SessionWindow : Window
         ("Limpiar pizarra", ClearWhiteboard),
         ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
         ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false)),
-        ("VPN", () => NotAvailable("VPN")));
+        ("Proxy SOCKS5 (VPN de aplicaciones)", ToggleSocks));
 
     private void Monitors_Click(object sender, RoutedEventArgs e)
     {
@@ -771,6 +771,47 @@ public partial class SessionWindow : Window
         window.Show();
     }
 
+    private SocksProxy? _socks;
+
+    /// <summary>Proxy SOCKS5 local que envía el tráfico por el túnel de la sesión.</summary>
+    private async void ToggleSocks()
+    {
+        if (_socks is not null)
+        {
+            _socks.Status -= OnSocksStatus;
+            await _socks.DisposeAsync();
+            _socks = null;
+            Ui.Status(StatusText, "Proxy SOCKS5 detenido.");
+            return;
+        }
+
+        var proxy = new SocksProxy(_guest, ConfigStore.Config.SocksPort);
+        proxy.Status += OnSocksStatus;
+        try
+        {
+            proxy.Start();
+        }
+        catch (Exception ex)
+        {
+            proxy.Status -= OnSocksStatus;
+            await proxy.DisposeAsync();
+            Ui.Alert(this, "No se pudo abrir el proxy SOCKS5 en 127.0.0.1:" +
+                ConfigStore.Config.SocksPort + "\n\n" + ex.Message,
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _socks = proxy;
+        Ui.Alert(this, "Proxy SOCKS5 activo en 127.0.0.1:" + proxy.BoundPort +
+            ".\n\nConfigure el programa que quiera usar (navegador, correo...) con proxy " +
+            "SOCKS5 en esa dirección. El tráfico saldrá por el equipo remoto y viajará " +
+            "cifrado dentro de la sesión.",
+            "MiDesk");
+    }
+
+    private void OnSocksStatus(string message) =>
+        Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message));
+
     private void NotAvailable(string feature) =>
         Ui.Alert(this, LocalizationService.Format("«{0}» no está disponible en esta versión de MiDesk.",
                 LocalizationService.T(feature)),
@@ -823,6 +864,13 @@ public partial class SessionWindow : Window
     {
         _clipTimer.Stop();
         _statusTimer.Stop();
+
+        if (_socks is not null)
+        {
+            _socks.Status -= OnSocksStatus;
+            await _socks.DisposeAsync();
+            _socks = null;
+        }
 
         // Avisa al host de que el cierre es voluntario (no una caída de red).
         if (_userClosing)

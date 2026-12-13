@@ -112,6 +112,8 @@ public static class LocalizationService
         ["Solicitud de conexión entrante"] = "Incoming connection request",
         ["Teclado ▾"] = "Keyboard ▾",
         ["Túnel TCP"] = "TCP tunnel",
+        ["Proxy SOCKS5 (VPN de aplicaciones)"] = "SOCKS5 proxy (application VPN)",
+        ["Puerto del proxy SOCKS5 de la sesión"] = "Session SOCKS5 proxy port",
         ["Vista ▾"] = "View ▾",
 
         // Ajustes

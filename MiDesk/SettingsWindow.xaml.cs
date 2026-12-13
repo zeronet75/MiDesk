@@ -316,6 +316,12 @@ public partial class SettingsWindow : Window
             v => _cfg.AccessMode = v.StartsWith("Rechazar") ? "never" : v.StartsWith("Solo") ? "visible" : "always");
 
         Section("Sesión");
+        Text("Puerto del proxy SOCKS5 de la sesión", () => _cfg.SocksPort.ToString(),
+            v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.SocksPort = p; });
+        Note("Con una sesión abierta, «Acciones → Proxy SOCKS5» levanta un proxy local " +
+             "(solo 127.0.0.1) que envía el tráfico del programa que lo use por el túnel " +
+             "cifrado hasta la red del otro equipo. No es una VPN de nivel IP: no instala " +
+             "adaptadores ni cambia rutas. Necesita el permiso «Permitir crear túneles TCP».");
         Check("Bloquear el puesto de trabajo al finalizar la sesión",
             () => _cfg.LockAtEnd, v => _cfg.LockAtEnd = v);
         Check("Iniciar MiDesk con Windows", () => _cfg.StartWithWindows, value =>
