@@ -229,17 +229,36 @@ public sealed class RemoteHost : IAsyncDisposable
     public void Start()
     {
         _cts = new CancellationTokenSource();
-        _listener = new TcpListener(IPAddress.Any, _config.ListenPort);
-        try
+        // El puerto puede estar todavía en manos de la instancia anterior al reiniciar:
+        // se reintenta en segundo plano en vez de quedarse sin escuchar.
+        _ = Task.Run(() => StartListenerAsync(_cts.Token));
+    }
+
+    private async Task StartListenerAsync(CancellationToken ct)
+    {
+        const int attempts = 5;
+        for (var attempt = 1; attempt <= attempts && !ct.IsCancellationRequested; attempt++)
         {
-            _listener.Start();
-            _acceptTask = Task.Run(() => AcceptLoopAsync(_cts.Token));
-            Log.Write($"Host escuchando en {_config.ListenPort}");
+            var listener = new TcpListener(IPAddress.Any, _config.ListenPort);
+            try
+            {
+                listener.Start();
+                _listener = listener;
+                _acceptTask = Task.Run(() => AcceptLoopAsync(ct), ct);
+                Log.Write($"Host escuchando en {_config.ListenPort}");
+                return;
+            }
+            catch (Exception ex)
+            {
+                try { listener.Stop(); } catch { }
+                Log.Write($"No se pudo abrir el puerto {_config.ListenPort} " +
+                          $"(intento {attempt}/{attempts}): {ex.Message}");
+                try { await Task.Delay(1000, ct); }
+                catch (OperationCanceledException) { return; }
+            }
         }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudo abrir el puerto: " + ex.Message);
-        }
+
+        Log.Write($"Host sin escuchar: el puerto {_config.ListenPort} sigue ocupado.");
     }
 
     private async Task AcceptLoopAsync(CancellationToken ct)

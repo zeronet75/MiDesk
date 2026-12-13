@@ -177,6 +177,10 @@ core.autocrlf=true. No hay nada que reescribir.
   Probado en el PC: `off` → solo 7081; `on` → 7081 + VPS, y los tres relays conectados.
   Uso previsto: `off` al archivar el VPS (evita perder 4 s por relay muerto) y `on` al
   desarchivarlo. Hay que ejecutarlo en cada equipo.
+- **Puerto del host con reintento**: si el 7075 sigue ocupado por la instancia anterior,
+  MiDesk reintenta 5 veces (1 s entre intentos) en segundo plano en vez de quedarse sin
+  escuchar. Verificado en el PC ocupando el puerto a propósito: intentos 1-4 fallidos,
+  al 5.º `Host escuchando en 7075`. El túnel WireGuard huérfano del PC se retiró.
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
