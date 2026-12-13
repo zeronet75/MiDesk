@@ -110,11 +110,22 @@ public sealed class RelayPool : IAsyncDisposable
     private IEnumerable<RelayClient> Ordered() =>
         _clients.Where(c => c.Enabled).OrderByDescending(c => c.Connected);
 
+    /// <summary>
+    /// Relays que merece la pena intentar: si alguno tiene la conexión de control
+    /// abierta, los caídos se omiten (no se espera el tiempo de espera por ellos).
+    /// </summary>
+    private List<RelayClient> ForAttempt()
+    {
+        var enabled = Ordered().ToList();
+        var connected = enabled.Where(c => c.Connected).ToList();
+        return connected.Count > 0 ? connected : enabled;
+    }
+
     /// <summary>Empareja contra el ID probando todos los relays en orden.</summary>
     public async Task<(Stream Stream, string Fingerprint)> ConnectAsync(string id, CancellationToken ct)
     {
         Exception? last = null;
-        foreach (var c in Ordered())
+        foreach (var c in ForAttempt())
         {
             // Si un relay no responde (caído o inalcanzable), no se espera al
             // timeout del socket: se pasa al siguiente en pocos segundos.
@@ -140,7 +151,7 @@ public sealed class RelayPool : IAsyncDisposable
     /// <summary>Primer endpoint directo publicado por cualquiera de los relays.</summary>
     public async Task<P2pCandidate?> GetCandidateAsync(string id, CancellationToken ct)
     {
-        foreach (var c in Ordered())
+        foreach (var c in ForAttempt())
         {
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
             attempt.CancelAfter(PerRelayTimeout);

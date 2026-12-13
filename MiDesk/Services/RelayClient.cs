@@ -13,6 +13,7 @@ public sealed class RelayClient : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private int _status;
+    private int _failures;
 
     public RelayClient(AppConfig config, Func<Stream, string, Task> onIncoming)
     {
@@ -65,6 +66,7 @@ public sealed class RelayClient : IAsyncDisposable
                 await NetUtil.WriteLineAsync(s,
                     $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}", ct);
                 SetStatus(true);
+                _failures = 0;
                 Log.Write($"Relay conectado ({Endpoint}) como {_config.Id}");
 
                 while (!ct.IsCancellationRequested)
@@ -77,8 +79,13 @@ public sealed class RelayClient : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                // Sin conexión no se anota cada intento: el primero y luego cada 10.
                 if (!ct.IsCancellationRequested)
-                    Log.Write("Relay: " + ex.Message);
+                {
+                    _failures++;
+                    if (_failures == 1 || _failures % 10 == 0)
+                        Log.Write($"Relay {Endpoint}: sin conexión (intento {_failures}): {ex.Message}");
+                }
             }
             finally
             {

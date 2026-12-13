@@ -170,7 +170,8 @@ public partial class SettingsWindow : Window
         Check("Usar relay cuando el equipo no esté en la red local", () => _cfg.UseRelay, v => _cfg.UseRelay = v);
         Note("El relay permite conectar dos equipos por ID a través de internet. " +
              "El equipo se registra en el relay principal y en los adicionales; al conectar se " +
-             "prueba cada uno hasta encontrar al otro equipo. Reinicie MiDesk tras cambiarlos.");
+             "prueba cada uno hasta encontrar al otro equipo. La casilla del VPS se aplica al momento; " +
+             "si edita la lista a mano, reinicie MiDesk.");
 
         Check("Compartir este equipo como relay para mis contactos", () => _cfg.ShareRelay,
             v => _cfg.ShareRelay = v);

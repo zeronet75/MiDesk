@@ -199,6 +199,13 @@ core.autocrlf=true. No hay nada que reescribir.
   (Cloudflare, sin proxy, TTL 120). Como el VPS tiene IP fija no hace falta cliente DDNS:
   basta el registro A (la IP se conserva al archivar). PC y portátil usan ya
   `vps.movileslaguna.com:443` y conectan por nombre.
+- **Detalles pequeños**:
+  - Los relays caídos se omiten al conectar si alguno tiene la conexión de control
+    abierta (antes se esperaban hasta 4 s por cada uno). `RelayPool.ForAttempt`.
+  - El registro ya no anota cada intento fallido: el primero y luego cada 10.
+    Verificado con un relay muerto de prueba (`127.0.0.1:9`): 13 intentos en 45 s → 2 líneas.
+  - El cierre normal de un cliente SOCKS ya no escribe «Unable to read…».
+  - Nota de Ajustes corregida: la casilla del VPS se aplica al momento.
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta

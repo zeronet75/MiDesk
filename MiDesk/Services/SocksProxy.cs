@@ -122,6 +122,7 @@ public sealed class SocksProxy : IAsyncDisposable
             }
         }
         catch (OperationCanceledException) { }
+        catch (IOException) { } // el cliente cerró: es lo normal
         catch (Exception ex) { Log.Write("SOCKS cliente: " + ex.Message); }
         finally
         {
