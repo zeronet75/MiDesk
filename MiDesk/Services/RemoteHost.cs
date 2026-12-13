@@ -800,9 +800,15 @@ public sealed class RemoteHost : IAsyncDisposable
                                     : WireGuardService.DefaultPort;
                                 var hostKey = await Task.Run(() =>
                                     WireGuardService.ConfigureHost(port, request.PublicKey));
-                                var endpoint = string.IsNullOrWhiteSpace(_config.P2pPublicIp)
-                                    ? NetUtil.LocalIPv4()
-                                    : _config.P2pPublicIp;
+                                // Endpoint público: IP fija si está configurada; si no, el nombre
+                                // del relay (DDNS) cuando es un nombre; si no, la IP local.
+                                var endpoint = !string.IsNullOrWhiteSpace(_config.P2pPublicIp)
+                                    ? _config.P2pPublicIp
+                                    : !string.IsNullOrWhiteSpace(_config.RelayHost) &&
+                                      !_config.RelayHost.All(char.IsDigit) &&
+                                      !_config.RelayHost.Contains(':')
+                                        ? _config.RelayHost
+                                        : NetUtil.LocalIPv4();
                                 Log.Write($"VPN: túnel WireGuard preparado (10.9.0.1:{port}).");
                                 await SendAsync("wg_reply",
                                     new WgReplyMsg { PublicKey = hostKey, Endpoint = endpoint, Port = port });
