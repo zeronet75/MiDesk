@@ -267,8 +267,9 @@ public sealed class RemoteHost : IAsyncDisposable
             stream = await SecureTransport.ServerAsync(stream, tlsCts.Token);
         }
 
-        // Ventana para el handshake; se desactiva antes de esperar la aceptación del usuario.
-        cts.CancelAfter(TimeSpan.FromSeconds(15));
+        // Ventana para el handshake; incluye los diálogos de contraseña y 2FA del invitado,
+        // por eso debe ser amplia (el invitado espera hasta 120 s a que el host acepte).
+        cts.CancelAfter(TimeSpan.FromSeconds(150));
 
         var hello = await Protocol.ReceiveAsync(stream, cts.Token);
         if (hello.Type != "hello")
