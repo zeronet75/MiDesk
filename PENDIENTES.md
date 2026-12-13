@@ -140,6 +140,15 @@ core.autocrlf=true. No hay nada que reescribir.
   instalado (1.1.1, MSI firmado por WireGuard LLC).
   Verificado en real: túnel arriba en 24 s, `ping 10.9.0.1` 4/4 (2-4 ms) y handshake activo.
   Los túneles manuales de prueba (`midesk-pc`/`midesk-lap`, 10.8.0.x) se retiraron.
+- **Caminos límite comprobados**:
+  - *Sesión fuera de la LAN*: el PC conectó al portátil por el relay (`CONNECT 536213629`)
+    y abrió sesión. Ojo: el portátil seguía registrándose desde `87.219.136.210` (IP de casa),
+    así que su WiFi seguía teniendo prioridad sobre el hotspot; **no fue una prueba externa real**.
+  - *Permiso de VPN denegado*: desde esa sesión, «VPN WireGuard» devuelve
+    «No se pudo activar la VPN WireGuard: permiso de VPN no concedido».
+  - *VPN por internet*: sin resolver. El host anuncia su IP local (o `P2pPublicIp` si se rellena)
+    y UDP 51821 no está publicado en los routers, así que el túnel no puede establecerse.
+  - *WireGuard ausente*: no probado (habría que desinstalarlo y romper la instalación actual).
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
   Cierre voluntario por `bye` para no reconectar.
