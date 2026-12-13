@@ -124,6 +124,13 @@ core.autocrlf=true. No hay nada que reescribir.
   voluntario, no se enviaba `bye` y la reconexión automática volvía a abrir sesión
   (de ahí las ventanas duplicadas). Ahora `Closing` marca el cierre del usuario;
   verificado: tras Alt+F4 no reaparece ninguna ventana.
+- **VPN de aplicaciones (proxy SOCKS5) implementada y verificada**: en una sesión,
+  «Acciones → Proxy SOCKS5» levanta un proxy en `127.0.0.1:1080` (configurable) que envía
+  cada conexión por el túnel cifrado al host. Requiere el permiso «Permitir crear túneles TCP».
+  Prueba real: el portátil pidió `http://127.0.0.1:5056/` por SOCKS5; el servidor HTTP que
+  solo escuchaba en el PC registró `GET / HTTP/1.1 de 127.0.0.1` y curl recibió
+  `hola-midesk`. Sin proxy, curl falla (`Could not connect`) → el tráfico va por el túnel.
+  No es una VPN de nivel IP: no instala adaptadores ni cambia rutas.
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
   Cierre voluntario por `bye` para no reconectar.
@@ -136,8 +143,8 @@ core.autocrlf=true. No hay nada que reescribir.
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
    una segunda red para probarlo. La ruta directa por TCP + relay ya funciona.
-2. **VPN**: sin implementar. Requiere adaptador TUN/TAP y permisos de administrador;
-   conviene apoyarse en WireGuard (proceso propio) antes que reinventarlo.
+2. **VPN de nivel IP**: la versión actual es un proxy SOCKS5 (aplicaciones). Un túnel IP real
+   necesita adaptador TUN/TAP, driver firmado y administrador; lo razonable es integrar WireGuard.
 3. **Impresora virtual**: sin implementar. La impresión de archivos sí funciona;
    un driver de impresora virtual es un proyecto aparte (firma de driver en Windows).
 4. **Cliente para Ubuntu**: la UI es WPF, así que no es un simple recompilado;
