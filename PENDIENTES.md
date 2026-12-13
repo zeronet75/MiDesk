@@ -140,14 +140,20 @@ core.autocrlf=true. No hay nada que reescribir.
   instalado (1.1.1, MSI firmado por WireGuard LLC).
   Verificado en real: túnel arriba en 24 s, `ping 10.9.0.1` 4/4 (2-4 ms) y handshake activo.
   Los túneles manuales de prueba (`midesk-pc`/`midesk-lap`, 10.8.0.x) se retiraron.
-- **Caminos límite comprobados**:
+- **Menú de «Acciones» con desplazamiento**: con ~30 entradas no cabía en pantallas de 768 px
+  y las últimas (incluidas las de WireGuard) quedaban inalcanzables. El `ContextMenu` del
+  tema ahora envuelve los elementos en un `ScrollViewer` con barra y alto máximo
+  (alto de pantalla − 120).
   - *Sesión fuera de la LAN*: el PC conectó al portátil por el relay (`CONNECT 536213629`)
     y abrió sesión. Ojo: el portátil seguía registrándose desde `87.219.136.210` (IP de casa),
     así que su WiFi seguía teniendo prioridad sobre el hotspot; **no fue una prueba externa real**.
   - *Permiso de VPN denegado*: desde esa sesión, «VPN WireGuard» devuelve
     «No se pudo activar la VPN WireGuard: permiso de VPN no concedido».
-  - *VPN por internet*: sin resolver. El host anuncia su IP local (o `P2pPublicIp` si se rellena)
-    y UDP 51821 no está publicado en los routers, así que el túnel no puede establecerse.
+  - *VPN por internet*: **verificada**. Con la Livebox y el Xiaomi abriendo UDP 51821
+    (probado con un eco UDP enviado a `87.219.136.210:51821`: volvió desde `192.168.1.1`),
+    el portátil en datos móviles (`90.166.193.33`) conectó al DDNS y el host registró
+    `endpoint: 90.166.193.33:35058`, `latest handshake` y `ping 10.9.0.2` 4/4 (84-277 ms).
+    El host anuncia `midesk.movileslaguna.com` como endpoint cuando el relay es un nombre.
   - *WireGuard ausente*: no probado (habría que desinstalarlo y romper la instalación actual).
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
@@ -161,9 +167,9 @@ core.autocrlf=true. No hay nada que reescribir.
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
    una segunda red para probarlo. La ruta directa por TCP + relay ya funciona.
-2. **VPN por internet**: el túnel integrado usa la IP local del host. Para usarlo desde otra
-   red hay que publicar **UDP 51821** en el router (y valorar el doble NAT Xiaomi→Livebox).
-   WireGuard debe estar instalado aparte: no se empaqueta con MiDesk.
+2. **VPN por internet**: **verificada** (UDP 51821 abierto en Livebox y Xiaomi; handshake y
+   `ping 10.9.0.2` 4/4 desde datos móviles). Queda como tarea de instalación: el usuario debe
+   abrir ese puerto en cada router nuevo, y WireGuard ha de estar instalado (no se empaqueta).
 3. **Impresora virtual**: sin implementar. La impresión de archivos sí funciona;
    un driver de impresora virtual es un proyecto aparte (firma de driver en Windows).
 4. **Cliente para Ubuntu**: la UI es WPF, así que no es un simple recompilado;

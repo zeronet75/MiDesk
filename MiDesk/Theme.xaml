@@ -319,7 +319,13 @@
                             BorderBrush="{DynamicResource Border}"
                             BorderThickness="1" CornerRadius="6" Padding="6"
                             SnapsToDevicePixels="True">
-                        <StackPanel IsItemsHost="True" />
+                        <!-- Con muchos elementos el menu se salia de la pantalla: se desplaza. -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      MaxHeight="{TemplateBinding MaxHeight}"
+                                      SnapsToDevicePixels="True">
+                            <StackPanel IsItemsHost="True" />
+                        </ScrollViewer>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>

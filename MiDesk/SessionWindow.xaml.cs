@@ -422,7 +422,9 @@ public partial class SessionWindow : Window
         var menu = new ContextMenu
         {
             PlacementTarget = anchor,
-            Placement = PlacementMode.Bottom
+            Placement = PlacementMode.Bottom,
+            // Deja margen arriba y abajo; si no cabe, el menu se desplaza.
+            MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 120)
         };
 
         foreach (var (text, action) in items)
