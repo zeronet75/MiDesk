@@ -76,3 +76,44 @@ SSH 192.168.31.237). Paquete: D:\MiDesk-win-x64.zip.
 El "ruido" de dos commits era solo del mensaje de git commit: los diffs reales son
 limpios (5/2, 147/53, 207/12). Los archivos del working tree están en CRLF con
 core.autocrlf=true. No hay nada que reescribir.
+
+---
+
+## Sesión 2026-12-12/13 (relays, DDNS y acceso desatendido)
+
+### Hecho y verificado
+
+- **Relay como servicio de Windows** en el PC: MiDeskRelay, automático, con watchdog,
+  log en `C:\ProgramData\MiDeskRelay\relay.log` y regla de firewall para el .exe nuevo.
+- **Relay como servicio de Linux** en el portátil Zorin: `midesk-relay.service`
+  (systemd, `enabled`, `Restart=always`) en el puerto **7081**;
+  `install.sh` acepta el puerto y detiene el servicio antes de copiar.
+- **Dos relays con el mismo nombre**: `midesk.movileslaguna.com:7080` (PC) y `:7081` (Zorin).
+  Mapeos: Livebox 7081 → 192.168.1.11:7081; Xiaomi 7081 → 192.168.31.9:7081.
+- **Failover rápido**: el pool prueba primero los relays ya conectados y usa 4 s por relay;
+  medido de ~19 s a ~6 s. Probado con el relay del PC realmente parado.
+- **DDNS propio con Cloudflare**: `midesk.movileslaguna.com` → A, sin proxy, TTL 120.
+  Token `midesk-ddns` con permiso solo DNS:Edit sobre movileslaguna.com, guardado con DPAPI.
+  La actualización va **dentro de MiDesk** (cada 8 h), sin tareas ni ventanas.
+  Probado: puso el registro a 1.2.3.4 y la app lo corrigió sola.
+- **Acceso desatendido con contraseña** en el portátil Windows (usuario `midesk`,
+  `Unattended=true`, `AccessMode=always`): pide contraseña, no pide aceptar.
+- **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
+- **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
+  Cierre voluntario por `bye` para no reconectar.
+- **Un solo aviso de conexión**: margen P2P de 6 s y el host cierra la solicitud anterior
+  del mismo equipo en vez de duplicarla.
+- Oracle Always Free **descartado**: solo Madrid, sin capacidad para A1.Flex, la imagen de
+  Oracle Linux no es válida para E2.1.Micro y la consola no aplica cambios de imagen/shape.
+
+### Pendiente
+
+1. **Audio**: suena en el PC (YouTube) y se graba en AAC 48 kHz; faltan comprobación auditiva
+   formal, sentido inverso (PC a portátil) y **micrófono**.
+2. **2FA (TOTP)**: implementado pero sin probar.
+3. **"Compartir equipo como relay" (opt-in)**: la casilla existe; sin probar.
+4. **Acceso desatendido en el PC**: solo está en el portátil Windows; el PC sigue pidiendo aceptar.
+5. **P2P UDP (hole punching)**: bloqueado por NAT simétrico.
+6. **VPN e impresora virtual**: sin implementar (la impresión de archivos sí funciona).
+7. **Portabilidad a Ubuntu** del cliente (el relay ya es portable).
+8. Documentación: esta sección sustituye a la nota de git del 12 (ya no aplica).
