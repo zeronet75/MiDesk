@@ -98,6 +98,18 @@ core.autocrlf=true. No hay nada que reescribir.
   Probado: puso el registro a 1.2.3.4 y la app lo corrigió sola.
 - **Acceso desatendido con contraseña** en el portátil Windows (usuario `midesk`,
   `Unattended=true`, `AccessMode=always`): pide contraseña, no pide aceptar.
+  El usuario decidió después **quitar la contraseña** del portátil: queda sin contraseña,
+  solo con 2FA.
+- **Audio comprobado en los dos sentidos**: portátil → PC (se oye en el PC y el MP4 lleva
+  AAC 48 kHz estéreo, 24,96 s, ffmpeg decodifica sin errores); PC → portátil (micrófono,
+  se oye al hablar).
+- **2FA (TOTP) probado de extremo a extremo**: código correcto abre la sesión; código
+  erróneo devuelve «código 2FA incorrecto».
+  Corregidos dos fallos que lo impedían:
+  - el host cerraba el handshake a los **15 s** y los diálogos de contraseña/2FA tardan más;
+    ahora la ventana es de 150 s (`RemoteHost.HandleStreamAsync`);
+  - el sondeo P2P y el relay pedían contraseña y 2FA **dos veces**; ahora se memorizan
+    por intento de conexión (`MainWindow.ConnectAsync`).
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
   Cierre voluntario por `bye` para no reconectar.
@@ -108,12 +120,9 @@ core.autocrlf=true. No hay nada que reescribir.
 
 ### Pendiente
 
-1. **Audio**: suena en el PC (YouTube) y se graba en AAC 48 kHz; faltan comprobación auditiva
-   formal, sentido inverso (PC a portátil) y **micrófono**.
-2. **2FA (TOTP)**: implementado pero sin probar.
-3. **"Compartir equipo como relay" (opt-in)**: la casilla existe; sin probar.
-4. **Acceso desatendido en el PC**: solo está en el portátil Windows; el PC sigue pidiendo aceptar.
-5. **P2P UDP (hole punching)**: bloqueado por NAT simétrico.
-6. **VPN e impresora virtual**: sin implementar (la impresión de archivos sí funciona).
-7. **Portabilidad a Ubuntu** del cliente (el relay ya es portable).
-8. Documentación: esta sección sustituye a la nota de git del 12 (ya no aplica).
+1. **"Compartir equipo como relay" (opt-in)**: la casilla existe; sin probar.
+2. **Acceso desatendido en el PC**: el PC sigue pidiendo aceptar.
+3. **P2P UDP (hole punching)**: bloqueado por NAT simétrico.
+4. **VPN e impresora virtual**: sin implementar (la impresión de archivos sí funciona).
+5. **Portabilidad a Ubuntu** del cliente (el relay ya es portable).
+6. Documentación: esta sección sustituye a la nota de git del 12 (ya no aplica).
