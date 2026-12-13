@@ -114,6 +114,10 @@ core.autocrlf=true. No hay nada que reescribir.
   y el endpoint que muestra es `midesk.movileslaguna.com:7080` (antes enseñaba la IP local).
   El relay del PC ya empareja sesiones reales (la del 2FA se enrutó por `MiDeskRelay`).
   La casilla no arranca nada: el servicio del relay va aparte (`MiDeskRelay`).
+- **Acceso desatendido en el PC probado**: contraseña `midesk`, `Unattended=true`,
+  `AccessMode=always`. Conexión real desde el portátil: entra sin diálogo de aceptación
+  (el PC no mostró ninguna ventana) y el PC pasa a capturar (`DXGI activo en DISPLAY2`).
+  El PC queda con contraseña pero **sin 2FA**.
 - **Reconexión automática con la contraseña recordada en memoria** (por dirección, no en disco).
 - **Aviso "Conexión remota finalizada"** de 4 s al cerrar, en los dos extremos.
   Cierre voluntario por `bye` para no reconectar.
@@ -124,7 +128,7 @@ core.autocrlf=true. No hay nada que reescribir.
 
 ### Pendiente
 
-1. **Acceso desatendido en el PC**: el PC sigue pidiendo aceptar.
+1. **2FA en el PC**: el PC entra solo con contraseña; conviene activar TOTP también.
 2. **P2P UDP (hole punching)**: bloqueado por NAT simétrico.
 3. **VPN e impresora virtual**: sin implementar (la impresión de archivos sí funciona).
 4. **Portabilidad a Ubuntu** del cliente (el relay ya es portable).
