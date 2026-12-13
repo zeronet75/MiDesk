@@ -15,6 +15,9 @@ public sealed class AppConfig
     public int DiscoveryPort { get; set; } = 7071;
     /// <summary>Puerto local del proxy SOCKS5 de la sesión (VPN de aplicaciones).</summary>
     public int SocksPort { get; set; } = 1080;
+    /// <summary>Relay de respaldo en VPS gestionado con la API de Clouding.</summary>
+    public string VpsRelay { get; set; } = "46.183.117.181:443";
+    public string VpsServerName { get; set; } = "midesk-relay-01";
 
     public string Theme { get; set; } = "oscuro";
     public string Language { get; set; } = "es";

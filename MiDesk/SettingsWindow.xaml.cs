@@ -9,6 +9,7 @@ namespace MiDesk;
 public partial class SettingsWindow : Window
 {
     private readonly AppConfig _cfg = ConfigStore.Config;
+    private static readonly char[] RelaySeparators = { ',', ';', '\n' };
 
     private static readonly string[] LangItems = { "Español", "English" };
     private static readonly string[] ThemeItems = { "Oscuro", "Claro", "Usar la configuración del sistema" };
@@ -189,6 +190,20 @@ public partial class SettingsWindow : Window
                 : NetUtil.LocalIPv4();
         Note("Endpoint para sus contactos: " + $"{shareHost}:{_cfg.ShareRelayPort}");
 
+        Section("Relay del VPS (Clouding)");
+        Text("Endpoint del VPS", () => _cfg.VpsRelay, v => _cfg.VpsRelay = v.Trim());
+        Text("Nombre del servidor en Clouding", () => _cfg.VpsServerName, v => _cfg.VpsServerName = v.Trim());
+        Check("Usar este relay como respaldo", () => HasVpsRelay(), v => SetVpsRelay(v));
+        Note("La casilla añade o quita el endpoint de «Relays adicionales» y reconecta los relays " +
+             "al momento. Archivar el VPS deja de cobrar RAM y CPU (solo disco) y la IP se conserva; " +
+             "el relay no responde mientras está archivado.");
+        Note("Clave API de Clouding: " + (CloudingVps.HasKey
+            ? "configurada en este equipo (solo lectura; se gestiona en la web de Clouding)."
+            : "no configurada. Sin ella el relay se puede usar, pero no archivar ni desarchivar."));
+        Button("Comprobar estado del VPS", () => _ = CheckVpsAsync());
+        Button("Archivar VPS", () => _ = ArchiveVpsAsync());
+        Button("Desarchivar VPS y usarlo", () => _ = UnarchiveVpsAsync());
+
         Section("HTTP-Proxy");
         Combo("Modo de proxy", ProxyItems,
             () => _cfg.ProxyMode switch
@@ -213,9 +228,132 @@ public partial class SettingsWindow : Window
             "Se detecta con STUN si se deja vacía");
     }
 
-    private void BuildWol()
+    // ---------- Relay del VPS (Clouding) ----------
+
+    private List<string> RelayList() =>
+        (_cfg.ExtraRelays ?? "").Split(RelaySeparators, StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim())
+            .Where(x => x.Length > 0)
+            .ToList();
+
+    private bool HasVpsRelay() =>
+        RelayList().Any(x => string.Equals(x, _cfg.VpsRelay, StringComparison.OrdinalIgnoreCase));
+
+    private void SetVpsRelay(bool enabled)
     {
-        PageTitle("Wake-On-LAN");
+        var list = RelayList();
+        list.RemoveAll(x => string.Equals(x, _cfg.VpsRelay, StringComparison.OrdinalIgnoreCase));
+        if (enabled) list.Add(_cfg.VpsRelay);
+        _cfg.ExtraRelays = string.Join(", ", list);
+        _ = ReloadRelaysAsync();
+    }
+
+    private static async Task ReloadRelaysAsync()
+    {
+        try { await App.Relay.ReloadAsync(); }
+        catch (Exception ex) { Log.Write("Relay recarga: " + ex.Message); }
+    }
+
+    private async Task CheckVpsAsync()
+    {
+        try
+        {
+            var state = await CloudingVps.GetAsync(_cfg.VpsServerName, CancellationToken.None);
+            Ui.Alert(this, state is null
+                    ? $"No encuentro el servidor «{_cfg.VpsServerName}» en la cuenta de Clouding."
+                    : $"{state.Name}\n\nEstado: {state}\nIP: {state.Ip}",
+                "Clouding");
+        }
+        catch (Exception ex)
+        {
+            Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task ArchiveVpsAsync()
+    {
+        if (!CloudingVps.HasKey)
+        {
+            Ui.Alert(this, "No hay clave API de Clouding en este equipo.", "Clouding",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (MessageBox.Show(this,
+                "¿Archivar el VPS?\n\nDejará de responder como relay y solo se facturará el disco. " +
+                "La IP pública se conserva.",
+                "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            var current = await CloudingVps.GetAsync(_cfg.VpsServerName, CancellationToken.None);
+            if (current?.Archived == true)
+            {
+                if (HasVpsRelay()) SetVpsRelay(false);
+                Ui.Alert(this, "El VPS ya estaba archivado.", "Clouding");
+                return;
+            }
+
+            await CloudingVps.ArchiveAsync(_cfg.VpsServerName, CancellationToken.None);
+            var state = await CloudingVps.WaitAsync(_cfg.VpsServerName, archived: true,
+                TimeSpan.FromMinutes(4), null, CancellationToken.None);
+
+            if (state?.Archived == true)
+            {
+                if (HasVpsRelay()) SetVpsRelay(false);
+                Ui.Alert(this, "VPS archivado. Solo se factura el disco y la IP se conserva.",
+                    "Clouding");
+                Rebuild();
+            }
+            else
+            {
+                Ui.Alert(this, "No se pudo confirmar el archivado. Revisa el panel de Clouding.",
+                    "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task UnarchiveVpsAsync()
+    {
+        if (!CloudingVps.HasKey)
+        {
+            Ui.Alert(this, "No hay clave API de Clouding en este equipo.", "Clouding",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            var current = await CloudingVps.GetAsync(_cfg.VpsServerName, CancellationToken.None);
+            if (current is { Archived: true })
+            {
+                await CloudingVps.UnarchiveAsync(_cfg.VpsServerName, CancellationToken.None);
+                var state = await CloudingVps.WaitAsync(_cfg.VpsServerName, archived: false,
+                    TimeSpan.FromMinutes(8), null, CancellationToken.None);
+                if (state?.Active != true)
+                {
+                    Ui.Alert(this, "El VPS no llegó a estado activo. Revisa el panel de Clouding.",
+                        "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
+            SetVpsRelay(true);
+            Rebuild();
+            Ui.Alert(this, "VPS activo y añadido como relay de respaldo.", "Clouding");
+        }
+        catch (Exception ex)
+        {
+            Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void BuildWol()
+    {        PageTitle("Wake-On-LAN");
 
         Section("Activar otro equipo");
         Text("Dirección MAC del equipo remoto", () => "", _ => { }, "AABBCCDDEEFF");

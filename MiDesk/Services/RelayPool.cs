@@ -10,14 +10,43 @@ namespace MiDesk.Services;
 public sealed class RelayPool : IAsyncDisposable
 {
     private readonly List<RelayClient> _clients = new();
+    private readonly AppConfig _config;
+    private readonly Func<Stream, string, Task> _onIncoming;
+    private readonly List<Action> _statusHandlers = new();
+    private int _advertisedPort;
+    private string _advertisedIp = "";
 
     public RelayPool(AppConfig config, Func<Stream, string, Task> onIncoming)
     {
-        _clients.Add(new RelayClient(config, onIncoming));
-        foreach (var (host, port) in Parse(config.ExtraRelays, config.RelayPort))
+        _config = config;
+        _onIncoming = onIncoming;
+        Build();
+    }
+
+    private void Build()
+    {
+        _clients.Clear();
+        _clients.Add(new RelayClient(_config, _onIncoming));
+        foreach (var (host, port) in Parse(_config.ExtraRelays, _config.RelayPort))
         {
-            _clients.Add(new RelayClient(config, onIncoming) { HostOverride = host, PortOverride = port });
+            _clients.Add(new RelayClient(_config, _onIncoming) { HostOverride = host, PortOverride = port });
         }
+
+        if (_advertisedPort > 0) AdvertisedPort = _advertisedPort;
+        if (_advertisedIp.Length > 0) AdvertisedPublicIp = _advertisedIp;
+        foreach (var handler in _statusHandlers)
+            foreach (var client in _clients) client.StatusChanged += handler;
+    }
+
+    /// <summary>Relee «Relays adicionales» y vuelve a conectar (tras cambiar el relay del VPS).</summary>
+    public async Task ReloadAsync()
+    {
+        foreach (var client in _clients)
+        {
+            try { await client.DisposeAsync(); } catch { }
+        }
+        Build();
+        Start();
     }
 
     public IReadOnlyList<RelayClient> Clients => _clients;
@@ -30,19 +59,38 @@ public sealed class RelayPool : IAsyncDisposable
     /// <summary>Puerto directo publicado; se aplica a todos los relays.</summary>
     public int AdvertisedPort
     {
-        set { foreach (var c in _clients) c.AdvertisedPort = value; }
+        set
+        {
+            _advertisedPort = value;
+            foreach (var c in _clients) c.AdvertisedPort = value;
+        }
     }
 
     /// <summary>IP pública anunciada; se aplica a todos los relays.</summary>
     public string AdvertisedPublicIp
     {
-        set { foreach (var c in _clients) c.AdvertisedPublicIp = value; }
+        set
+        {
+            var ip = value ?? "";
+            _advertisedIp = ip;
+            foreach (var c in _clients) c.AdvertisedPublicIp = ip;
+        }
     }
 
     public event Action? StatusChanged
     {
-        add { foreach (var c in _clients) c.StatusChanged += value; }
-        remove { foreach (var c in _clients) c.StatusChanged -= value; }
+        add
+        {
+            if (value is null) return;
+            _statusHandlers.Add(value);
+            foreach (var c in _clients) c.StatusChanged += value;
+        }
+        remove
+        {
+            if (value is null) return;
+            _statusHandlers.Remove(value);
+            foreach (var c in _clients) c.StatusChanged -= value;
+        }
     }
 
     public void Start()

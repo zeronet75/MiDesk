@@ -188,6 +188,13 @@ core.autocrlf=true. No hay nada que reescribir.
   responda, y vuelve a añadir el relay. `status` muestra también el estado del servidor.
   Verificado en real: `off` → `Archived/Shutdown`; `on` → `Unarchiving` → `Active`
   y relay conectado en el PC y en el portátil (el portátil reconecta solo).
+- **Relay del VPS en la interfaz**: Ajustes → Conexión tiene ahora «Relay del VPS (Clouding)»:
+  endpoint, nombre del servidor, casilla «Usar este relay como respaldo» y botones
+  «Comprobar estado», «Archivar VPS» y «Desarchivar VPS y usarlo». La clave API solo se lee
+  de `%APPDATA%\MiDesk\clouding.key` (DPAPI) y **no se puede cambiar desde MiDesk**.
+  Al marcar la casilla o al archivar/desarchivar, el pool de relays se recarga **sin reiniciar**
+  la app. Verificado en la UI: archivar → `Archived/Shutdown`, casilla apagada y relays
+  7080/7081; desarchivar → `Active/Running`, casilla encendida y 443 conectado.
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
