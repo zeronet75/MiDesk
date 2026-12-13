@@ -163,6 +163,13 @@ core.autocrlf=true. No hay nada que reescribir.
 - Oracle Always Free **descartado**: solo Madrid, sin capacidad para A1.Flex, la imagen de
   Oracle Linux no es válida para E2.1.Micro y la consola no aplica cambios de imagen/shape.
 
+- **Tercer relay en un VPS (Clouding.io)**: `46.183.117.181:443`, Debian 12 (1 GB / 0,5 vCPU /
+  5 GB, ~3 €/mes), relay self-contained en `/opt/midesk-relay` con systemd (`midesk-relay`,
+  usuario `midesk`, `Restart=always`, arranque automático). El firewall por defecto de
+  Clouding bloquea 7080, así que escucha en **443**. El PC ya se registra ahí
+  (`[REG] 273610213`). Clave SSH: `%USERPROFILE%\.ssh\clouding_midesk_rsa` (root).
+  **Falta añadirlo en el portátil**: Ajustes → Conexión → Relays adicionales →
+  `midesk.movileslaguna.com:7081, 46.183.117.181:443`.
 ### Pendiente
 
 1. **P2P UDP (hole punching)**: bloqueado por NAT simétrico (`AddressDependent`) y hace falta
