@@ -12,22 +12,14 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 119/119.
      a relay ya funcionan.
    - Para completarlo hace falta transporte fiable sobre UDP y probarlo con dos redes distintas.
 
-2. **Cliente para Ubuntu / Zorin**
-   - **Hecho**: núcleo portable `MiDesk.Core` (net8.0) y cliente Avalonia `MiDesk.Linux`
-     con modo **invitado** (relay por ID, TLS con huella fijada, contraseña/2FA, pantalla
-     JPEG, ratón/teclado, sonido y micrófono con `pw-cat`, chat, archivos, portapapeles,
-     noticias, invitaciones e invitar) y modo **host** X11 (escucha TCP/relay, consentimiento,
-     captura XGetImage+JPEG, entrada XWarpPointer/XTest, archivos/chat/portapapeles).
-   - Verificado en Zorin 18.2: invitado 1920x1080 contra PC y host con PC conectando por
-     relay (1024x768, ratón remoto moviendo cursor X11).
-   - Empaquetado: `deploy/linux/install.sh` (lanzador `.desktop` + `--autostart`),
-     `deploy/linux/build-deb.sh` y `.deb` generado.
-   - **Pendiente/limitación**: en Wayland nativo de GNOME el **host** necesita el portal
-     ScreenCast/PipeWire (la captura X11 del root no está permitida); el invitado funciona
-     tanto en Wayland como en X11. No hay reproducción/grabación de audio en el host Linux.
+
 
 
 ### Operación y uso
+
+- **Cliente Linux (Zorin)**: `~/.local/share/midesk-linux/MiDesk.Linux`, lanzador en el menú
+  de aplicaciones y autoarranque en `~/.config/autostart/midesk-linux.desktop`. En Wayland
+  el host pide el diálogo ScreenCast de GNOME (elegir pantalla y Compartir).
 
 - **VPN WireGuard**:
   - abrir **51821/UDP** en cada router nuevo;

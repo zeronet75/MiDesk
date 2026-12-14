@@ -19,14 +19,21 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
 
 ### Host
 - Escucha TCP en `ListenPort` (7070) y se registra en los relays.
-- Handshake TLS, contraseña/2FA, diálogo de consentimiento en la UI.
-- Captura de pantalla X11 (`XGetImage`) con codificación JPEG (SkiaSharp).
+- Handshake TLS, contraseña/2FA y diálogo de consentimiento en la UI.
+- Captura de pantalla:
+  - X11 con `XGetImage` + JPEG (SkiaSharp) en sesiones X11/Xorg/Xvfb;
+  - Wayland nativo con **xdg-desktop-portal ScreenCast** + GStreamer/PipeWire
+    (`portal_capture.py`, incluido en el binario). GNOME pedirá elegir la pantalla y
+    pulsar «Compartir» (es su diálogo de seguridad; el frame se cachea y se reenvía a
+    la tasa configurada aunque la pantalla no cambie).
 - Inyección de ratón/teclado X11 (`XWarpPointer` + XTest).
+- Audio en ambos sentidos con `pw-cat`:
+  - sonido del sistema del host hacia el invitado (loopback `@DEFAULT_MONITOR@`);
+  - micrófono del invitado reproducido en el host.
 - Recepción de archivos, chat y portapapeles.
 
-Limitación conocida: en una sesión **Wayland nativa de GNOME**, la captura X11 del root
-(`XGetImage`) no está permitida por el compositor; el host funciona en sesiones X11/Xorg
-(o Xvfb). Para Wayland nativo habría que usar el portal ScreenCast/PipeWire.
+Requiere `python3-gi`, `gstreamer1.0-pipewire`, `gstreamer1.0-tools` y `gstreamer1.0-plugins-base`
+para el modo host en Wayland, y `pipewire-bin` para audio (vienen en Zorin/Ubuntu estándar).
 
 ## Compilar y publicar
 

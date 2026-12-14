@@ -3,8 +3,15 @@ using SkiaSharp;
 
 namespace MiDesk.Linux;
 
+public interface ILinuxCapture : IDisposable
+{
+    int Width { get; }
+    int Height { get; }
+    byte[] CaptureJpeg(int quality);
+}
+
 /// <summary>Captura de pantalla X11 (XGetImage) y codificación JPEG con Skia.</summary>
-public sealed class LinuxScreenCapture : IDisposable
+public sealed class LinuxScreenCapture : ILinuxCapture
 {
     private IntPtr _display;
     private IntPtr _root;
@@ -267,6 +274,28 @@ internal static class LinuxX11
             _errorHandlerInstalled = true;
         }
         catch { }
+    }
+
+    public static (int Width, int Height) GetDisplaySize()
+    {
+        try
+        {
+            var display = XOpenDisplayString(null);
+            if (display == IntPtr.Zero) return (0, 0);
+            try
+            {
+                var screen = XDefaultScreen(display);
+                return (XDisplayWidth(display, screen), XDisplayHeight(display, screen));
+            }
+            finally
+            {
+                _ = XCloseDisplay(display);
+            }
+        }
+        catch
+        {
+            return (0, 0);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

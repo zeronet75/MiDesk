@@ -86,7 +86,7 @@ public sealed class LinuxAudioCapture : IDisposable
         _thread.Start();
     }
 
-    public static LinuxAudioCapture? TryStart(Action<byte[], long, long> onBlock)
+    public static LinuxAudioCapture? TryStart(Action<byte[], long, long> onBlock, string? target = null)
     {
         try
         {
@@ -103,6 +103,11 @@ public sealed class LinuxAudioCapture : IDisposable
             psi.ArgumentList.Add("2");
             psi.ArgumentList.Add("--format");
             psi.ArgumentList.Add("s16");
+            if (!string.IsNullOrWhiteSpace(target))
+            {
+                psi.ArgumentList.Add("--target");
+                psi.ArgumentList.Add(target);
+            }
             psi.ArgumentList.Add("-");
             var process = Process.Start(psi);
             return process is null ? null : new LinuxAudioCapture(process, onBlock);

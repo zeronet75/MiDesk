@@ -24,4 +24,8 @@
     <ProjectReference Include="..\MiDesk.Core\MiDesk.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="portal_capture.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

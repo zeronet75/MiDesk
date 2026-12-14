@@ -59,6 +59,7 @@ public sealed class MainWindow : Window
             cfg.RelayHost = "midesk.movileslaguna.com";
             cfg.RelayPort = 7080;
             cfg.ExtraRelays = "midesk.movileslaguna.com:7081";
+            cfg.DefaultPermissions.Sound = true;
             changed = true;
         }
         if (changed) ConfigStore.Save();

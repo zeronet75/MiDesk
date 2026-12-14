@@ -172,16 +172,38 @@ public sealed class LinuxHost : IAsyncDisposable
                 }
             }
 
-            LinuxScreenCapture capture;
+            ILinuxCapture? capture = null;
+            var captureError = "";
             try
             {
-                capture = new LinuxScreenCapture();
-                _ = capture.CaptureJpeg(30); // comprobar que XGetImage funciona antes de aceptar
+                var x11 = new LinuxScreenCapture();
+                _ = x11.CaptureJpeg(30); // comprobar que XGetImage funciona antes de aceptar
+                capture = x11;
             }
-            catch (Exception ex)
+            catch (Exception ex1)
+            {
+                Log.Write("Host Linux X11: " + ex1.Message);
+                try
+                {
+                    var (w, h) = LinuxX11.GetDisplaySize();
+                    if (w <= 0 || h <= 0) { w = 1920; h = 1080; }
+                    Status?.Invoke("Solicitando permiso de captura de pantalla (portal Wayland)…");
+                    var portal = new LinuxPortalCapture(
+                        Path.Combine(AppContext.BaseDirectory, "portal_capture.py"),
+                        w, h, Math.Clamp(_config.Fps, 1, 30));
+                    _ = portal.CaptureJpeg(30);
+                    capture = portal;
+                }
+                catch (Exception ex2)
+                {
+                    captureError = ex1.Message + " / portal: " + ex2.Message;
+                    Log.Write("Host Linux portal: " + ex2.Message);
+                }
+            }
+            if (capture is null)
             {
                 await Protocol.SendAsync(stream, "rejected",
-                    new RejectInfo { Reason = "captura no disponible: " + ex.Message }, ct: cts.Token);
+                    new RejectInfo { Reason = "captura no disponible: " + captureError }, ct: cts.Token);
                 return;
             }
 
@@ -211,7 +233,7 @@ public sealed class LinuxHost : IAsyncDisposable
                     CaptureLoopAsync(stream, sendLock, capture, monitor, sessionCts.Token), sessionCts.Token);
                 try
                 {
-                    await ReceiveLoopAsync(stream, monitor, sessionCts.Token);
+                    await ReceiveLoopAsync(stream, sendLock, monitor, perms, sessionCts.Token);
                 }
                 finally
                 {
@@ -230,7 +252,7 @@ public sealed class LinuxHost : IAsyncDisposable
     }
 
     private async Task CaptureLoopAsync(Stream stream, SemaphoreSlim sendLock,
-        LinuxScreenCapture capture, MonitorDto monitor, CancellationToken ct)
+        ILinuxCapture capture, MonitorDto monitor, CancellationToken ct)
     {
         var frame = new FrameInfo { Monitor = 0, Width = capture.Width, Height = capture.Height };
         while (!ct.IsCancellationRequested)
@@ -255,10 +277,13 @@ public sealed class LinuxHost : IAsyncDisposable
         }
     }
 
-    private async Task ReceiveLoopAsync(Stream stream, MonitorDto monitor, CancellationToken ct)
+    private async Task ReceiveLoopAsync(Stream stream, SemaphoreSlim sendLock,
+        MonitorDto monitor, Permissions perms, CancellationToken ct)
     {
         FileStream? incoming = null;
         string? incomingPath = null;
+        LinuxAudioPlayback? micPlayer = null;
+        LinuxAudioCapture? audioCapture = null;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -331,6 +356,39 @@ public sealed class LinuxHost : IAsyncDisposable
                     }
                     case "bye":
                         return;
+                    case "mic_start":
+                        if (perms.Sound)
+                            micPlayer ??= LinuxAudioPlayback.TryStart(48000, 2);
+                        break;
+                    case "mic_stop":
+                        micPlayer?.Dispose();
+                        micPlayer = null;
+                        break;
+                    case "mic_block":
+                        if (perms.Sound && env.Binary is { Length: > 0 })
+                            micPlayer?.Write(env.Binary);
+                        break;
+                    case "audio_start":
+                        if (perms.Sound && audioCapture is null)
+                        {
+                            var loopback = LinuxAudioCapture.TryStart((pcm, ts, seq) =>
+                            {
+                                _ = SendAsync(stream, sendLock, "audio_block",
+                                    new AudioPacket { TimestampMs = ts, Sequence = seq }, pcm, ct);
+                            }, "@DEFAULT_MONITOR@");
+                            if (loopback is not null)
+                            {
+                                audioCapture = loopback;
+                                _ = SendAsync(stream, sendLock, "audio_format",
+                                    new AudioFormatMsg { Rate = 48000, Bits = 16, Channels = 2 }, null, ct);
+                                Log.Write("Host Linux audio: loopback activo.");
+                            }
+                        }
+                        break;
+                    case "audio_stop":
+                        audioCapture?.Dispose();
+                        audioCapture = null;
+                        break;
                 }
             }
         }
@@ -342,6 +400,8 @@ public sealed class LinuxHost : IAsyncDisposable
         finally
         {
             incoming?.Dispose();
+            micPlayer?.Dispose();
+            audioCapture?.Dispose();
         }
     }
 
