@@ -37,8 +37,3 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 112/112.
 - **Reglas estáticas de la Livebox** (el SSDP del router es intermitente, no se puede depender
   del UPnP): mantener el reenvío de **7075 TCP** (y 7080 TCP, 51821 UDP) hacia `192.168.1.37`
   y **7081 TCP** hacia `192.168.1.46`.
-
-### Verificaciones y detalles menores
-
-- Probar una conexión desde otra red con el modo relay del VPS reactivado (opcional; requiere
-  desarchivar el servidor en Clouding, que vuelve a facturar).
