@@ -11,40 +11,70 @@ namespace MiDesk.Services;
 /// </summary>
 public static class UpnpPortMapper
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(4) };
+    // La Livebox de Orange tarda varios segundos en contestar el IGD; 4 s se quedaba corto.
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     public static async Task<UpnpMapping?> TryMapAsync(int localPort, string localIp,
         CancellationToken ct = default)
     {
         if (localPort is <= 0 or > 65535 || string.IsNullOrWhiteSpace(localIp)) return null;
 
-        foreach (var location in await DiscoverAsync(ct))
+        var locations = await DiscoverAsync(ct);
+        if (locations.Count == 0)
         {
-            try
-            {
-                var xml = await Http.GetStringAsync(location, ct);
-                var document = XDocument.Parse(xml);
-                var service = FindService(document, new Uri(location));
-                if (service is null) continue;
+            Log.Write("UPnP: ningún IGD respondió al descubrimiento SSDP.");
+            return null;
+        }
 
-                var externalIp = await GetExternalIpAsync(service, ct);
-                if (!await AddMappingAsync(service, localPort, localIp, ct))
+        foreach (var location in locations)
+        {
+            // Reintento por si el IGD tarda en estar listo (p. ej. justo al arrancar MiDesk).
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                try
                 {
-                    // Algunos routers devuelven conflicto si ya existe; se reintenta tras borrar.
-                    await DeleteMappingAsync(service, localPort, ct);
-                    if (!await AddMappingAsync(service, localPort, localIp, ct)) continue;
+                    var mapping = await TryMapLocationAsync(location, localPort, localIp, ct);
+                    if (mapping is not null) return mapping;
+                    break;
                 }
-
-                Log.Write($"UPnP: {localIp}:{localPort} publicado como {externalIp}:{localPort}");
-                return new UpnpMapping(service, localPort, externalIp);
-            }
-            catch (Exception ex)
-            {
-                Log.Write("UPnP: " + ex.Message);
+                catch (Exception ex)
+                {
+                    Log.Write($"UPnP ({attempt}/2): {ex.Message}");
+                    if (attempt == 2) break;
+                    try { await Task.Delay(TimeSpan.FromMilliseconds(800), ct); } catch { }
+                }
             }
         }
 
         return null;
+    }
+
+    private static async Task<UpnpMapping?> TryMapLocationAsync(string location, int localPort,
+        string localIp, CancellationToken ct)
+    {
+        var xml = await Http.GetStringAsync(location, ct);
+        var document = XDocument.Parse(xml);
+        var service = FindService(document, new Uri(location));
+        if (service is null)
+        {
+            Log.Write("UPnP: el IGD " + location + " no ofrece WANIPConnection.");
+            return null;
+        }
+
+        var externalIp = await GetExternalIpAsync(service, ct);
+        if (!await AddMappingAsync(service, localPort, localIp, ct))
+        {
+            // Algunos routers devuelven conflicto si ya existe; se reintenta tras borrar.
+            await DeleteMappingAsync(service, localPort, ct);
+            if (!await AddMappingAsync(service, localPort, localIp, ct))
+            {
+                Log.Write($"UPnP: el IGD rechazó el mapeo del puerto {localPort}.");
+                return null;
+            }
+        }
+
+        Log.Write($"UPnP: {localIp}:{localPort} publicado como {externalIp}:{localPort}");
+        return new UpnpMapping(service, localPort, externalIp);
     }
 
     public static async Task<bool> RemoveMappingAsync(int externalPort, CancellationToken ct = default)
@@ -80,12 +110,12 @@ public static class UpnpPortMapper
                 "HOST: 239.255.255.250:1900\r\n" +
                 "MAN: \"ssdp:discover\"\r\n" +
                 "MX: 2\r\n" +
-                "ST: ssdp:all\r\n" +
+                "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n" +
                 "USER-AGENT: MiDesk/1.0 UPnP/1.1\r\n\r\n");
             await udp.SendAsync(request, new IPEndPoint(IPAddress.Parse("239.255.255.250"), 1900), ct);
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
             while (!timeout.IsCancellationRequested)
             {
                 try

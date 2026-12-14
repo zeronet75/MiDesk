@@ -325,4 +325,9 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   el intento se habría cancelado y habría ido por relay.- **«Permitir conexiones directas» ya se aplica** (antes era una casilla muerta): si se desmarca,
   el equipo registra `puerto=0` en los relays (sin candidato P2P), no hace UPnP/STUN, ni
   descubre por LAN ni intenta el directo: todo va por relay. Verificado: `REG 273610213 … puerto=0`
-  con la casilla off y `puerto=7075` al restaurarla. Desplegado en PC y portátil.
+  con la casilla off y `puerto=7075` al restaurarla. Desplegado en PC y portátil.- **UPnP de MiDesk mejorado para la Livebox**: `HttpClient` 4 s → 10 s, ventana SSDP 2 s → 3 s,
+  un reintento por IGD y `ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1`
+  (con `ssdp:all` la Livebox no contestaba). Además registra si no hay IGD o si el router
+  rechaza el mapeo. El IGD de la Livebox sigue respondiendo si se le llama directo
+  (`http://192.168.1.1:34361/…`: AddPortMapping 7075 correcto), pero su **SSDP es intermitente**:
+  en las pruebas posteriores no respondió a ningún M-SEARCH. Regla estática 7075 restaurada.
