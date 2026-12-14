@@ -80,3 +80,14 @@ Desde el PC y desde el portátil/hotspot:
 2. Comprueba que el ID del host aparece registrado.
 3. Conecta por ID desde el otro equipo.
 4. Si el P2P directo falla, debe entrar el relay.
+
+## 8. Noticias e invitaciones
+
+- **Noticias (`NEWS`)**: el relay sirve el fichero `news.json` que esté junto al ejecutable
+  (`C:\Program Files\MiDeskRelay\news.json` en Windows o `/opt/midesk/news.json` en Linux).
+  Es un array JSON con `title`, `text`, `date` y `url` opcional. Para publicar una noticia
+  basta con editar ese archivo; los clientes lo descargan al iniciar y guardan una caché local.
+- **Invitaciones (`INVITE`)**: el relay reenvía una invitación entre dos IDs conectados
+  (`INVITE <fromId> <toId> <aliasB64> <textB64>`). El cliente la guarda en
+  `%APPDATA%\MiDesk\invitations.json` y la muestra en la pestaña Invitaciones; aceptar
+  simplemente inicia una conexión normal por ID (con TLS y consentimiento del host).
