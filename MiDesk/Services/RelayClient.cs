@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Text;
 
 namespace MiDesk.Services;
 
@@ -42,6 +43,7 @@ public sealed class RelayClient : IAsyncDisposable
     public string AdvertisedPublicIp { get; set; } = "";
 
     public event Action? StatusChanged;
+    public event Action<Invitation>? InvitationReceived;
 
     public void Start()
     {
@@ -78,6 +80,23 @@ public sealed class RelayClient : IAsyncDisposable
                     var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     if (parts.Length == 2 && parts[0] == "RING")
                         _ = Task.Run(() => AcceptRingAsync(parts[1], ct), ct);
+                    else if (parts.Length == 4 && parts[0] == "INVITE")
+                    {
+                        var fromId = parts[1];
+                        if (fromId.Length is 0 or > 64) continue;
+                        var invitation = new Invitation
+                        {
+                            FromId = fromId,
+                            FromAlias = DecodeField(parts[2]),
+                            Text = DecodeField(parts[3]),
+                            ReceivedAt = DateTime.Now
+                        };
+                        _ = Task.Run(() =>
+                        {
+                            try { InvitationReceived?.Invoke(invitation); }
+                            catch (Exception ex) { Log.Write("Invitación: " + ex.Message); }
+                        }, ct);
+                    }
                 }
             }
             catch (Exception ex)
@@ -158,6 +177,61 @@ public sealed class RelayClient : IAsyncDisposable
         var data = await ProxyService.ConnectAsync(Host, Port, _config, ct);
         await NetUtil.WriteLineAsync(data, $"PAIR {token}", ct);
         return (data, fingerprint);
+    }
+
+    /// <summary>
+    /// Envía una invitación al equipo indicado a través de este relay.
+    /// Devuelve true si el relay confirmó la entrega al equipo destino.
+    /// </summary>
+    public async Task<bool> SendInvitationAsync(string fromId, string toId, string fromAlias,
+        string text, CancellationToken ct)
+    {
+        if (!Enabled) return false;
+
+        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
+        await NetUtil.WriteLineAsync(signal,
+            $"INVITE {fromId} {toId} {EncodeField(fromAlias)} {EncodeField(text)}", ct);
+        var line = await NetUtil.ReadLineAsync(signal, ct);
+        return line.Trim() == "SENT";
+    }
+
+    /// <summary>Pide el fichero de noticias del relay (JSON) o null si no respondió.</summary>
+    public async Task<string?> GetNewsJsonAsync(CancellationToken ct)
+    {
+        if (!Enabled) return null;
+
+        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
+        await NetUtil.WriteLineAsync(signal, "NEWS", ct);
+        var line = await NetUtil.ReadLineAsync(signal, ct);
+        if (!line.StartsWith("NEWS ", StringComparison.Ordinal)) return null;
+
+        var payload = line[5..].Trim();
+        if (payload == "-") return "";
+        if (payload.Length == 0 || payload.Length > 512 * 1024) return null;
+        try
+        {
+            return Encoding.UTF8.GetString(Convert.FromBase64String(payload));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string EncodeField(string value) =>
+        value.Length == 0 ? "-" : Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+
+    private static string DecodeField(string value)
+    {
+        if (value.Length == 0 || value == "-") return "";
+        try
+        {
+            return Encoding.UTF8.GetString(Convert.FromBase64String(value));
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     public async ValueTask DisposeAsync()

@@ -214,3 +214,23 @@ public sealed class RemoteInfo
     public string Alias { get; set; } = "";
     public string Os { get; set; } = "";
 }
+
+public sealed class Invitation
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string FromId { get; set; } = "";
+    public string FromAlias { get; set; } = "";
+    public string Text { get; set; } = "";
+    public DateTime ReceivedAt { get; set; } = DateTime.Now;
+
+    [JsonIgnore]
+    public string Display => string.IsNullOrWhiteSpace(FromAlias) ? FromId : FromAlias;
+}
+
+public sealed class NewsItem
+{
+    public string Title { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Date { get; set; } = "";
+    public string Url { get; set; } = "";
+}

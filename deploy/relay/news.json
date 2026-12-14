@@ -1,0 +1,32 @@
+[
+  {
+    "title": "Impresora virtual real",
+    "text": "MiDesk crea una impresora de Windows que guarda el PDF en la carpeta vigilada y lo imprime en el equipo remoto durante la sesión.",
+    "date": "2026-12-14"
+  },
+  {
+    "title": "Noticias e invitaciones",
+    "text": "Las noticias se cargan desde el relay y las invitaciones se envían por ID con la opción de aceptar y conectar.",
+    "date": "2026-12-14"
+  },
+  {
+    "title": "Avisos sonoros propios",
+    "text": "Tonos distintos al recibir una solicitud, al finalizar la sesión y al perder la conexión.",
+    "date": "2026-12-14"
+  },
+  {
+    "title": "DPI mixto verificado",
+    "text": "Captura DXGI y ratón remoto comprobados con monitores al 100 % y al 150 %.",
+    "date": "2026-12-14"
+  },
+  {
+    "title": "Relay del VPS",
+    "text": "vps.movileslaguna.com:443 probado desde datos móviles; el servidor queda archivado y se puede reactivar cuando haga falta.",
+    "date": "2026-12-14"
+  },
+  {
+    "title": "Ventana adaptable",
+    "text": "La ventana principal se ajusta al área de trabajo en portátiles de 1366x768.",
+    "date": "2026-12-14"
+  }
+]

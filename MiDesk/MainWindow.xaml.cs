@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Security.Authentication;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,14 +28,16 @@ public partial class MainWindow : Window
         var cfg = ConfigStore.Config;
         IdText.Text = FormatId(cfg.Id);
         AddressPlaceholder.Visibility = Visibility.Visible;
-        BuildNews();
+        LoadNews();
         LoadFavorites();
         LoadRecents();
         LoadDiscovered();
+        LoadInvitations();
         UpdateStatus();
 
         App.Host.Incoming += Host_Incoming;
         App.Relay.StatusChanged += () => Dispatcher.BeginInvoke(new Action(UpdateStatus));
+        App.Relay.InvitationReceived += OnInvitationReceived;
         App.Discovery.PeerSeen += _ => Dispatcher.BeginInvoke(new Action(LoadDiscovered));
     }
 
@@ -72,20 +75,65 @@ public partial class MainWindow : Window
 
     // ---------- Interfaz ----------
 
-    private void BuildNews()
+    private static readonly string[] NewsColors =
     {
-        NewsWrap.Children.Add(NewsCard("Discover\nMiDesk", "Conexión remota de bajo coste para tu equipo.", "#2A2F4A"));
-        NewsWrap.Children.Add(NewsCard("Estado de MiDesk", "Utilice la versión más actual de MiDesk.", "#5A2B3A"));
-        NewsWrap.Children.Add(NewsCard("Descubrimiento", "Encontrar otros equipos MiDesk en su red local automáticamente.", "#274A55"));
-        NewsWrap.Children.Add(NewsCard("Grabar pantalla", "No se encontraron grabaciones de pantalla.", "#6A5520"));
-        NewsWrap.Children.Add(NewsCard("Ayúdenos a mejorar", "Con su permiso, recopilamos datos para mejorar la experiencia.", "#4A2A55"));
-        NewsWrap.Children.Add(NewsCard("¿Cómo conectar?", "Introduzca el ID del equipo remoto y pulse →.", "#3A3A3A"));
+        "#2A2F4A", "#5A2B3A", "#274A55", "#6A5520", "#4A2A55", "#3A3A3A"
+    };
+
+    private void LoadNews()
+    {
+        var cached = NewsService.LoadCache();
+        if (cached.Count > 0)
+        {
+            RenderNews(cached);
+        }
+        else
+        {
+            NewsWrap.Children.Clear();
+            NewsStatus.Text = LocalizationService.T("Cargando noticias…");
+        }
+        _ = RefreshNewsAsync();
     }
 
-    private static Border NewsCard(string title, string text, string color)
+    private async Task RefreshNewsAsync()
     {
-        title = LocalizationService.T(title);
-        text = LocalizationService.T(text);
+        IReadOnlyList<NewsItem>? fresh = null;
+        try
+        {
+            fresh = await NewsService.RefreshAsync(App.Relay, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Noticias: " + ex.Message);
+        }
+
+        if (fresh is null)
+        {
+            if (NewsWrap.Children.Count == 0)
+                NewsStatus.Text = LocalizationService.T("No hay noticias disponibles (sin conexión con el relay).");
+            return;
+        }
+        if (fresh.Count == 0)
+        {
+            NewsWrap.Children.Clear();
+            NewsStatus.Text = LocalizationService.T("No hay noticias publicadas.");
+            return;
+        }
+        RenderNews(fresh);
+    }
+
+    private void RenderNews(IReadOnlyList<NewsItem> items)
+    {
+        NewsWrap.Children.Clear();
+        NewsStatus.Text = "";
+        for (var i = 0; i < items.Count; i++)
+            NewsWrap.Children.Add(NewsCard(items[i], NewsColors[i % NewsColors.Length]));
+    }
+
+    private static Border NewsCard(NewsItem item, string color)
+    {
+        var title = LocalizationService.T(item.Title);
+        var text = LocalizationService.T(item.Text);
         var brush = (Brush)new BrushConverter().ConvertFromString(color)!;
         var border = new Border
         {
@@ -112,7 +160,29 @@ public partial class MainWindow : Window
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 6, 0, 0)
         });
+        if (!string.IsNullOrWhiteSpace(item.Date))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = item.Date,
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xC0)),
+                Margin = new Thickness(0, 6, 0, 0)
+            });
+        }
         border.Child = panel;
+
+        if (!string.IsNullOrWhiteSpace(item.Url))
+        {
+            border.Cursor = Cursors.Hand;
+            border.ToolTip = LocalizationService.T("Abrir enlace");
+            var url = item.Url;
+            border.MouseLeftButtonUp += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (Exception ex) { Log.Write("Noticias (enlace): " + ex.Message); }
+            };
+        }
         return border;
     }
 
@@ -772,7 +842,112 @@ public partial class MainWindow : Window
         Ui.Status(StatusBar, "ID copiado al portapapeles");
     }
 
-    private void Invite_Click(object sender, RoutedEventArgs e)
+    private void LoadInvitations()
+    {
+        if (InvitationsList is null) return;
+        InvitationsList.Items.Clear();
+        var invitations = ConfigStore.LoadInvitations();
+        InvitationsEmpty.Visibility = invitations.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var invitation in invitations)
+            InvitationsList.Items.Add(BuildInvitationItem(invitation));
+    }
+
+    private ListBoxItem BuildInvitationItem(Invitation invitation)
+    {
+        var panel = new Grid { Margin = new Thickness(2) };
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var texts = new StackPanel();
+        texts.Children.Add(new TextBlock
+        {
+            Text = invitation.Display + (invitation.FromId.Length > 0 ? "  ·  ID " + FormatId(invitation.FromId) : ""),
+            FontWeight = FontWeights.SemiBold
+        });
+        if (!string.IsNullOrWhiteSpace(invitation.Text))
+        {
+            texts.Children.Add(new TextBlock
+            {
+                Text = invitation.Text,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+        }
+        texts.Children.Add(new TextBlock
+        {
+            Text = invitation.ReceivedAt.ToString("dd/MM/yyyy HH:mm"),
+            FontSize = 11,
+            Foreground = (Brush)FindResource("Muted"),
+            Margin = new Thickness(0, 4, 0, 0)
+        });
+        Grid.SetColumn(texts, 0);
+        panel.Children.Add(texts);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0)
+        };
+        var accept = new Button
+        {
+            Content = LocalizationService.T("Aceptar y conectar"),
+            Style = (Style)FindResource("AccentBtn"),
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        accept.Click += (_, _) => AcceptInvitation(invitation);
+        var remove = new Button
+        {
+            Content = LocalizationService.T("Eliminar"),
+            Style = (Style)FindResource("Btn")
+        };
+        remove.Click += (_, _) => RemoveInvitation(invitation);
+        buttons.Children.Add(accept);
+        buttons.Children.Add(remove);
+        Grid.SetColumn(buttons, 1);
+        panel.Children.Add(buttons);
+
+        return new ListBoxItem { Content = panel, Tag = invitation };
+    }
+
+    private void OnInvitationReceived(Invitation invitation)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            var list = ConfigStore.LoadInvitations();
+            if (list.Any(i => i.Id == invitation.Id)) return;
+            list.Insert(0, invitation);
+            if (list.Count > 100) list = list.Take(100).ToList();
+            ConfigStore.SaveInvitations(list);
+            LoadInvitations();
+            Log.Write($"Invitación recibida de {invitation.FromId}.");
+
+            if (ConfigStore.Config.NotifyInvitations)
+            {
+                App.Tray?.ShowBalloon("Invitación de " + invitation.Display,
+                    string.IsNullOrWhiteSpace(invitation.Text)
+                        ? "Quiere conectar con su equipo."
+                        : invitation.Text);
+            }
+        });
+    }
+
+    private void AcceptInvitation(Invitation invitation)
+    {
+        RemoveInvitation(invitation);
+        _ = ConnectAsync(invitation.FromId);
+    }
+
+    private void RemoveInvitation(Invitation invitation)
+    {
+        var list = ConfigStore.LoadInvitations();
+        list.RemoveAll(i => i.Id == invitation.Id);
+        ConfigStore.SaveInvitations(list);
+        LoadInvitations();
+    }
+
+    private void CopyConnectionInfo()
     {
         var cfg = ConfigStore.Config;
         var relay = App.Relay.Enabled ? App.Relay.Endpoint : "(sin relay)";
@@ -783,5 +958,44 @@ public partial class MainWindow : Window
         try { Clipboard.SetText(text); } catch { }
         Ui.Alert(this, text + "\n\n" + LocalizationService.T("(Texto copiado al portapapeles)"), "Invitar",
             MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private async void Invite_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new InviteWindow { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (dialog.CopyConnectionInfo)
+        {
+            CopyConnectionInfo();
+            return;
+        }
+
+        var cfg = ConfigStore.Config;
+        Ui.Status(StatusBar, "Enviando invitación…");
+        try
+        {
+            var sent = await App.Relay.SendInvitationAsync(cfg.Id, dialog.TargetId, cfg.Alias,
+                dialog.Message, CancellationToken.None);
+            if (sent)
+            {
+                Ui.Status(StatusBar, "Invitación enviada.");
+                Ui.Alert(this, $"Invitación enviada a {FormatId(dialog.TargetId)}.", "MiDesk",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                Ui.Status(StatusBar, "No se pudo enviar la invitación.");
+                Ui.Alert(this,
+                    "No se pudo enviar la invitación: el equipo no está conectado a ningún relay " +
+                    "o no tiene una versión de MiDesk compatible.",
+                    "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            Ui.Status(StatusBar, "No se pudo enviar la invitación.");
+            Ui.Alert(this, "No se pudo enviar la invitación:\n\n" + ex.Message,
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 }

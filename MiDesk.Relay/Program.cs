@@ -29,6 +29,8 @@ Console.WriteLine($"[MiDesk.Relay] Escuchando en 0.0.0.0:{port}");
 Console.WriteLine("  REG <id>        → registro de un equipo");
 Console.WriteLine("  CONNECT <id>    → solicitar sesión contra un equipo");
 Console.WriteLine("  PAIR <token>    → conexión de datos emparejada");
+Console.WriteLine("  INVITE ...      → reenviar una invitación a otro equipo");
+Console.WriteLine("  NEWS            → noticias publicadas en news.json");
 Console.WriteLine();
 
 var hosts = new ConcurrentDictionary<string, HostEntry>();
@@ -49,7 +51,7 @@ async Task HandleAsync(TcpClient client)
         using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var line = await ReadLineAsync(stream, readCts.Token);
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2 || parts.Length > 6)
+        if (parts.Length == 0 || parts.Length > 6)
         {
             client.Dispose();
             return;
@@ -120,7 +122,7 @@ async Task HandleAsync(TcpClient client)
                 _ = CleanupTokenAsync(token);
                 try
                 {
-                    await WriteLineAsync(host.Client.GetStream(), $"RING {token}");
+                    await SendHostLineAsync(host, $"RING {token}");
                 }
                 catch
                 {
@@ -132,6 +134,70 @@ async Task HandleAsync(TcpClient client)
 
                 await WriteLineAsync(stream, $"PAIRED {token} {host.Fingerprint}");
                 Console.WriteLine($"[CONNECT] {id} emparejado, token {token}");
+                client.Dispose();
+                break;
+            }
+
+            case "INVITE":
+            {
+                if (parts.Length < 5)
+                {
+                    client.Dispose();
+                    return;
+                }
+                var fromId = parts[1];
+                var toId = parts[2];
+                var alias = parts[3];
+                var text = parts[4];
+                if (!IsSafeId(fromId) || !IsSafeId(toId) ||
+                    !IsSafeField(alias, 800) || !IsSafeField(text, 4096))
+                {
+                    client.Dispose();
+                    return;
+                }
+                if (!hosts.TryGetValue(toId, out var target) || !target.Client.Connected)
+                {
+                    await WriteLineAsync(stream, "OFFLINE");
+                    client.Dispose();
+                    return;
+                }
+                try
+                {
+                    await SendHostLineAsync(target, $"INVITE {fromId} {alias} {text}");
+                }
+                catch
+                {
+                    hosts.TryRemove(new KeyValuePair<string, HostEntry>(toId, target));
+                    await WriteLineAsync(stream, "OFFLINE");
+                    client.Dispose();
+                    return;
+                }
+                await WriteLineAsync(stream, "SENT");
+                Console.WriteLine($"[INVITE] {fromId} -> {toId}");
+                client.Dispose();
+                break;
+            }
+
+            case "NEWS":
+            {
+                var newsPath = Environment.GetEnvironmentVariable("MIDESK_NEWS_FILE");
+                if (string.IsNullOrWhiteSpace(newsPath))
+                    newsPath = Path.Combine(AppContext.BaseDirectory, "news.json");
+                var payload = "-";
+                try
+                {
+                    if (File.Exists(newsPath))
+                    {
+                        var info = new FileInfo(newsPath);
+                        if (info.Length > 0 && info.Length <= 256 * 1024)
+                            payload = Convert.ToBase64String(await File.ReadAllBytesAsync(newsPath));
+                    }
+                }
+                catch
+                {
+                    payload = "-";
+                }
+                await WriteLineAsync(stream, "NEWS " + payload);
                 client.Dispose();
                 break;
             }
@@ -221,6 +287,37 @@ static async Task WriteLineAsync(Stream s, string line)
     await s.FlushAsync();
 }
 
+// Los avisos al equipo (RING/INVITE) pueden coincidir: se serializan por conexión.
+static async Task SendHostLineAsync(HostEntry host, string line)
+{
+    await host.WriteLock.WaitAsync();
+    try
+    {
+        await WriteLineAsync(host.Client.GetStream(), line);
+    }
+    finally
+    {
+        host.WriteLock.Release();
+    }
+}
+
+static bool IsSafeId(string s)
+{
+    if (s.Length is 0 or > 64) return false;
+    foreach (var c in s)
+        if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) return false;
+    return true;
+}
+
+static bool IsSafeField(string s, int maxLength)
+{
+    if (s.Length == 0 || s.Length > maxLength) return false;
+    if (s == "-") return true;
+    foreach (var c in s)
+        if (!(char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=')) return false;
+    return true;
+}
+
 static async Task<string> ReadLineAsync(Stream s, CancellationToken ct)
 {
     var sb = new StringBuilder();
@@ -236,4 +333,21 @@ static async Task<string> ReadLineAsync(Stream s, CancellationToken ct)
     return sb.ToString();
 }
 
-internal sealed record HostEntry(TcpClient Client, string Fingerprint, int Port, string LanIp, string PublicIp);
+internal sealed class HostEntry
+{
+    public HostEntry(TcpClient client, string fingerprint, int port, string lanIp, string publicIp)
+    {
+        Client = client;
+        Fingerprint = fingerprint;
+        Port = port;
+        LanIp = lanIp;
+        PublicIp = publicIp;
+    }
+
+    public TcpClient Client { get; }
+    public string Fingerprint { get; }
+    public int Port { get; }
+    public string LanIp { get; }
+    public string PublicIp { get; }
+    public SemaphoreSlim WriteLock { get; } = new(1, 1);
+}

@@ -1,6 +1,6 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-14. Build: 0/0. Tests: 115/115.
+Fecha: 2026-12-14. Build: 0/0. Tests: 119/119.
 
 ## Pendiente
 
@@ -17,9 +17,6 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 115/115.
      además de captura/entrada/audio con PipeWire/X11/PulseAudio/FFmpeg.
    - El relay ya es portable y el protocolo está separado de la UI.
 
-3. **Invitaciones y Noticias reales**
-   - Las tarjetas actuales son estáticas/simuladas.
-   - Implementarlas de verdad requiere un backend de cuentas.
 
 ### Operación y uso
 

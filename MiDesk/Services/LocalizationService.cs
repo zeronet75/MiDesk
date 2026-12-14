@@ -426,7 +426,21 @@ public static class LocalizationService
         ["Impresora de Windows"] = "Windows printer",
         ["Instalar impresora virtual"] = "Install virtual printer",
         ["Instalar / actualizar impresora virtual"] = "Install / update virtual printer",
-        ["Quitar impresora virtual"] = "Remove virtual printer"
+        ["Quitar impresora virtual"] = "Remove virtual printer",
+        ["Aceptar y conectar"] = "Accept and connect",
+        ["Enviar invitación"] = "Send invitation",
+        ["Copiar datos de conexión"] = "Copy connection details",
+        ["ID del equipo a invitar"] = "Computer ID to invite",
+        ["Mensaje (opcional)"] = "Message (optional)",
+        ["Invitaciones recibidas de otros equipos. Pulse «Aceptar y conectar» para iniciar la sesión."] =
+            "Invitations received from other computers. Click \"Accept and connect\" to start the session.",
+        ["No hay noticias disponibles (sin conexión con el relay)."] =
+            "No news available (no connection to the relay).",
+        ["No hay noticias publicadas."] = "No news published.",
+        ["Cargando noticias…"] = "Loading news…",
+        ["Abrir enlace"] = "Open link",
+        ["Invitación enviada."] = "Invitation sent.",
+        ["Enviando invitación…"] = "Sending invitation…"
     };
 
     private static readonly KeyValuePair<string, string>[] Prefixes = Map

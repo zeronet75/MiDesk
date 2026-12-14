@@ -10,6 +10,7 @@ public static class ConfigStore
     public static string ConfigPath => Path.Combine(DataDir, "config.json");
     public static string ContactsPath => Path.Combine(DataDir, "contacts.json");
     public static string RecentsPath => Path.Combine(DataDir, "recents.json");
+    public static string InvitationsPath => Path.Combine(DataDir, "invitations.json");
 
     private static readonly JsonSerializerOptions Opts = new()
     {
@@ -106,6 +107,38 @@ public static class ConfigStore
         catch (Exception ex)
         {
             Log.Write("No se pudieron guardar las sesiones recientes: " + ex.Message);
+        }
+    }
+
+    public static List<Invitation> LoadInvitations()
+    {
+        try
+        {
+            if (File.Exists(InvitationsPath))
+            {
+                var list = JsonSerializer.Deserialize<List<Invitation>>(
+                    File.ReadAllText(InvitationsPath), Opts) ?? new();
+                return list.OrderByDescending(i => i.ReceivedAt).ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("No se pudieron leer las invitaciones: " + ex.Message);
+        }
+        return new List<Invitation>();
+    }
+
+    public static void SaveInvitations(IEnumerable<Invitation> invitations)
+    {
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            File.WriteAllText(InvitationsPath,
+                JsonSerializer.Serialize(invitations.ToList(), Opts));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("No se pudieron guardar las invitaciones: " + ex.Message);
         }
     }
 

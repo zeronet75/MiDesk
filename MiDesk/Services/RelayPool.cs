@@ -13,6 +13,7 @@ public sealed class RelayPool : IAsyncDisposable
     private readonly AppConfig _config;
     private readonly Func<Stream, string, Task> _onIncoming;
     private readonly List<Action> _statusHandlers = new();
+    private readonly List<Action<Invitation>> _invitationHandlers = new();
     private int _advertisedPort;
     private string _advertisedIp = "";
     private bool _advertiseCandidate = true;
@@ -38,6 +39,8 @@ public sealed class RelayPool : IAsyncDisposable
         foreach (var client in _clients) client.AdvertiseCandidate = _advertiseCandidate;
         foreach (var handler in _statusHandlers)
             foreach (var client in _clients) client.StatusChanged += handler;
+        foreach (var handler in _invitationHandlers)
+            foreach (var client in _clients) client.InvitationReceived += handler;
     }
 
     /// <summary>Relee «Relays adicionales» y vuelve a conectar (tras cambiar el relay del VPS).</summary>
@@ -105,6 +108,23 @@ public sealed class RelayPool : IAsyncDisposable
             if (value is null) return;
             _statusHandlers.Remove(value);
             foreach (var c in _clients) c.StatusChanged -= value;
+        }
+    }
+
+    /// <summary>Invitaciones recibidas por cualquiera de los relays.</summary>
+    public event Action<Invitation>? InvitationReceived
+    {
+        add
+        {
+            if (value is null) return;
+            _invitationHandlers.Add(value);
+            foreach (var c in _clients) c.InvitationReceived += value;
+        }
+        remove
+        {
+            if (value is null) return;
+            _invitationHandlers.Remove(value);
+            foreach (var c in _clients) c.InvitationReceived -= value;
         }
     }
 
@@ -178,6 +198,51 @@ public sealed class RelayPool : IAsyncDisposable
             catch
             {
                 // ese relay no conoce al peer o no responde; se prueba el siguiente
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Envía una invitación probando los relays en orden. True si alguno la entregó.</summary>
+    public async Task<bool> SendInvitationAsync(string fromId, string toId, string fromAlias,
+        string text, CancellationToken ct)
+    {
+        Exception? last = null;
+        foreach (var c in ForAttempt())
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(PerRelayTimeout);
+            try
+            {
+                if (await c.SendInvitationAsync(fromId, toId, fromAlias, text, attempt.Token))
+                    return true;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+        }
+
+        if (last is not null) Log.Write("Invitación: " + last.Message);
+        return false;
+    }
+
+    /// <summary>Noticias (JSON en texto) del primer relay que responda, o null si ninguno.</summary>
+    public async Task<string?> GetNewsJsonAsync(CancellationToken ct)
+    {
+        foreach (var c in ForAttempt())
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(PerRelayTimeout);
+            try
+            {
+                var raw = await c.GetNewsJsonAsync(attempt.Token);
+                if (raw is not null) return raw;
+            }
+            catch
+            {
+                // se prueba el siguiente relay
             }
         }
 

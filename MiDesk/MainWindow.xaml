@@ -136,6 +136,7 @@
             <ScrollViewer x:Name="NewsPanel" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <TextBlock Text="Noticias" Style="{StaticResource Hint}" Margin="0,0,0,8" />
+                    <TextBlock x:Name="NewsStatus" Style="{StaticResource Hint}" Margin="0,0,0,8" TextWrapping="Wrap" />
                     <WrapPanel x:Name="NewsWrap" />
                 </StackPanel>
             </ScrollViewer>
@@ -167,10 +168,20 @@
                          MouseDoubleClick="DiscoveredList_MouseDoubleClick" />
             </DockPanel>
 
-            <StackPanel x:Name="InvitationsPanel" Visibility="Collapsed">
-                <TextBlock Text="Invitaciones" Style="{StaticResource H1}" Margin="0,0,0,8" />
-                <TextBlock Text="No tiene invitaciones pendientes." Style="{StaticResource Hint}" />
-            </StackPanel>
+            <DockPanel x:Name="InvitationsPanel" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="Invitaciones" Style="{StaticResource H1}" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="Invitaciones recibidas de otros equipos. Pulse «Aceptar y conectar» para iniciar la sesión." />
+                </StackPanel>
+                <Grid>
+                    <ListBox x:Name="InvitationsList" Style="{StaticResource ListB}"
+                             ItemContainerStyle="{StaticResource ListBI}" />
+                    <TextBlock x:Name="InvitationsEmpty" Text="No tiene invitaciones pendientes."
+                               Style="{StaticResource Hint}" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Grid>
+            </DockPanel>
         </Grid>
 
         <!-- Recientes (tarjetas) -->
