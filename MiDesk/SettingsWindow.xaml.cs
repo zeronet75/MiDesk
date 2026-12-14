@@ -157,6 +157,8 @@ public partial class SettingsWindow : Window
 
         Section("General");
         Check("Permitir conexiones directas", () => _cfg.AllowDirect, v => _cfg.AllowDirect = v);
+        Note("Si se desmarca, este equipo ni publica su candidato P2P ni intenta la conexión " +
+             "directa: todas las sesiones van por relay. Reinicie MiDesk tras cambiarlo.");
         Text("Puerto local (para conexiones entrantes)", () => _cfg.ListenPort.ToString(),
             v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.ListenPort = p; });
         Note("Si cambia el puerto, reinicie MiDesk para que el host vuelva a escuchar.");

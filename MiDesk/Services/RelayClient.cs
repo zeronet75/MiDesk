@@ -32,6 +32,9 @@ public sealed class RelayClient : IAsyncDisposable
     private string Host => string.IsNullOrWhiteSpace(HostOverride) ? _config.RelayHost : HostOverride;
     private int Port => PortOverride > 0 ? PortOverride : _config.RelayPort;
 
+    /// <summary>Si es false, el relay no publica candidato P2P (solo sesiones por relay).</summary>
+    public bool AdvertiseCandidate { get; set; } = true;
+
     /// <summary>Puerto directo publicado (puede diferir del local si UPnP lo remapea).</summary>
     public int AdvertisedPort { get; set; }
 
@@ -62,7 +65,7 @@ public sealed class RelayClient : IAsyncDisposable
             try
             {
                 s = await ProxyService.ConnectAsync(Host, Port, _config, ct);
-                var advertisedPort = AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort;
+                var advertisedPort = !AdvertiseCandidate ? 0 : (AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort);
                 await NetUtil.WriteLineAsync(s,
                     $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}", ct);
                 SetStatus(true);

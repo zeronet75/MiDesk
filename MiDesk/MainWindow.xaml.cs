@@ -416,7 +416,10 @@ public partial class MainWindow : Window
             throw new InvalidOperationException(
                 "ID no válido: introduzca el ID numérico del equipo (6-12 dígitos).");
 
-        var peer = await App.Discovery.ResolveAsync(id, TimeSpan.FromMilliseconds(1200));
+        // «Permitir conexiones directas» desmarcado: solo relay (ni LAN ni P2P).
+        var peer = ConfigStore.Config.AllowDirect
+            ? await App.Discovery.ResolveAsync(id, TimeSpan.FromMilliseconds(1200))
+            : null;
         if (peer is not null)
         {
             var fingerprint = SecureTransport.IsValidFingerprint(peer.Fingerprint)
@@ -436,10 +439,13 @@ public partial class MainWindow : Window
             // Primero se intenta la ruta directa publicada por el host; si no
             // responde, se usa el relay como hasta ahora.
             P2pCandidate? candidate = null;
-            try { candidate = await App.Relay.GetCandidateAsync(id, ct); }
-            catch (Exception ex) { Log.Write("P2P candidato: " + ex.Message); }
+            if (ConfigStore.Config.AllowDirect)
+            {
+                try { candidate = await App.Relay.GetCandidateAsync(id, ct); }
+                catch (Exception ex) { Log.Write("P2P candidato: " + ex.Message); }
+            }
 
-            if (candidate is not null && candidate.Port > 0)
+            if (ConfigStore.Config.AllowDirect && candidate is not null && candidate.Port > 0)
             {
                 using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 // 6 s para saber si el candidato responde. En cuanto el host contesta al

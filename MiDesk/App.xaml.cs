@@ -65,9 +65,10 @@ public partial class App : Application
         Host.Start();
 
         Relay = new RelayPool(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
+        Relay.AdvertiseCandidate = ConfigStore.Config.AllowDirect;
         Relay.Start();
 
-        if (ConfigStore.Config.P2pUpnp)
+        if (ConfigStore.Config.AllowDirect && ConfigStore.Config.P2pUpnp)
         {
             _ = Task.Run(async () =>
             {

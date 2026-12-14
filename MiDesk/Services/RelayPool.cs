@@ -15,6 +15,7 @@ public sealed class RelayPool : IAsyncDisposable
     private readonly List<Action> _statusHandlers = new();
     private int _advertisedPort;
     private string _advertisedIp = "";
+    private bool _advertiseCandidate = true;
 
     public RelayPool(AppConfig config, Func<Stream, string, Task> onIncoming)
     {
@@ -34,6 +35,7 @@ public sealed class RelayPool : IAsyncDisposable
 
         if (_advertisedPort > 0) AdvertisedPort = _advertisedPort;
         if (_advertisedIp.Length > 0) AdvertisedPublicIp = _advertisedIp;
+        foreach (var client in _clients) client.AdvertiseCandidate = _advertiseCandidate;
         foreach (var handler in _statusHandlers)
             foreach (var client in _clients) client.StatusChanged += handler;
     }
@@ -63,6 +65,19 @@ public sealed class RelayPool : IAsyncDisposable
         {
             _advertisedPort = value;
             foreach (var c in _clients) c.AdvertisedPort = value;
+        }
+    }
+
+    /// <summary>
+    /// Si es false (ajuste «Permitir conexiones directas» desmarcado), los relays no publican
+    /// candidato P2P y solo se puede conectar por relay.
+    /// </summary>
+    public bool AdvertiseCandidate
+    {
+        set
+        {
+            _advertiseCandidate = value;
+            foreach (var c in _clients) c.AdvertiseCandidate = value;
         }
     }
 
