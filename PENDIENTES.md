@@ -281,4 +281,7 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   - `7075` abierto desde fuera.
   - Relay del PC registrado: `[REG] 273610213 … puerto=7075`.
 - **Pendiente**: al encender el Zorin, cambiar la regla 7081 a su IP nueva; y probar 51821/UDP
-  con el portátil en datos móviles.
+  con el portátil en datos móviles.- Regla **7081 reapuntada a 192.168.1.43** (IP nueva del Zorin). Pero el Zorin **no acepta
+  conexiones** en 22 ni 7081 desde la LAN nueva (ping sí): o su cortafuegos solo permite
+  `192.168.31.0/24` o el relay no está arrancado. Pendiente revisar en el propio Zorin:
+  `ip -4 a`, `systemctl status midesk-relay` y `sudo ufw status`.
