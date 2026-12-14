@@ -13,13 +13,18 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 119/119.
    - Para completarlo hace falta transporte fiable sobre UDP y probarlo con dos redes distintas.
 
 2. **Cliente para Ubuntu / Zorin**
-   - **Hecho**: núcleo portable `MiDesk.Core` (net8.0) y cliente **invitado** `MiDesk.Linux`
-     con Avalonia: conexión por ID vía relay, TLS con huella fijada, contraseña/2FA,
-     pantalla remota JPEG, ratón (mover/botones/rueda) y teclado; probado en Zorin 18.2
-     contra el PC (1920x1080, conexión por relay, movimiento de cursor y desconexión).
-   - **Pendiente**: modo **host** en Linux (captura X11/PipeWire, entrada X11/Wayland),
-     audio PipeWire/PulseAudio, portapapeles/archivos/chat/noticias, empaquetado `.deb`/
-     `.desktop` y autoarranque.
+   - **Hecho**: núcleo portable `MiDesk.Core` (net8.0) y cliente Avalonia `MiDesk.Linux`
+     con modo **invitado** (relay por ID, TLS con huella fijada, contraseña/2FA, pantalla
+     JPEG, ratón/teclado, sonido y micrófono con `pw-cat`, chat, archivos, portapapeles,
+     noticias, invitaciones e invitar) y modo **host** X11 (escucha TCP/relay, consentimiento,
+     captura XGetImage+JPEG, entrada XWarpPointer/XTest, archivos/chat/portapapeles).
+   - Verificado en Zorin 18.2: invitado 1920x1080 contra PC y host con PC conectando por
+     relay (1024x768, ratón remoto moviendo cursor X11).
+   - Empaquetado: `deploy/linux/install.sh` (lanzador `.desktop` + `--autostart`),
+     `deploy/linux/build-deb.sh` y `.deb` generado.
+   - **Pendiente/limitación**: en Wayland nativo de GNOME el **host** necesita el portal
+     ScreenCast/PipeWire (la captura X11 del root no está permitida); el invitado funciona
+     tanto en Wayland como en X11. No hay reproducción/grabación de audio en el host Linux.
 
 
 ### Operación y uso

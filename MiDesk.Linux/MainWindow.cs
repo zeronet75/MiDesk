@@ -4,6 +4,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MiDesk.Services;
 
@@ -18,11 +20,25 @@ public sealed class MainWindow : Window
     private readonly TextBlock _hint;
     private readonly Image _image;
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _clipTimer;
+    private readonly CheckBox _soundCheck;
+    private readonly CheckBox _micCheck;
+    private readonly Button _invitesButton;
+    private readonly Border _chatPanel;
+    private readonly StackPanel _chatStack;
+    private readonly ScrollViewer _chatScroll;
+    private readonly TextBox _chatInput;
 
     private RelayPool? _relay;
+    private LinuxHost? _host;
     private RemoteGuest? _guest;
     private Bitmap? _bitmap;
+    private LinuxAudioPlayback? _audioPlayer;
+    private LinuxAudioCapture? _audioCapture;
     private bool _connecting;
+    private bool _hostStarted;
+    private bool _clipBusy;
+    private string _lastClipText = "";
     private (double X, double Y)? _lastPoint;
     private string _hostLabel = "";
     private int _frames;
@@ -30,6 +46,8 @@ public sealed class MainWindow : Window
     private long _lastTick;
     private int _frameWidth;
     private int _frameHeight;
+    private IReadOnlyList<NewsItem> _news = Array.Empty<NewsItem>();
+    private string? _startupConnectId;
 
     public MainWindow()
     {
@@ -47,10 +65,10 @@ public sealed class MainWindow : Window
         _ownId = cfg.Id;
 
         Title = "MiDesk Linux";
-        Width = 1100;
-        Height = 720;
-        MinWidth = 720;
-        MinHeight = 480;
+        Width = 1160;
+        Height = 760;
+        MinWidth = 760;
+        MinHeight = 500;
         Background = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1E));
 
         var root = new Grid
@@ -58,11 +76,13 @@ public sealed class MainWindow : Window
             RowDefinitions = new RowDefinitions
             {
                 new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
                 new RowDefinition(new GridLength(1, GridUnitType.Star)),
                 new RowDefinition(GridLength.Auto)
             }
         };
 
+        // Fila 0: cabecera y conexión
         var top = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions
@@ -71,7 +91,7 @@ public sealed class MainWindow : Window
                 new ColumnDefinition(new GridLength(1, GridUnitType.Star)),
                 new ColumnDefinition(GridLength.Auto)
             },
-            Margin = new Thickness(12, 10, 12, 10)
+            Margin = new Thickness(12, 10, 12, 6)
         };
         var brand = new StackPanel
         {
@@ -123,10 +143,37 @@ public sealed class MainWindow : Window
         _connectButton.Click += async (_, _) => await ConnectAsync();
         Grid.SetColumn(_connectButton, 2);
         top.Children.Add(_connectButton);
-
         Grid.SetRow(top, 0);
         root.Children.Add(top);
 
+        // Fila 1: herramientas
+        var tools = new WrapPanel { Margin = new Thickness(12, 0, 12, 8) };
+        _soundCheck = new CheckBox { Content = "Sonido remoto", Margin = new Thickness(0, 0, 12, 0) };
+        _soundCheck.IsCheckedChanged += (_, _) => UpdateAudio();
+        _micCheck = new CheckBox { Content = "Micrófono", Margin = new Thickness(0, 0, 12, 0) };
+        _micCheck.IsCheckedChanged += (_, _) => UpdateMicrophone();
+        tools.Children.Add(_soundCheck);
+        tools.Children.Add(_micCheck);
+        tools.Children.Add(ToolButton("Chat", () => _chatPanel!.IsVisible = !_chatPanel.IsVisible, 0));
+        tools.Children.Add(ToolButton("Archivo", () => _ = SendFileAsync(), 8));
+        tools.Children.Add(ToolButton("Portapapeles", () => _ = SendClipboardAsync(), 8));
+        tools.Children.Add(ToolButton("Noticias", () => _ = OpenNewsAsync(), 8));
+        _invitesButton = ToolButton("Invitaciones", () => _ = OpenInvitationsAsync(), 8);
+        tools.Children.Add(_invitesButton);
+        tools.Children.Add(ToolButton("Invitar", () => _ = InviteAsync(), 8));
+        Grid.SetRow(tools, 1);
+        root.Children.Add(tools);
+
+        // Fila 2: pantalla remota + chat lateral
+        var content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions
+            {
+                new ColumnDefinition(new GridLength(1, GridUnitType.Star)),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            Margin = new Thickness(12, 0, 12, 0)
+        };
         _image = new Image
         {
             Stretch = Stretch.Uniform,
@@ -138,7 +185,6 @@ public sealed class MainWindow : Window
         _image.PointerPressed += OnPointerPressed;
         _image.PointerReleased += OnPointerReleased;
         _image.PointerWheelChanged += OnPointerWheelChanged;
-
         _hint = new TextBlock
         {
             Text = "Introduzca el ID del equipo remoto y pulse Conectar",
@@ -150,22 +196,80 @@ public sealed class MainWindow : Window
         var view = new Grid();
         view.Children.Add(_image);
         view.Children.Add(_hint);
-        var frame = new Border
-        {
-            Background = Brushes.Black,
-            Margin = new Thickness(12, 0, 12, 0),
-            Child = view
-        };
-        Grid.SetRow(frame, 1);
-        root.Children.Add(frame);
+        var frame = new Border { Background = Brushes.Black, Child = view };
+        Grid.SetColumn(frame, 0);
+        content.Children.Add(frame);
 
+        _chatStack = new StackPanel { Spacing = 4, Margin = new Thickness(8) };
+        _chatScroll = new ScrollViewer { Content = _chatStack };
+        _chatInput = new TextBox { Watermark = "Mensaje…" };
+        _chatInput.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await SendChatAsync();
+            }
+        };
+        var sendChat = new Button { Content = "Enviar", Margin = new Thickness(6, 0, 0, 0) };
+        sendChat.Click += async (_, _) => await SendChatAsync();
+        var chatBottom = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions
+            {
+                new ColumnDefinition(new GridLength(1, GridUnitType.Star)),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            Margin = new Thickness(8, 6, 8, 8)
+        };
+        Grid.SetColumn(_chatInput, 0);
+        chatBottom.Children.Add(_chatInput);
+        Grid.SetColumn(sendChat, 1);
+        chatBottom.Children.Add(sendChat);
+        var chatGrid = new Grid
+        {
+            RowDefinitions = new RowDefinitions
+            {
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(new GridLength(1, GridUnitType.Star)),
+                new RowDefinition(GridLength.Auto)
+            }
+        };
+        var chatTitle = new TextBlock
+        {
+            Text = "Chat",
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(10, 8, 10, 4)
+        };
+        Grid.SetRow(chatTitle, 0);
+        chatGrid.Children.Add(chatTitle);
+        Grid.SetRow(_chatScroll, 1);
+        chatGrid.Children.Add(_chatScroll);
+        Grid.SetRow(chatBottom, 2);
+        chatGrid.Children.Add(chatBottom);
+        _chatPanel = new Border
+        {
+            Width = 280,
+            IsVisible = false,
+            Background = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x2A)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x38, 0x38, 0x44)),
+            BorderThickness = new Thickness(1),
+            Child = chatGrid
+        };
+        Grid.SetColumn(_chatPanel, 1);
+        content.Children.Add(_chatPanel);
+        Grid.SetRow(content, 2);
+        root.Children.Add(content);
+
+        // Fila 3: estado
         _statusText = new TextBlock
         {
             Text = "Desconectado",
             Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xC0)),
-            Margin = new Thickness(12, 8, 12, 8)
+            Margin = new Thickness(12, 8, 12, 8),
+            TextWrapping = TextWrapping.Wrap
         };
-        Grid.SetRow(_statusText, 2);
+        Grid.SetRow(_statusText, 3);
         root.Children.Add(_statusText);
 
         Content = root;
@@ -184,17 +288,52 @@ public sealed class MainWindow : Window
         };
         _timer.Start();
 
-        _relay = new RelayPool(cfg, (stream, _) =>
+        _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        _clipTimer.Tick += async (_, _) => await PollClipboardAsync();
+        _clipTimer.Start();
+
+        _host = new LinuxHost(cfg)
         {
-            stream.Dispose();
-            return Task.CompletedTask;
-        })
+            IncomingConsent = OnHostIncomingConsent
+        };
+        _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+        _relay = new RelayPool(cfg, (stream, label) => _host.HandleStreamAsync(stream, label))
         {
             AdvertiseCandidate = false
         };
+        _relay.InvitationReceived += OnInvitationReceived;
         _relay.Start();
 
+        _ = StartHostAsync();
+        _ = RefreshNewsAsync();
+        UpdateInvitesButton();
+
+        var args = Environment.GetCommandLineArgs();
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--connect")
+            {
+                _startupConnectId = args[i + 1];
+                break;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(_startupConnectId))
+        {
+            Loaded += async (_, _) =>
+            {
+                _remoteIdBox.Text = _startupConnectId;
+                await ConnectAsync();
+            };
+        }
+
         Closing += (_, _) => CleanupOnClose();
+    }
+
+    private static Button ToolButton(string text, Action action, double leftMargin)
+    {
+        var button = new Button { Content = text, Margin = new Thickness(leftMargin, 0, 0, 0) };
+        button.Click += (_, _) => action();
+        return button;
     }
 
     public static string FormatId(string id)
@@ -208,10 +347,62 @@ public sealed class MainWindow : Window
 
     private void SetStatus(string text) => Dispatcher.UIThread.Post(() => _statusText.Text = text);
 
+    private async Task StartHostAsync()
+    {
+        try
+        {
+            await _host!.StartAsync();
+            _hostStarted = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_guest is null) UpdateStatus();
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Host Linux: " + ex.Message);
+            SetStatus("Cliente listo (host no disponible: " + ex.Message + ")");
+        }
+    }
+
+    private Task<bool> OnHostIncomingConsent(string id, string alias, string address)
+    {
+        var message = "Solicitud de conexión entrante\n\n" +
+                      (string.IsNullOrWhiteSpace(alias) ? "Equipo " + FormatId(id) : alias) +
+                      " (ID " + FormatId(id) + ") quiere conectarse.\n\nDesde: " + address +
+                      "\n\n¿Aceptar la conexión?";
+        return RunOnUiAsync(async () =>
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            var dialog = new ConfirmDialog("Solicitud de conexión", message);
+            return await dialog.ShowDialog<bool>(this);
+        });
+    }
+
+    private static Task<T> RunOnUiAsync<T>(Func<Task<T>> action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            return action();
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try { tcs.TrySetResult(await action()); }
+            catch (Exception ex) { tcs.TrySetException(ex); }
+        });
+        return tcs.Task;
+    }
+
     private void UpdateStatus()
     {
-        var size = _frameWidth > 0 ? $" · {_frameWidth}x{_frameHeight}" : "";
-        _statusText.Text = $"Conectado a {_hostLabel} · {_fps} fps{size}";
+        if (_guest is not null)
+        {
+            var size = _frameWidth > 0 ? $" · {_frameWidth}x{_frameHeight}" : "";
+            _statusText.Text = $"Conectado a {_hostLabel} · {_fps} fps{size}";
+            return;
+        }
+        var host = _hostStarted ? "Host Linux escuchando en " + ConfigStore.Config.ListenPort + " · " : "";
+        _statusText.Text = "Desconectado · " + host + "Mi ID: " + FormatId(_ownId);
     }
 
     private async Task ConnectAsync()
@@ -266,6 +457,11 @@ public sealed class MainWindow : Window
             _guest = guest;
             _guest.FrameData += OnFrameData;
             _guest.Disconnected += OnGuestDisconnected;
+            _guest.ChatReceived += OnChatReceived;
+            _guest.ClipboardReceived += OnClipboardReceived;
+            _guest.FileReceived += path => SetStatus("Archivo recibido: " + path);
+            _guest.AudioFormatReceived += OnAudioFormat;
+            _guest.AudioBlockReceived += OnAudioBlock;
             _guest.MonitorsReceived += () => Dispatcher.UIThread.Post(UpdateStatus);
             _hostLabel = string.IsNullOrWhiteSpace(guest.HostName) ? FormatId(guest.HostId) : guest.HostName;
             _frameWidth = 0;
@@ -280,6 +476,8 @@ public sealed class MainWindow : Window
             _connecting = false;
             UpdateStatus();
             _image.Focus();
+            UpdateAudio();
+            UpdateMicrophone();
         }
         catch (Exception ex)
         {
@@ -318,10 +516,16 @@ public sealed class MainWindow : Window
     {
         var guest = _guest;
         _guest = null;
+        StopAudio();
+        StopMicrophone();
         if (guest is not null)
         {
             guest.FrameData -= OnFrameData;
             guest.Disconnected -= OnGuestDisconnected;
+            guest.ChatReceived -= OnChatReceived;
+            guest.ClipboardReceived -= OnClipboardReceived;
+            guest.AudioFormatReceived -= OnAudioFormat;
+            guest.AudioBlockReceived -= OnAudioBlock;
             try { await guest.DisposeAsync(); } catch { }
         }
         CleanupUi();
@@ -334,6 +538,8 @@ public sealed class MainWindow : Window
         {
             if (_guest is null) return;
             _guest = null;
+            StopAudio();
+            StopMicrophone();
             CleanupUi();
             SetStatus("Conexión finalizada");
         });
@@ -354,16 +560,25 @@ public sealed class MainWindow : Window
         _fps = 0;
         _hostLabel = "";
         Title = "MiDesk Linux";
+        UpdateStatus();
     }
 
     private void CleanupOnClose()
     {
         _timer.Stop();
+        _clipTimer.Stop();
+        StopAudio();
+        StopMicrophone();
         var guest = _guest;
         _guest = null;
         if (guest is not null)
         {
             try { guest.DisposeAsync().AsTask().Wait(700); } catch { }
+        }
+        if (_host is not null)
+        {
+            try { _host.DisposeAsync().AsTask().Wait(700); } catch { }
+            _host = null;
         }
         if (_relay is not null)
         {
@@ -400,6 +615,282 @@ public sealed class MainWindow : Window
             Interlocked.Increment(ref _frames);
         });
     }
+
+    // ---------- Audio ----------
+
+    private void UpdateAudio()
+    {
+        if (_guest is null) return;
+        if (_soundCheck.IsChecked == true)
+            _ = _guest.SendAudioStart();
+        else
+        {
+            try { _ = _guest.SendAudioStop(); } catch { }
+            _audioPlayer?.Dispose();
+            _audioPlayer = null;
+        }
+    }
+
+    private void OnAudioFormat(AudioFormatMsg format)
+    {
+        if (_soundCheck.IsChecked != true) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _audioPlayer?.Dispose();
+            _audioPlayer = LinuxAudioPlayback.TryStart(format.Rate, format.Channels);
+            if (_audioPlayer is null) SetStatus("No se pudo iniciar la salida de audio (pw-cat).");
+        });
+    }
+
+    private void OnAudioBlock(AudioPacket packet, byte[] pcm)
+    {
+        var player = _audioPlayer;
+        player?.Write(pcm);
+    }
+
+    private void StopAudio()
+    {
+        _audioPlayer?.Dispose();
+        _audioPlayer = null;
+    }
+
+    private void UpdateMicrophone()
+    {
+        if (_guest is null) return;
+        if (_micCheck.IsChecked == true)
+        {
+            var guest = _guest;
+            _audioCapture = LinuxAudioCapture.TryStart((pcm, ts, seq) =>
+            {
+                try
+                {
+                    _ = guest.SendMicBlock(new AudioPacket { TimestampMs = ts, Sequence = seq }, pcm);
+                }
+                catch { }
+            });
+            if (_audioCapture is null)
+            {
+                SetStatus("No se pudo iniciar el micrófono (pw-cat).");
+                return;
+            }
+            _ = _guest.SendMicStart();
+        }
+        else
+        {
+            StopMicrophone();
+            try { _ = _guest.SendMicStop(); } catch { }
+        }
+    }
+
+    private void StopMicrophone()
+    {
+        _audioCapture?.Dispose();
+        _audioCapture = null;
+    }
+
+    // ---------- Chat, archivos, portapapeles ----------
+
+    private void AddChat(string text)
+    {
+        _chatStack.Children.Add(new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap
+        });
+        _chatScroll.ScrollToEnd();
+    }
+
+    private void OnChatReceived(string text) =>
+        Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+
+    private async Task SendChatAsync()
+    {
+        if (_guest is null) return;
+        var text = (_chatInput.Text ?? "").Trim();
+        if (text.Length == 0) return;
+        _chatInput.Text = "";
+        AddChat("Yo: " + text);
+        await _guest.SendChat(text);
+    }
+
+    private async Task SendFileAsync()
+    {
+        if (_guest is null)
+        {
+            SetStatus("Conéctese primero para enviar archivos.");
+            return;
+        }
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Enviar archivo al equipo remoto",
+                AllowMultiple = false
+            });
+            var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+            if (string.IsNullOrWhiteSpace(path)) return;
+            SetStatus("Enviando archivo: " + Path.GetFileName(path));
+            await _guest.SendFile(path);
+            SetStatus("Archivo enviado: " + Path.GetFileName(path));
+        }
+        catch (Exception ex)
+        {
+            SetStatus("No se pudo enviar el archivo: " + ex.Message);
+        }
+    }
+
+    private async Task SendClipboardAsync()
+    {
+        if (_guest is null)
+        {
+            SetStatus("Conéctese primero para enviar el portapapeles.");
+            return;
+        }
+        var text = await GetClipboardTextAsync();
+        if (string.IsNullOrEmpty(text)) return;
+        _lastClipText = text;
+        await _guest.SendClipboard(text);
+        SetStatus("Portapapeles enviado.");
+    }
+
+    private void OnClipboardReceived(string text)
+    {
+        Dispatcher.UIThread.Post(async () =>
+        {
+            _lastClipText = text;
+            await SetClipboardTextAsync(text);
+            SetStatus("Portapapeles recibido.");
+        });
+    }
+
+    private async Task PollClipboardAsync()
+    {
+        if (_guest is null || _clipBusy || !ConfigStore.Config.ClipboardSync) return;
+        _clipBusy = true;
+        try
+        {
+            var text = await GetClipboardTextAsync();
+            if (!string.IsNullOrEmpty(text) && text != _lastClipText)
+            {
+                _lastClipText = text;
+                var guest = _guest;
+                if (guest is not null) await guest.SendClipboard(text);
+            }
+        }
+        finally
+        {
+            _clipBusy = false;
+        }
+    }
+
+    private async Task<string?> GetClipboardTextAsync()
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            return clipboard is null ? null : await clipboard.TryGetTextAsync();
+        }
+        catch { return null; }
+    }
+
+    private async Task SetClipboardTextAsync(string text)
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null) await clipboard.SetTextAsync(text);
+        }
+        catch { }
+    }
+
+    // ---------- Noticias e invitaciones ----------
+
+    private async Task RefreshNewsAsync()
+    {
+        try
+        {
+            if (_relay is null) return;
+            var fresh = await NewsService.RefreshAsync(_relay, CancellationToken.None);
+            if (fresh is not null)
+                Dispatcher.UIThread.Post(() => _news = fresh);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Noticias: " + ex.Message);
+        }
+    }
+
+    private async Task OpenNewsAsync()
+    {
+        if (_news.Count == 0)
+        {
+            await RefreshNewsAsync();
+            _news = NewsService.LoadCache();
+        }
+        if (_news.Count == 0)
+        {
+            SetStatus("No hay noticias publicadas o sin conexión con el relay.");
+            return;
+        }
+        var window = new NewsWindow(_news);
+        await window.ShowDialog(this);
+    }
+
+    private async Task OpenInvitationsAsync()
+    {
+        var window = new InvitationsWindow();
+        var fromId = await window.ShowDialog<string?>(this);
+        UpdateInvitesButton();
+        if (!string.IsNullOrWhiteSpace(fromId))
+        {
+            _remoteIdBox.Text = fromId;
+            await ConnectAsync();
+        }
+    }
+
+    private void OnInvitationReceived(Invitation invitation)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var list = ConfigStore.LoadInvitations();
+            if (list.Any(i => i.Id == invitation.Id)) return;
+            list.Insert(0, invitation);
+            if (list.Count > 100) list = list.Take(100).ToList();
+            ConfigStore.SaveInvitations(list);
+            UpdateInvitesButton();
+            SetStatus("Invitación de " + invitation.Display + (string.IsNullOrWhiteSpace(invitation.Text)
+                ? "" : ": " + invitation.Text));
+        });
+    }
+
+    private void UpdateInvitesButton()
+    {
+        var count = ConfigStore.LoadInvitations().Count;
+        _invitesButton.Content = count > 0 ? $"Invitaciones ({count})" : "Invitaciones";
+    }
+
+    private async Task InviteAsync()
+    {
+        var dialog = new InviteDialog();
+        if (await dialog.ShowDialog<bool>(this) != true) return;
+        if (_relay is null) return;
+        var cfg = ConfigStore.Config;
+        SetStatus("Enviando invitación…");
+        try
+        {
+            var sent = await _relay.SendInvitationAsync(cfg.Id, dialog.TargetId, cfg.Alias,
+                dialog.Message, CancellationToken.None);
+            SetStatus(sent
+                ? "Invitación enviada a " + FormatId(dialog.TargetId) + "."
+                : "No se pudo enviar la invitación: el equipo no está conectado a ningún relay.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("No se pudo enviar la invitación: " + ex.Message);
+        }
+    }
+
+    // ---------- Ratón / teclado ----------
 
     private (double X, double Y)? MapPoint(Point p)
     {
@@ -472,7 +963,7 @@ public sealed class MainWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_guest is null || _remoteIdBox.IsFocused) return;
+        if (_guest is null || _remoteIdBox.IsFocused || _chatInput.IsFocused) return;
         var vk = VirtualKey(e.Key);
         if (vk == 0) return;
         _ = _guest.SendKey(vk, true);
@@ -481,7 +972,7 @@ public sealed class MainWindow : Window
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
-        if (_guest is null || _remoteIdBox.IsFocused) return;
+        if (_guest is null || _remoteIdBox.IsFocused || _chatInput.IsFocused) return;
         var vk = VirtualKey(e.Key);
         if (vk == 0) return;
         _ = _guest.SendKey(vk, false);

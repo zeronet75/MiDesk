@@ -1,42 +1,56 @@
 # Cliente MiDesk para Linux (Ubuntu / Zorin)
 
-Estado actual: **cliente invitado** en Avalonia (.NET 8) que reutiliza el núcleo
-portable `MiDesk.Core` (protocolo, TLS con huella fijada, relays, descubrimiento).
+Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona como
+**invitado** y como **host** (captura/entrada X11).
 
-## Qué hace ya
+## Qué incluye
 
+### Invitado
 - Conexión por ID a través de los relays (`midesk.movileslaguna.com:7080` y `:7081`
   por defecto; se guarda en `~/.config/MiDesk/config.json`).
 - TLS obligatorio con fijado de huella SHA-256 y `knownhosts.json`.
-- Diálogos de contraseña y código 2FA si el host los pide.
-- Visualización de la pantalla remota (JPEG recibido por el protocolo).
-- Ratón: mover, botón izquierdo/derecho/medio y rueda, con mapeo de coordenadas
-  normalizadas al monitor remoto.
-- Teclado: letras, números, flechas, modificadores, función y teclas especiales.
-- Botón Desconectar y cierre limpio de la sesión.
+- Diálogos de contraseña y código 2FA.
+- Visualización de la pantalla remota (JPEG).
+- Ratón (mover, botones izquierdo/derecho/medio, rueda) y teclado.
+- **Sonido remoto** y **micrófono** mediante `pw-cat` (PipeWire/PulseAudio) a 48 kHz,
+  16 bits, estéreo.
+- **Chat**, **envío de archivos**, **portapapeles bidireccional**, **noticias** e
+  **invitaciones** (recibir/aceptar/eliminar e invitar por ID).
+
+### Host
+- Escucha TCP en `ListenPort` (7070) y se registra en los relays.
+- Handshake TLS, contraseña/2FA, diálogo de consentimiento en la UI.
+- Captura de pantalla X11 (`XGetImage`) con codificación JPEG (SkiaSharp).
+- Inyección de ratón/teclado X11 (`XWarpPointer` + XTest).
+- Recepción de archivos, chat y portapapeles.
+
+Limitación conocida: en una sesión **Wayland nativa de GNOME**, la captura X11 del root
+(`XGetImage`) no está permitida por el compositor; el host funciona en sesiones X11/Xorg
+(o Xvfb). Para Wayland nativo habría que usar el portal ScreenCast/PipeWire.
 
 ## Compilar y publicar
-
-Desde la raíz del repo:
 
 ```powershell
 dotnet publish MiDesk.Linux -c Release -r linux-x64 --self-contained true -o publish\linux-client
 ```
 
-Copiar `publish\linux-client/*` al equipo Linux y ejecutar:
+## Instalar en Linux
+
+Instalación local (sin root) y autoarranque opcional:
 
 ```bash
-chmod +x MiDesk.Linux
-./MiDesk.Linux
+bash deploy/linux/install.sh /ruta/a/publish/linux-client --autostart
 ```
 
-El cliente necesita una sesión gráfica X11/XWayland (en Zorin 18.2 con GNOME Wayland
-funciona a través de XWayland). Dependencias típicas de Avalonia en Ubuntu:
-`libx11-6 libice6 libsm6 libfontconfig1`.
+Crea el lanzador en `~/.local/share/applications/midesk-linux.desktop` y copia la app
+en `~/.local/share/midesk-linux`.
 
-## Pendiente del cliente Linux
+También se puede construir un `.deb` (en Ubuntu/Zorin, con `dpkg-deb`):
 
-- **Modo host** (recibir conexiones): captura X11/PipeWire y entrada X11/Ydotool/Wayland.
-- **Audio**: reproducción y micrófono con PipeWire/PulseAudio.
-- **Portapapeles, archivos, chat, pestañas de noticias/invitaciones** y ajustes gráficos.
-- Empaquetado `.deb`/`.desktop` y autoarranque.
+```bash
+bash deploy/linux/build-deb.sh /ruta/a/publish/linux-client midesk-linux_0.1_amd64.deb
+sudo apt install ./midesk-linux_0.1_amd64.deb
+```
+
+Dependencias típicas de Avalonia y audio: `libx11-6 libxtst6 libice6 libsm6
+libfontconfig1 pipewire-bin` (PipeWire/PulseAudio ya viene en Zorin/Ubuntu).

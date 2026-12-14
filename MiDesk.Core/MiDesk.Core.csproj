@@ -29,6 +29,7 @@
     <Compile Include="..\MiDesk\Services\RelayPool.cs" Link="RelayPool.cs" />
     <Compile Include="..\MiDesk\Services\RemoteGuest.cs" Link="RemoteGuest.cs" />
     <Compile Include="..\MiDesk\Services\SecureTransport.cs" Link="SecureTransport.cs" />
+    <Compile Include="..\MiDesk\Services\TotpService.cs" Link="TotpService.cs" />
   </ItemGroup>
 
 </Project>
