@@ -13,9 +13,13 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 119/119.
    - Para completarlo hace falta transporte fiable sobre UDP y probarlo con dos redes distintas.
 
 2. **Cliente para Ubuntu / Zorin**
-   - La UI actual es WPF; hace falta separar el núcleo y montar interfaz con Avalonia,
-     además de captura/entrada/audio con PipeWire/X11/PulseAudio/FFmpeg.
-   - El relay ya es portable y el protocolo está separado de la UI.
+   - **Hecho**: núcleo portable `MiDesk.Core` (net8.0) y cliente **invitado** `MiDesk.Linux`
+     con Avalonia: conexión por ID vía relay, TLS con huella fijada, contraseña/2FA,
+     pantalla remota JPEG, ratón (mover/botones/rueda) y teclado; probado en Zorin 18.2
+     contra el PC (1920x1080, conexión por relay, movimiento de cursor y desconexión).
+   - **Pendiente**: modo **host** en Linux (captura X11/PipeWire, entrada X11/Wayland),
+     audio PipeWire/PulseAudio, portapapeles/archivos/chat/noticias, empaquetado `.deb`/
+     `.desktop` y autoarranque.
 
 
 ### Operación y uso

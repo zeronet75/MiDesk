@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>MiDesk.Core</AssemblyName>
+    <RootNamespace>MiDesk</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-minimum</AnalysisLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="GlobalUsings.cs" />
+    <Compile Include="..\MiDesk\Models.cs" Link="Models.cs" />
+    <Compile Include="..\MiDesk\ProtocolModels.cs" Link="ProtocolModels.cs" />
+    <Compile Include="..\MiDesk\Services\ConfigStore.cs" Link="ConfigStore.cs" />
+    <Compile Include="..\MiDesk\Services\DiscoveryService.cs" Link="DiscoveryService.cs" />
+    <Compile Include="..\MiDesk\Services\IdentityService.cs" Link="IdentityService.cs" />
+    <Compile Include="..\MiDesk\Services\KnownHosts.cs" Link="KnownHosts.cs" />
+    <Compile Include="..\MiDesk\Services\Log.cs" Link="Log.cs" />
+    <Compile Include="..\MiDesk\Services\NewsService.cs" Link="NewsService.cs" />
+    <Compile Include="..\MiDesk\Services\NtlmClient.cs" Link="NtlmClient.cs" />
+    <Compile Include="..\MiDesk\Services\Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="..\MiDesk\Services\ProxyService.cs" Link="ProxyService.cs" />
+    <Compile Include="..\MiDesk\Services\RelayClient.cs" Link="RelayClient.cs" />
+    <Compile Include="..\MiDesk\Services\RelayPool.cs" Link="RelayPool.cs" />
+    <Compile Include="..\MiDesk\Services\RemoteGuest.cs" Link="RemoteGuest.cs" />
+    <Compile Include="..\MiDesk\Services\SecureTransport.cs" Link="SecureTransport.cs" />
+  </ItemGroup>
+
+</Project>

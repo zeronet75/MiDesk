@@ -20,8 +20,21 @@ public static class SecureTransport
 
     private static string CertPath => Path.Combine(ConfigStore.DataDir, "midesk.pfx");
 
-    private const X509KeyStorageFlags KeyFlags =
-        X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable;
+    private static X509KeyStorageFlags KeyFlags =>
+        OperatingSystem.IsWindows()
+            ? X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable
+            : X509KeyStorageFlags.Exportable;
+
+    private static X509Certificate2 LoadCertificate(string path)
+    {
+#if NET9_0_OR_GREATER
+        return X509CertificateLoader.LoadPkcs12FromFile(path, null, KeyFlags);
+#else
+#pragma warning disable SYSLIB0057
+        return new X509Certificate2(path, (string?)null, KeyFlags);
+#pragma warning restore SYSLIB0057
+#endif
+    }
 
     public static X509Certificate2 Certificate
     {
@@ -36,7 +49,7 @@ public static class SecureTransport
                 {
                     try
                     {
-                        _cert = X509CertificateLoader.LoadPkcs12FromFile(CertPath, null, KeyFlags);
+                        _cert = LoadCertificate(CertPath);
                         return _cert;
                     }
                     catch (Exception ex)
@@ -63,7 +76,7 @@ public static class SecureTransport
                 File.WriteAllBytes(CertPath, cert.Export(X509ContentType.Pfx));
 
                 // Reimportar: Schannel no admite claves efímeras; así la clave queda persistida.
-                _cert = X509CertificateLoader.LoadPkcs12FromFile(CertPath, null, KeyFlags);
+                _cert = LoadCertificate(CertPath);
                 return _cert;
             }
         }

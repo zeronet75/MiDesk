@@ -55,7 +55,7 @@ public sealed class SessionTests
 
             Assert.Equal(cfg.Id, guest.HostId);
             Assert.True(guest.Permissions.Control);
-            guest.FrameReceived += (_, _) => frame.TrySetResult(true);
+            guest.FrameData += (_, _) => frame.TrySetResult(true);
 
             await frame.Task.WaitAsync(TimeSpan.FromSeconds(20), cts.Token);
 

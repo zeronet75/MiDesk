@@ -62,7 +62,7 @@ public sealed class PermissionTests
             Assert.False(guest.Permissions.RemoteShell);
 
             var frames = 0;
-            guest.FrameReceived += (_, _) => Interlocked.Increment(ref frames);
+            guest.FrameData += (_, _) => Interlocked.Increment(ref frames);
             await Task.Delay(1200, cts.Token);
             Assert.Equal(0, frames);
 

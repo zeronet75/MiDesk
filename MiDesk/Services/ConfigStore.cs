@@ -7,6 +7,19 @@ public static class ConfigStore
     public static string DataDir { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiDesk");
 
+    private static string DefaultPrintFolder()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments),
+                "MiDesk Impresora Virtual");
+        }
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "MiDesk Impresora Virtual");
+    }
+
     public static string ConfigPath => Path.Combine(DataDir, "config.json");
     public static string ContactsPath => Path.Combine(DataDir, "contacts.json");
     public static string RecentsPath => Path.Combine(DataDir, "recents.json");
@@ -41,7 +54,7 @@ public static class ConfigStore
         if (string.IsNullOrWhiteSpace(Config.RecordingNamePrefix))
             Config.RecordingNamePrefix = "midesk";
         if (string.IsNullOrWhiteSpace(Config.PrintWatchFolder))
-            Config.PrintWatchFolder = VirtualPrinterService.DefaultFolder;
+            Config.PrintWatchFolder = DefaultPrintFolder();
         Save();
     }
 

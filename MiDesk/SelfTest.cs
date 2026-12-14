@@ -31,7 +31,7 @@ public static class SelfTest
             var guest = await RemoteGuest.ConnectDirectAsync("127.0.0.1", 17070,
                 SecureTransport.LocalFingerprint, () => Task.FromResult<string?>("test1234"), null,
                 CancellationToken.None);
-            guest.FrameReceived += (_, _) => Interlocked.Increment(ref frames);
+            guest.FrameData += (_, _) => Interlocked.Increment(ref frames);
 
             await Task.Delay(2500);
             var monitors = guest.Monitors.Count;

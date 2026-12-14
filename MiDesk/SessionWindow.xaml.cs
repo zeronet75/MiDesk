@@ -64,7 +64,6 @@ public partial class SessionWindow : Window
         RemoteId.Text = MainWindow.FormatId(guest.HostId);
         Title = $"MiDesk — {RemoteName.Text}";
 
-        _guest.FrameReceived += OnFrame;
         _guest.Disconnected += OnDisconnected;
         _guest.ChatReceived += OnChat;
         _guest.ClipboardReceived += OnClipboard;
@@ -114,16 +113,6 @@ public partial class SessionWindow : Window
     }
 
     // ---------- Vídeo ----------
-
-    private void OnFrame(BitmapImage img, FrameInfo info)
-    {
-        Dispatcher.BeginInvoke(() =>
-        {
-            _currentFrame = img;
-            RemoteImage.Source = img;
-            Interlocked.Increment(ref _frames);
-        });
-    }
 
     private void UpdateStatus()
     {
@@ -542,11 +531,21 @@ public partial class SessionWindow : Window
 
     private void OnFrameData(byte[] jpeg, FrameInfo info)
     {
+        BitmapImage image;
+        try { image = ScreenCapturer.DecodeJpeg(jpeg); }
+        catch { return; }
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            _currentFrame = image;
+            RemoteImage.Source = image;
+            Interlocked.Increment(ref _frames);
+        });
+
         if (!_recordingSession) return;
 
         try
         {
-            var image = ScreenCapturer.DecodeJpeg(jpeg);
             var width = image.PixelWidth;
             var height = image.PixelHeight;
             if ((width & 1) != 0 || (height & 1) != 0) return;

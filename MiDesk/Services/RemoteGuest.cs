@@ -1,5 +1,4 @@
 using System.Net.Sockets;
-using System.Windows.Media.Imaging;
 
 namespace MiDesk.Services;
 
@@ -17,7 +16,6 @@ public sealed class RemoteGuest : IAsyncDisposable
     public string HostId { get; private set; } = "";
     public List<MonitorDto> Monitors { get; } = new();
 
-    public event Action<BitmapImage, FrameInfo>? FrameReceived;
     public event Action<byte[], FrameInfo>? FrameData;
     public event Action<string>? ChatReceived;
     public event Action<string>? ClipboardReceived;
@@ -149,9 +147,7 @@ public sealed class RemoteGuest : IAsyncDisposable
                     case "frame":
                         if (env.Binary is { Length: > 0 })
                         {
-                            var img = ScreenCapturer.DecodeJpeg(env.Binary);
                             var info = env.Get<FrameInfo>() ?? new FrameInfo();
-                            FrameReceived?.Invoke(img, info);
                             FrameData?.Invoke(env.Binary, info);
                         }
                         break;
