@@ -34,10 +34,9 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 122/122.
 - **Relay del VPS (Clouding)**: el servidor está **archivado**; IP `46.183.117.181` y DNS
   `vps.movileslaguna.com` se conservan, pero el relay no está activo mientras siga archivado.
   Para reactivarlo: Ajustes → Conexión → «Relay del VPS» o `deploy/relay/vps-relay.ps1 on`.
-  Ya tiene instalado el binario actualizado (`NEWS` e `INVITE`) y `news.json` en
-  `/opt/midesk-relay`; si se publican noticias nuevas, copiar `deploy/relay/news.json` allí.
-  Al desarchivarlo para usar P2P UDP, actualizar también `MiDesk.Relay` a la última versión
-  (soporte `UDPINFO`/`CANDIDATES` extendido) desde `publish/relay-linux`.
+  Ya tiene instalado el binario actualizado (NEWS, INVITE, UDPINFO y CANDIDATES extendido)
+  y `news.json` en `/opt/midesk-relay`; si se publican noticias nuevas, copiar
+  `deploy/relay/news.json` allí.
 - **Reglas estáticas de la Livebox** (el SSDP del router es intermitente, no se puede depender
   del UPnP): mantener el reenvío de **7075 TCP** (y 7080 TCP, 51821 UDP) hacia `192.168.1.37`
   y **7081 TCP** hacia `192.168.1.46`.
