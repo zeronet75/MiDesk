@@ -304,4 +304,5 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   Verificado: `P2P directo con certificado no válido (87.219.136.210:7075) … se intenta por relay`
   y la sesión entra por relay. Build y tests 112/112.
 - Pendiente menor: reserva DHCP para el portátil (.50) en la Livebox; y la casilla
-  «Permitir conexiones directas» no la usa el código (revisar si se elimina).
+  «Permitir conexiones directas» no la usa el código (revisar si se elimina).- **Reserva DHCP del portátil añadida** en la Livebox: «Portatil Jose» → `192.168.1.50`
+  (`EC:55:F9:B7:9C:27`). Las tres reservas quedan: PC (.37), Zorin (.46) y portátil (.50).
