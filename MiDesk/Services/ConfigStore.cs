@@ -39,6 +39,8 @@ public static class ConfigStore
             Config.RecordingPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "MiDesk");
         if (string.IsNullOrWhiteSpace(Config.RecordingNamePrefix))
             Config.RecordingNamePrefix = "midesk";
+        if (string.IsNullOrWhiteSpace(Config.PrintWatchFolder))
+            Config.PrintWatchFolder = VirtualPrinterService.DefaultFolder;
         Save();
     }
 

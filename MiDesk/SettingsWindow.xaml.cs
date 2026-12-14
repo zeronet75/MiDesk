@@ -564,6 +564,7 @@ public partial class SettingsWindow : Window
     private void BuildPrinter()
     {
         PageTitle("Impresora");
+
         Section("Impresora virtual (carpeta vigilada)");
         Check("Enviar a imprimir lo que aparezca en la carpeta durante la sesión",
             () => _cfg.PrintWatchEnabled, v => _cfg.PrintWatchEnabled = v);
@@ -575,14 +576,93 @@ public partial class SettingsWindow : Window
             {
                 _cfg.PrintWatchFolder = dlg.SelectedPath;
                 _cfg.PrintWatchEnabled = true;
+                ConfigStore.Save();
                 Rebuild();
             }
         });
-        Note("No necesita instalar ningún driver. Configure «Microsoft Print to PDF» (o cualquier " +
-             "impresora que guarde en disco) para que guarde en esa carpeta: MiDesk enviará cada " +
-             "documento al equipo remoto y allí se imprimirá en su impresora predeterminada. " +
-             "Los enviados se mueven a la subcarpeta «Enviados». El host debe conceder el permiso " +
-             "«Permitir imprimir».");
+
+        Section("Impresora de Windows");
+        var installed = VirtualPrinterService.IsInstalled;
+        var installedPort = VirtualPrinterService.InstalledPort;
+        var expectedPort = VirtualPrinterService.ResolvePort(_cfg.PrintWatchFolder);
+        if (installed)
+        {
+            Note($"Estado: instalada como «{VirtualPrinterService.PrinterName}» (driver " +
+                 $"«{VirtualPrinterService.DriverName}»).\nPuerto actual: {installedPort}");
+            if (!string.Equals(installedPort, expectedPort, StringComparison.OrdinalIgnoreCase))
+            {
+                Note("El puerto de la impresora no coincide con la carpeta actual. " +
+                     "Pulse «Instalar / actualizar impresora virtual» para actualizarla.");
+            }
+        }
+        else
+        {
+            Note("Estado: no instalada. Al instalarla aparecerá «" +
+                 VirtualPrinterService.PrinterName + "» en la lista de impresoras de Windows.");
+        }
+
+        Button(installed ? "Instalar / actualizar impresora virtual" : "Instalar impresora virtual", () =>
+        {
+            try
+            {
+                var folder = VirtualPrinterService.ResolveFolder(_cfg.PrintWatchFolder);
+                VirtualPrinterService.Install(folder);
+                _cfg.PrintWatchFolder = folder;
+                _cfg.PrintWatchEnabled = true;
+                ConfigStore.Save();
+                Rebuild();
+                Ui.Alert(this,
+                    "Impresora virtual instalada.\n\nAl imprimir en «" +
+                    VirtualPrinterService.PrinterName + "» se creará un PDF en la carpeta vigilada " +
+                    "y, durante una sesión, se enviará al equipo remoto para imprimirlo en su " +
+                    "impresora predeterminada.\n\nEl host debe conceder el permiso «Permitir imprimir».",
+                    "MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (OperationCanceledException)
+            {
+                // UAC cancelado: no se cambia nada
+            }
+            catch (Exception ex)
+            {
+                Ui.Alert(this, "No se pudo instalar la impresora virtual:\n\n" + ex.Message,
+                    "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        });
+
+        if (installed)
+        {
+            Button("Quitar impresora virtual", () =>
+            {
+                if (Ui.Alert(this,
+                        "Se quitará la impresora «" + VirtualPrinterService.PrinterName +
+                        "» de Windows. La carpeta vigilada no se borra.",
+                        "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                    return;
+                try
+                {
+                    VirtualPrinterService.Remove();
+                    ConfigStore.Save();
+                    Rebuild();
+                    Ui.Alert(this, "Impresora virtual retirada.", "MiDesk",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (OperationCanceledException)
+                {
+                    // UAC cancelado
+                }
+                catch (Exception ex)
+                {
+                    Ui.Alert(this, "No se pudo quitar la impresora virtual:\n\n" + ex.Message,
+                        "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            });
+        }
+
+        Note("La impresora virtual usa el driver firmado de Windows «Microsoft Print To PDF» y un " +
+             "puerto local que escribe el PDF en la carpeta vigilada; no requiere drivers propios. " +
+             "MiDesk enviará cada documento al equipo remoto durante la sesión y allí se imprimirá " +
+             "en su impresora predeterminada. Los enviados se mueven a la subcarpeta «Enviados». " +
+             "Instalar o quitar la impresora pide permisos de administrador.");
     }
 
     private void BuildAccount()

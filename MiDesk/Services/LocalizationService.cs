@@ -422,7 +422,11 @@ public static class LocalizationService
         ["Descargar archivo"] = "Download file",
         ["Guardar captura"] = "Save screenshot",
         ["Seleccionar archivo para enviar"] = "Select file to send",
-        ["Seleccionar archivo para imprimir"] = "Select file to print"
+        ["Seleccionar archivo para imprimir"] = "Select file to print",
+        ["Impresora de Windows"] = "Windows printer",
+        ["Instalar impresora virtual"] = "Install virtual printer",
+        ["Instalar / actualizar impresora virtual"] = "Install / update virtual printer",
+        ["Quitar impresora virtual"] = "Remove virtual printer"
     };
 
     private static readonly KeyValuePair<string, string>[] Prefixes = Map
