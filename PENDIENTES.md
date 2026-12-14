@@ -333,4 +333,8 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   en las pruebas posteriores no respondió a ningún M-SEARCH. Regla estática 7075 restaurada.- **Ventana principal ajustada a la pantalla**: al arrancar se limita al área de trabajo (sin
   barra de tareas) con 8 px de margen y se centra ahí. En el PC (1920×1080) sigue abriendo a
   1240×780 centrada; en el portátil (1366×768, área útil 728) abre a 1240×712 en (63,8),
-  con la barra de título completamente visible (antes 780 de alto se salía por arriba).
+  con la barra de título completamente visible (antes 780 de alto se salía por arriba).- **Avisos sonoros** (`AlertSound` con `MessageBeep`): pitido al aparecer la ventana de permiso
+  de conexión entrante (host), sonido distinto al finalizar la sesión voluntariamente (`bye` o
+  cierre local en host/invitado) y al perder la conexión sin cierre voluntario. Verificado que
+  `MessageBeep` devuelve True para los tres tonos; el flujo real queda a falta de confirmación
+  auditiva del usuario.

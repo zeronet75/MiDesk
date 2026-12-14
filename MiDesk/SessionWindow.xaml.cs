@@ -151,6 +151,8 @@ public partial class SessionWindow : Window
         {
             if (_userClosing) return;
 
+            if (_guest.RemoteSaidBye) AlertSound.SessionEnded();
+            else AlertSound.ConnectionLost();
             Ui.Toast("Conexión remota finalizada");
 
             if (_guest.RemoteSaidBye)
@@ -957,6 +959,8 @@ public partial class SessionWindow : Window
 
     private async void OnClosed(object? sender, EventArgs e)
     {
+        if (_userClosing) AlertSound.SessionEnded();
+
         _clipTimer.Stop();
         _statusTimer.Stop();
 

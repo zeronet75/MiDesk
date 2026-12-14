@@ -139,6 +139,8 @@ public sealed class HostSession
     public string RemoteAlias { get; set; } = "";
     public Permissions Permissions { get; set; } = new();
     public bool DrawCursor { get; set; } = true;
+    /// <summary>True si el invitado cerró la sesión voluntariamente (mensaje «bye»).</summary>
+    public bool RemoteSaidBye { get; internal set; }
     public event Action<string>? ChatReceived;
     public event Action<string, bool>? FilesReceived;
     public event Action? Closed;
@@ -927,6 +929,7 @@ public sealed class RemoteHost : IAsyncDisposable
                             shell = null;
                             break;
                         case "bye":
+                            session.RemoteSaidBye = true;
                             sessionCts.Cancel();
                             break;
                     }

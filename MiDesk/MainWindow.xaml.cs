@@ -563,6 +563,8 @@ public partial class MainWindow : Window
                 existing.Close();
             }
 
+            AlertSound.IncomingRequest();
+
             if (ConfigStore.Config.NotifyInvitations)
             {
                 App.Tray?.ShowBalloon("Solicitud de conexión",

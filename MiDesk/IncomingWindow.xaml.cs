@@ -10,6 +10,8 @@ public partial class IncomingWindow : Window
     private readonly IncomingRequest _request;
     private readonly Dictionary<string, CheckBox> _checks = new();
     private bool _accepted;
+    private bool _localClose;
+    private bool _sessionEndNotified;
     private ScreenRecorder? _recorder;
 
     /// <summary>ID del equipo que solicita la conexión (para no duplicar avisos).</summary>
@@ -35,11 +37,7 @@ public partial class IncomingWindow : Window
         request.Session.FilesReceived += OnFilesReceived;
         request.Session.Closed += () => Dispatcher.BeginInvoke(() =>
         {
-            if (_accepted)
-            {
-                Ui.Toast("Conexión remota finalizada");
-                Close();
-            }
+            if (_accepted) NotifySessionEnd();
         });
 
         Closed += (_, _) =>
@@ -117,8 +115,22 @@ public partial class IncomingWindow : Window
         Close();
     }
 
+    private void NotifySessionEnd()
+    {
+        if (_sessionEndNotified) return;
+        _sessionEndNotified = true;
+
+        if (_localClose || _request.Session.RemoteSaidBye) AlertSound.SessionEnded();
+        else AlertSound.ConnectionLost();
+
+        if (!IsVisible) return;
+        Ui.Toast(LocalizationService.T("Conexión remota finalizada"));
+        Close();
+    }
+
     private void CloseSession_Click(object sender, RoutedEventArgs e)
     {
+        _localClose = true;
         _request.Session.Close();
         Close();
     }
