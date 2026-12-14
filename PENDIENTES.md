@@ -289,4 +289,8 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   Reservas DHCP añadidas en la Livebox: `PC MiDesk 192.168.1.37` y `Zorin 192.168.1.46`.
   El PC queda conectado a **7080 y 7081** a la vez.
 - Pendiente: probar **51821/UDP** (VPN) con el portátil en datos móviles, y actualizar el túnel
-  WireGuard con el endpoint nuevo si hiciera falta.
+  WireGuard con el endpoint nuevo si hiciera falta.- **Revisión del Xiaomi**: su interfaz confirma «Repetidor por cable» y su API de estado no
+  reporta WAN, LAN ni clientes (`count 0`): está en puente, sin NAT ni DHCP propios. Correcto.
+  Gestión en `192.168.1.11`. Se borró la reserva antigua «MiWiFi-RB01»: su MAC
+  (`5C:02:14:31:DF:3F`) no era la que tiene la IP `.11`, así que no afectaba. La lista de
+  reservas queda con **PC MiDesk (.37)** y **Zorin (.46)**.
