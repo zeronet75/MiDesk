@@ -37,7 +37,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action<string>? FileReceived;
 
     public static async Task<RemoteGuest> ConnectDirectAsync(string host, int port, string fingerprint,
-        Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
+        Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct,
+        Action? onChallenge = null)
     {
         var tcp = new TcpClient();
         await tcp.ConnectAsync(host, port, ct);
@@ -47,7 +48,7 @@ public sealed class RemoteGuest : IAsyncDisposable
             using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
             var ssl = await SecureTransport.ClientAsync(tcp.GetStream(), fingerprint, tlsCts.Token);
-            await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct);
+            await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct, onChallenge);
         }
         catch
         {
@@ -74,7 +75,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     private string? _incomingPath;
 
     public async Task AttachAsync(Stream stream, Func<Task<string?>> passwordProvider,
-        Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
+        Func<Task<string?>>? twoFactorProvider, CancellationToken ct, Action? onChallenge = null)
     {
         _stream = stream;
         _cts = new CancellationTokenSource();
@@ -102,6 +103,9 @@ public sealed class RemoteGuest : IAsyncDisposable
             throw new InvalidOperationException("Respuesta inesperada del host: " + challenge.Type);
 
         var ch = challenge.Get<ChallengeInfo>() ?? new ChallengeInfo();
+        // El host ya ha respondido al saludo: es el equipo correcto. A partir de aquí
+        // el invitado puede tardar en rellenar contraseña/2FA y el host en aceptar.
+        onChallenge?.Invoke();
         var password = ch.NeedPassword ? await passwordProvider() : "";
         var hash = ch.NeedPassword ? IdentityService.Hash(password ?? "", ch.Salt) : "";
         var code = ch.NeedTwoFactor && twoFactorProvider is not null

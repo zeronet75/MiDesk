@@ -442,13 +442,28 @@ public partial class MainWindow : Window
             if (candidate is not null && candidate.Port > 0)
             {
                 using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                // Margen suficiente para el TLS por hairpin; si se corta antes,
-                // el host ya mostro la solicitud y luego llega otra por relay.
-                directCts.CancelAfter(TimeSpan.FromSeconds(6));
+                // 6 s para saber si el candidato responde. En cuanto el host contesta al
+                // saludo (ya es el equipo correcto) se amplía a 150 s para los diálogos
+                // de contraseña/2FA y para que la persona acepte en el otro lado.
+                var hostReached = 0;
+                void OnChallenge()
+                {
+                    if (Interlocked.Exchange(ref hostReached, 1) == 0)
+                        directCts.CancelAfter(TimeSpan.FromSeconds(150));
+                }
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(6), directCts.Token);
+                        if (Volatile.Read(ref hostReached) == 0) directCts.Cancel();
+                    }
+                    catch (OperationCanceledException) { }
+                }, CancellationToken.None);
                 try
                 {
                     var direct = await RemoteGuest.ConnectDirectAsync(candidate.PublicHost, candidate.Port,
-                        candidate.Fingerprint, password, twoFactor, directCts.Token);
+                        candidate.Fingerprint, password, twoFactor, directCts.Token, OnChallenge);
                     KnownHosts.Set("id:" + id, candidate.Fingerprint);
                     Log.Write($"P2P directo a {candidate.PublicHost}:{candidate.Port}");
                     return direct;

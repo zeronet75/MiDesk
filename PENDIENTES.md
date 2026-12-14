@@ -313,4 +313,9 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   - **Failover al relay del Zorin (7081)**: forzando el PC a usar solo el 7081 y conectando
     PC → portátil, el P2P falló (`90.166.98.45:7075: canceled`) y emparejó por el Zorin
     (`[CONNECT] 536213629 … [PAIR]` en el journal del Zorin). Configuración restaurada
-    (7080 principal + 7081 adicional).
+    (7080 principal + 7081 adicional).- **Margen P2P para aceptación manual**: el intento directo mantiene **6 s** para saber si el
+  candidato responde; en cuanto el host contesta al saludo (`onChallenge`) se amplía a
+  **150 s** para los diálogos de contraseña/2FA y para que la persona acepte en el otro lado.
+  Si el candidato no responde sigue cayendo al relay en ~6 s (probado: lanzado 17:41:18,
+  P2P cancelado 17:41:25, relay emparejado). Desplegado en el PC; **falta en el portátil**
+  (estaba en datos móviles, sin SSH): instalarlo cuando vuelva a la WiFi de casa.
