@@ -13,8 +13,24 @@ public sealed class RelayClient : IAsyncDisposable
     private readonly Func<Stream, string, Task> _onIncoming;
     private CancellationTokenSource? _cts;
     private Task? _loop;
+    private readonly SemaphoreSlim _controlSend = new(1, 1);
+    private Stream? _control;
     private int _status;
     private int _failures;
+
+    public int UdpLocalPort { get; private set; }
+    public int UdpPublicPort { get; private set; }
+    public string UdpPublicIp { get; private set; } = "";
+
+    public void SetUdpInfo(string publicIp, int publicPort, int localPort)
+    {
+        var changed = UdpLocalPort != localPort || UdpPublicPort != publicPort ||
+                      !string.Equals(UdpPublicIp, publicIp, StringComparison.Ordinal);
+        UdpLocalPort = localPort;
+        UdpPublicPort = publicPort;
+        UdpPublicIp = publicIp ?? "";
+        if (changed && Connected) _ = SendUdpInfoAsync();
+    }
 
     public RelayClient(AppConfig config, Func<Stream, string, Task> onIncoming)
     {
@@ -70,6 +86,8 @@ public sealed class RelayClient : IAsyncDisposable
                 var advertisedPort = !AdvertiseCandidate ? 0 : (AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort);
                 await NetUtil.WriteLineAsync(s,
                     $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}", ct);
+                await WriteUdpInfoAsync(s, ct);
+                _control = s;
                 SetStatus(true);
                 _failures = 0;
                 Log.Write($"Relay conectado ({Endpoint}) como {_config.Id}");
@@ -111,11 +129,42 @@ public sealed class RelayClient : IAsyncDisposable
             }
             finally
             {
+                _control = null;
                 SetStatus(false);
                 s?.Dispose();
             }
 
             try { await Task.Delay(3000, ct); } catch { }
+        }
+    }
+
+    private async Task WriteUdpInfoAsync(Stream stream, CancellationToken ct)
+    {
+        if (UdpLocalPort <= 0) return;
+        var ip = string.IsNullOrWhiteSpace(UdpPublicIp) ? "-" : UdpPublicIp;
+        await NetUtil.WriteLineAsync(stream,
+            $"UDPINFO {ip} {UdpPublicPort} {UdpLocalPort}", ct).ConfigureAwait(false);
+    }
+
+    private async Task SendUdpInfoAsync()
+    {
+        var stream = _control;
+        if (stream is null) return;
+        try
+        {
+            await _controlSend.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await WriteUdpInfoAsync(stream, CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                _controlSend.Release();
+            }
+        }
+        catch
+        {
+            // la conexión de control se reconectará
         }
     }
 
@@ -150,7 +199,16 @@ public sealed class RelayClient : IAsyncDisposable
         if (!int.TryParse(parts[3], out var port) || port is <= 0 or > 65535) return null;
 
         var lan = parts.Length >= 5 ? parts[4] : "";
-        return new P2pCandidate(fingerprint, parts[2], port, lan);
+        var udpHost = "";
+        var udpPort = 0;
+        var udpLocal = 0;
+        if (parts.Length >= 9)
+        {
+            if (parts[6] != "-" && IPAddress.TryParse(parts[6], out _)) udpHost = parts[6];
+            _ = int.TryParse(parts[7], out udpPort);
+            _ = int.TryParse(parts[8], out udpLocal);
+        }
+        return new P2pCandidate(fingerprint, parts[2], port, lan, udpHost, udpPort, lan, udpLocal);
     }
 
     /// <summary>
@@ -259,4 +317,5 @@ public sealed class RelayClient : IAsyncDisposable
     }
 }
 
-public sealed record P2pCandidate(string Fingerprint, string PublicHost, int Port, string LanHost);
+public sealed record P2pCandidate(string Fingerprint, string PublicHost, int Port, string LanHost,
+    string UdpHost = "", int UdpPort = 0, string UdpLanHost = "", int UdpLanPort = 0);

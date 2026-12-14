@@ -62,10 +62,21 @@ public partial class App : Application
             Privacy.Hide();
             Whiteboard.Hide();
         });
+        Host.UdpInfoChanged += () =>
+        {
+            var relay = Relay;
+            if (relay is null) return;
+            relay.UdpPublicIp = Host.UdpPublicIp;
+            relay.UdpPublicPort = Host.UdpPublicPort;
+            relay.UdpLocalPort = Host.UdpLocalPort;
+        };
         Host.Start();
 
         Relay = new RelayPool(ConfigStore.Config, (s, label) => Host.HandleStreamAsync(s, label));
         Relay.AdvertiseCandidate = ConfigStore.Config.AllowDirect;
+        Relay.UdpPublicIp = Host.UdpPublicIp;
+        Relay.UdpPublicPort = Host.UdpPublicPort;
+        Relay.UdpLocalPort = Host.UdpLocalPort;
         Relay.Start();
 
         if (ConfigStore.Config.AllowDirect && ConfigStore.Config.P2pUpnp)

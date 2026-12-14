@@ -91,3 +91,7 @@ Desde el PC y desde el portátil/hotspot:
   (`INVITE <fromId> <toId> <aliasB64> <textB64>`). El cliente la guarda en
   `%APPDATA%\MiDesk\invitations.json` y la muestra en la pestaña Invitaciones; aceptar
   simplemente inicia una conexión normal por ID (con TLS y consentimiento del host).
+- **P2P UDP (`UDPINFO`/`CANDIDATES` extendido)**: tras `REG`, el host puede enviar
+  `UDPINFO <ipPública|-> <puertoPúblico> <puertoLocal>`. `CANDIDATES` añade esos tres
+  campos al final de su respuesta; los clientes antiguos los ignoran y los nuevos intentan
+  el transporte UDP fiable antes de TCP/relay.

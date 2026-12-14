@@ -6,11 +6,18 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 119/119.
 
 ### Proyectos grandes
 
-1. **P2P UDP (hole punching)**
-   - Bloqueado en la red actual por NAT simétrico (`AddressDependent`).
-   - La ruta directa por TCP con puerto abierto (UPnP/NAT-PMP/regla estática) y el fallback
-     a relay ya funcionan.
-   - Para completarlo hace falta transporte fiable sobre UDP y probarlo con dos redes distintas.
+1. **P2P UDP (hole punching) — implementado; falta validar entre dos redes no simétricas**
+   - Implementado: transporte fiable sobre UDP (`ReliableUdpStream`: fragmentación, ACK
+     acumulativo, ventana, retransmisión y handshake SYN/SYN-ACK), listener UDP en el host
+     con STUN sobre el mismo socket (`UdpP2pListener`), anuncio `UDPINFO` y
+     `CANDIDATES` extendido en los relays, e intento UDP (2 s para el saludo, ampliable a
+     150 s) antes del TCP directo y del relay.
+   - Verificado: tests unitarios de transporte fiable + TLS/protocolo sobre UDP; en la LAN
+     real portátil → PC conectó por `P2P UDP directo a 87.219.136.210:27869, 192.168.1.37:7075`
+     (sesión aceptada y captura activa).
+   - Queda pendiente probarlo entre dos redes con NAT cónico/`EndpointIndependent`; en la
+     red actual el NAT simétrico (`AddressDependent`) impide el hole punching por internet
+     y la conexión cae a TCP directo/relay como antes.
 
 
 
@@ -29,6 +36,8 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 119/119.
   Para reactivarlo: Ajustes → Conexión → «Relay del VPS» o `deploy/relay/vps-relay.ps1 on`.
   Ya tiene instalado el binario actualizado (`NEWS` e `INVITE`) y `news.json` en
   `/opt/midesk-relay`; si se publican noticias nuevas, copiar `deploy/relay/news.json` allí.
+  Al desarchivarlo para usar P2P UDP, actualizar también `MiDesk.Relay` a la última versión
+  (soporte `UDPINFO`/`CANDIDATES` extendido) desde `publish/relay-linux`.
 - **Reglas estáticas de la Livebox** (el SSDP del router es intermitente, no se puede depender
   del UPnP): mantener el reenvío de **7075 TCP** (y 7080 TCP, 51821 UDP) hacia `192.168.1.37`
   y **7081 TCP** hacia `192.168.1.46`.

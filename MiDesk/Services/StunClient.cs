@@ -62,6 +62,56 @@ public static class StunClient
         return null;
     }
 
+    /// <summary>Consulta STUN usando un socket UDP ya existente (conserva su mapeo NAT).</summary>
+    public static async Task<StunResult?> QueryAsync(Socket udp, string host, int port,
+        CancellationToken ct = default)
+    {
+        IPAddress? address;
+        try
+        {
+            address = (await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false))
+                .FirstOrDefault(candidate => candidate.AddressFamily == AddressFamily.InterNetwork);
+        }
+        catch
+        {
+            return null;
+        }
+        if (address is null) return null;
+
+        var transaction = RandomNumberGenerator.GetBytes(12);
+        var request = BuildRequest(transaction);
+        var destination = new IPEndPoint(address, port);
+        await udp.SendToAsync(request, SocketFlags.None, destination, ct).ConfigureAwait(false);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        var buffer = new byte[2048];
+        EndPoint any = new IPEndPoint(IPAddress.Any, 0);
+        while (!timeout.IsCancellationRequested)
+        {
+            try
+            {
+                var response = await udp.ReceiveFromAsync(buffer.AsMemory(), SocketFlags.None, any,
+                    timeout.Token).ConfigureAwait(false);
+                var slice = new byte[response.ReceivedBytes];
+                Buffer.BlockCopy(buffer, 0, slice, 0, response.ReceivedBytes);
+                if (!TryParse(slice, transaction, out var result)) continue;
+                var local = (IPEndPoint)udp.LocalEndPoint!;
+                return result with { LocalIp = local.Address.ToString(), LocalPort = local.Port };
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (SocketException)
+            {
+                break;
+            }
+        }
+
+        return null;
+    }
+
     internal static byte[] BuildRequest(byte[] transaction)
     {
         var request = new byte[20];

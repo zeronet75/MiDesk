@@ -17,6 +17,9 @@ public sealed class RelayPool : IAsyncDisposable
     private int _advertisedPort;
     private string _advertisedIp = "";
     private bool _advertiseCandidate = true;
+    private int _udpLocalPort;
+    private int _udpPublicPort;
+    private string _udpPublicIp = "";
 
     public RelayPool(AppConfig config, Func<Stream, string, Task> onIncoming)
     {
@@ -37,6 +40,7 @@ public sealed class RelayPool : IAsyncDisposable
         if (_advertisedPort > 0) AdvertisedPort = _advertisedPort;
         if (_advertisedIp.Length > 0) AdvertisedPublicIp = _advertisedIp;
         foreach (var client in _clients) client.AdvertiseCandidate = _advertiseCandidate;
+        foreach (var client in _clients) client.SetUdpInfo(_udpPublicIp, _udpPublicPort, _udpLocalPort);
         foreach (var handler in _statusHandlers)
             foreach (var client in _clients) client.StatusChanged += handler;
         foreach (var handler in _invitationHandlers)
@@ -92,6 +96,34 @@ public sealed class RelayPool : IAsyncDisposable
             var ip = value ?? "";
             _advertisedIp = ip;
             foreach (var c in _clients) c.AdvertisedPublicIp = ip;
+        }
+    }
+
+    /// <summary>Endpoint UDP local del host (mismo puerto que escucha P2P UDP).</summary>
+    public int UdpLocalPort
+    {
+        set
+        {
+            _udpLocalPort = value;
+            foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, _udpPublicPort, value);
+        }
+    }
+
+    public int UdpPublicPort
+    {
+        set
+        {
+            _udpPublicPort = value;
+            foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, value, _udpLocalPort);
+        }
+    }
+
+    public string UdpPublicIp
+    {
+        set
+        {
+            _udpPublicIp = value ?? "";
+            foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, _udpPublicPort, _udpLocalPort);
         }
     }
 

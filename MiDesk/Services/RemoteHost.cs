@@ -90,9 +90,15 @@ public sealed class RemoteHost : IAsyncDisposable
 {
     private readonly AppConfig _config;
     private TcpListener? _listener;
+    private UdpP2pListener? _udpListener;
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
     private string _lastAppliedClip = "";
+
+    public event Action? UdpInfoChanged;
+    public int UdpLocalPort { get; private set; }
+    public int UdpPublicPort { get; private set; }
+    public string UdpPublicIp { get; private set; } = "";
 
     public event Action<IncomingRequest>? Incoming;
     public event Action<InputEvent>? InputReceived;
@@ -121,6 +127,29 @@ public sealed class RemoteHost : IAsyncDisposable
         // El puerto puede estar todavía en manos de la instancia anterior al reiniciar:
         // se reintenta en segundo plano en vez de quedarse sin escuchar.
         _ = Task.Run(() => StartListenerAsync(_cts.Token));
+        _ = Task.Run(() => StartUdpAsync(_cts.Token));
+    }
+
+    private async Task StartUdpAsync(CancellationToken ct)
+    {
+        try
+        {
+            var listener = new UdpP2pListener(_config.ListenPort, (stream, label) =>
+                HandleStreamAsync(stream, label));
+            await listener.StartAsync(ct).ConfigureAwait(false);
+            _udpListener = listener;
+            UdpLocalPort = listener.LocalPort;
+            UdpPublicIp = listener.PublicIp;
+            UdpPublicPort = listener.PublicPort;
+            var pub = UdpPublicPort > 0 ? $", público {UdpPublicIp}:{UdpPublicPort}" : "";
+            Log.Write($"P2P UDP escuchando en {UdpLocalPort}{pub}.");
+            UdpInfoChanged?.Invoke();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Log.Write("P2P UDP no disponible: " + ex.Message);
+        }
     }
 
     private async Task StartListenerAsync(CancellationToken ct)
@@ -949,6 +978,7 @@ public sealed class RemoteHost : IAsyncDisposable
     {
         _cts?.Cancel();
         _listener?.Stop();
+        if (_udpListener is not null) { try { await _udpListener.DisposeAsync(); } catch { } }
         if (_acceptTask is not null) { try { await _acceptTask; } catch { } }
         _cts?.Dispose();
     }

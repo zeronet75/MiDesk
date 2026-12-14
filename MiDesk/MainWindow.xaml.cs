@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Windows;
 using System.Windows.Controls;
@@ -539,53 +540,94 @@ public partial class MainWindow : Window
                 catch (Exception ex) { Log.Write("P2P candidato: " + ex.Message); }
             }
 
-            if (ConfigStore.Config.AllowDirect && candidate is not null && candidate.Port > 0)
+            if (ConfigStore.Config.AllowDirect && candidate is not null &&
+                (candidate.Port > 0 || candidate.UdpPort > 0 || candidate.UdpLanPort > 0))
             {
-                using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                // 6 s para saber si el candidato responde. En cuanto el host contesta al
-                // saludo (ya es el equipo correcto) se amplía a 150 s para los diálogos
-                // de contraseña/2FA y para que la persona acepte en el otro lado.
-                var hostReached = 0;
-                void OnChallenge()
+                // 1) Intento P2P por UDP (hole punching / LAN). 2 s para saber si el host
+                // responde al saludo; si responde se amplía a 150 s para aceptación manual.
+                var udpEndpoints = BuildUdpEndpoints(candidate);
+                if (udpEndpoints.Count > 0)
                 {
-                    if (Interlocked.Exchange(ref hostReached, 1) == 0)
-                        directCts.CancelAfter(TimeSpan.FromSeconds(150));
-                }
-                _ = Task.Run(async () =>
-                {
+                    using var udpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    var udpHostReached = 0;
+                    void OnUdpChallenge()
+                    {
+                        if (Interlocked.Exchange(ref udpHostReached, 1) == 0)
+                            udpCts.CancelAfter(TimeSpan.FromSeconds(150));
+                    }
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(2), udpCts.Token);
+                            if (Volatile.Read(ref udpHostReached) == 0) udpCts.Cancel();
+                        }
+                        catch (OperationCanceledException) { }
+                    }, CancellationToken.None);
                     try
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(6), directCts.Token);
-                        if (Volatile.Read(ref hostReached) == 0) directCts.Cancel();
+                        var direct = await ConnectUdpDirectAsync(udpEndpoints, candidate.Fingerprint,
+                            password, twoFactor, OnUdpChallenge, udpCts.Token);
+                        KnownHosts.Set("id:" + id, candidate.Fingerprint);
+                        Log.Write($"P2P UDP directo a {string.Join(", ", udpEndpoints)}");
+                        return direct;
                     }
-                    catch (OperationCanceledException) { }
-                }, CancellationToken.None);
-                try
-                {
-                    var direct = await RemoteGuest.ConnectDirectAsync(candidate.PublicHost, candidate.Port,
-                        candidate.Fingerprint, password, twoFactor, directCts.Token, OnChallenge);
-                    KnownHosts.Set("id:" + id, candidate.Fingerprint);
-                    Log.Write($"P2P directo a {candidate.PublicHost}:{candidate.Port}");
-                    return direct;
+                    catch (AuthenticationException ex)
+                    {
+                        Log.Write("P2P UDP con certificado no válido: " + ex.Message + " - se intenta TCP/relay.");
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Write($"P2P UDP falló ({string.Join(", ", udpEndpoints)}): {ex.Message}");
+                    }
                 }
-                catch (AuthenticationException ex)
+
+                // 2) Intento P2P por TCP directo (puerto publicado / LAN).
+                if (candidate.Port > 0)
                 {
-                    // El candidato no es el equipo esperado (p. ej. el router devolvió
-                    // la conexión al propio PC por hairpin). Se sigue por el relay, que
-                    // vuelve a validar la huella fijada del ID.
-                    Log.Write($"P2P directo con certificado no válido ({candidate.PublicHost}:{candidate.Port}): " +
-                              ex.Message + " — se intenta por relay.");
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    Log.Write($"P2P directo falló ({candidate.PublicHost}:{candidate.Port}): {ex.Message}");
+                    using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    var hostReached = 0;
+                    void OnChallenge()
+                    {
+                        if (Interlocked.Exchange(ref hostReached, 1) == 0)
+                            directCts.CancelAfter(TimeSpan.FromSeconds(150));
+                    }
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(6), directCts.Token);
+                            if (Volatile.Read(ref hostReached) == 0) directCts.Cancel();
+                        }
+                        catch (OperationCanceledException) { }
+                    }, CancellationToken.None);
+                    try
+                    {
+                        var direct = await RemoteGuest.ConnectDirectAsync(candidate.PublicHost, candidate.Port,
+                            candidate.Fingerprint, password, twoFactor, directCts.Token, OnChallenge);
+                        KnownHosts.Set("id:" + id, candidate.Fingerprint);
+                        Log.Write($"P2P directo a {candidate.PublicHost}:{candidate.Port}");
+                        return direct;
+                    }
+                    catch (AuthenticationException ex)
+                    {
+                        Log.Write($"P2P directo con certificado no válido ({candidate.PublicHost}:{candidate.Port}): " +
+                                  ex.Message + " - se intenta por relay.");
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Write($"P2P directo falló ({candidate.PublicHost}:{candidate.Port}): {ex.Message}");
+                    }
                 }
             }
-
             var (stream, fingerprint) = await App.Relay.ConnectAsync(id, ct);
             KnownHosts.RequireUnchanged(id, fingerprint);
             var guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, twoFactor, ct);
@@ -596,6 +638,48 @@ public partial class MainWindow : Window
         throw new InvalidOperationException(
             "No se encontró el equipo en la red local y no hay relay configurado.\n\n" +
             "Para conexiones por internet, configure un servidor relay en Configuración → Conexión.");
+    }
+
+    private static List<IPEndPoint> BuildUdpEndpoints(P2pCandidate candidate)
+    {
+        var endpoints = new List<IPEndPoint>();
+        void Add(string host, int port)
+        {
+            if (string.IsNullOrWhiteSpace(host) || port is <= 0 or > 65535) return;
+            try
+            {
+                IPAddress? ip = IPAddress.TryParse(host, out var parsed)
+                    ? parsed
+                    : Dns.GetHostAddresses(host).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                if (ip is null) return;
+                var endpoint = new IPEndPoint(ip, port);
+                if (!endpoints.Any(e => e.Equals(endpoint))) endpoints.Add(endpoint);
+            }
+            catch
+            {
+                // host no resoluble
+            }
+        }
+
+        Add(candidate.UdpHost, candidate.UdpPort);
+        Add(candidate.UdpLanHost, candidate.UdpLanPort);
+        return endpoints;
+    }
+
+    private static async Task<RemoteGuest> ConnectUdpDirectAsync(IReadOnlyList<IPEndPoint> endpoints,
+        string fingerprint, Func<Task<string?>> password, Func<Task<string?>> twoFactor,
+        Action onChallenge, CancellationToken ct)
+    {
+        var udp = await ReliableUdpStream.ConnectAsync(endpoints, ct);
+        try
+        {
+            return await RemoteGuest.ConnectStreamAsync(udp, fingerprint, password, twoFactor, ct, onChallenge);
+        }
+        catch
+        {
+            udp.Dispose();
+            throw;
+        }
     }
 
     private string AskFingerprint(string host, int port)

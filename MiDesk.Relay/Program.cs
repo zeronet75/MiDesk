@@ -78,13 +78,29 @@ async Task HandleAsync(TcpClient client)
                 Console.WriteLine($"[REG] {id} desde {publicIp} puerto={port} fp={fingerprint}");
                 await WriteLineAsync(stream, "OK");
 
-                // Mantener viva la conexión de control hasta que el equipo se desconecte
-                var buffer = new byte[256];
-                while (true)
+                // Mantener viva la conexión de control hasta que el equipo se desconecte.
+                // Además admite líneas UDPINFO <ip|-> <puertoPúblico> <puertoLocal>.
+                try
                 {
-                    var n = await stream.ReadAsync(buffer);
-                    if (n == 0) break;
+                    while (true)
+                    {
+                        var controlLine = await ReadLineAsync(stream, CancellationToken.None);
+                        var cp = controlLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        if (cp.Length >= 4 && cp[0] == "UDPINFO")
+                        {
+                            var ipOk = cp[1] == "-" || IPAddress.TryParse(cp[1], out _);
+                            var pubOk = int.TryParse(cp[2], out var pub) && pub is >= 0 and <= 65535;
+                            var locOk = int.TryParse(cp[3], out var loc) && loc is > 0 and <= 65535;
+                            if (ipOk && pubOk && locOk)
+                            {
+                                entry.UdpPublicIp = cp[1] == "-" ? "" : cp[1];
+                                entry.UdpPublicPort = pub;
+                                entry.UdpLocalPort = loc;
+                            }
+                        }
+                    }
                 }
+                catch { }
                 hosts.TryRemove(new KeyValuePair<string, HostEntry>(id, entry));
                 client.Dispose();
                 Console.WriteLine($"[REG] {id} desconectado");
@@ -101,8 +117,11 @@ async Task HandleAsync(TcpClient client)
                     return;
                 }
 
+                var udp = host.UdpLocalPort > 0
+                    ? $" {(host.UdpPublicIp.Length > 0 ? host.UdpPublicIp : "-")} {host.UdpPublicPort} {host.UdpLocalPort}"
+                    : "";
                 await WriteLineAsync(stream,
-                    $"CANDIDATES {host.Fingerprint} {host.PublicIp} {host.Port} {host.LanIp} {host.Port}");
+                    $"CANDIDATES {host.Fingerprint} {host.PublicIp} {host.Port} {host.LanIp} {host.Port}{udp}");
                 client.Dispose();
                 break;
             }
@@ -349,5 +368,8 @@ internal sealed class HostEntry
     public int Port { get; }
     public string LanIp { get; }
     public string PublicIp { get; }
+    public string UdpPublicIp { get; set; } = "";
+    public int UdpPublicPort { get; set; }
+    public int UdpLocalPort { get; set; }
     public SemaphoreSlim WriteLock { get; } = new(1, 1);
 }

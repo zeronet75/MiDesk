@@ -58,13 +58,14 @@ public sealed class RemoteGuest : IAsyncDisposable
     }
 
     public static async Task<RemoteGuest> ConnectStreamAsync(Stream stream, string fingerprint,
-        Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct)
+        Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct,
+        Action? onChallenge = null)
     {
         var guest = new RemoteGuest();
         using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
         var ssl = await SecureTransport.ClientAsync(stream, fingerprint, tlsCts.Token);
-        await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct);
+        await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct, onChallenge);
         return guest;
     }
 
