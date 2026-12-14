@@ -284,4 +284,9 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   con el portátil en datos móviles.- Regla **7081 reapuntada a 192.168.1.43** (IP nueva del Zorin). Pero el Zorin **no acepta
   conexiones** en 22 ni 7081 desde la LAN nueva (ping sí): o su cortafuegos solo permite
   `192.168.31.0/24` o el relay no está arrancado. Pendiente revisar en el propio Zorin:
-  `ip -4 a`, `systemctl status midesk-relay` y `sudo ufw status`.
+  `ip -4 a`, `systemctl status midesk-relay` y `sudo ufw status`.- **Zorin en la red nueva**: IP **192.168.1.46** (la .43 de antes era otro equipo), relay activo y
+  `ufw` inactivo. Regla **7081 → 192.168.1.46**, abierta desde fuera (portchecker).
+  Reservas DHCP añadidas en la Livebox: `PC MiDesk 192.168.1.37` y `Zorin 192.168.1.46`.
+  El PC queda conectado a **7080 y 7081** a la vez.
+- Pendiente: probar **51821/UDP** (VPN) con el portátil en datos móviles, y actualizar el túnel
+  WireGuard con el endpoint nuevo si hiciera falta.
