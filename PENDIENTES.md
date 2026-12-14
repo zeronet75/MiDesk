@@ -305,4 +305,12 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   y la sesión entra por relay. Build y tests 112/112.
 - Pendiente menor: reserva DHCP para el portátil (.50) en la Livebox; y la casilla
   «Permitir conexiones directas» no la usa el código (revisar si se elimina).- **Reserva DHCP del portátil añadida** en la Livebox: «Portatil Jose» → `192.168.1.50`
-  (`EC:55:F9:B7:9C:27`). Las tres reservas quedan: PC (.37), Zorin (.46) y portátil (.50).
+  (`EC:55:F9:B7:9C:27`). Las tres reservas quedan: PC (.37), Zorin (.46) y portátil (.50).- **Pruebas con el portátil en datos móviles (`90.166.98.45`)**:
+  - **P2P directo**: conexión entrante `7075 ← 90.166.98.45:7762` sin emparejamiento en el relay.
+    Para que entrara hubo que aceptar la solicitud en el PC en menos de 6 s (margen del
+    sondeo P2P); con aceptación manual tardía se caía al relay.
+  - **VPN por internet**: túnel WireGuard arriba desde el móvil; `ping 10.9.0.2` 3/3 (90-192 ms).
+  - **Failover al relay del Zorin (7081)**: forzando el PC a usar solo el 7081 y conectando
+    PC → portátil, el P2P falló (`90.166.98.45:7075: canceled`) y emparejó por el Zorin
+    (`[CONNECT] 536213629 … [PAIR]` en el journal del Zorin). Configuración restaurada
+    (7080 principal + 7081 adicional).
