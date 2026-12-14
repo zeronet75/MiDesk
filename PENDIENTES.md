@@ -318,4 +318,8 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   **150 s** para los diálogos de contraseña/2FA y para que la persona acepte en el otro lado.
   Si el candidato no responde sigue cayendo al relay en ~6 s (probado: lanzado 17:41:18,
   P2P cancelado 17:41:25, relay emparejado). Desplegado en el PC; **falta en el portátil**
-  (estaba en datos móviles, sin SSH): instalarlo cuando vuelva a la WiFi de casa.
+  (estaba en datos móviles, sin SSH): instalarlo cuando vuelva a la WiFi de casa.- **Verificación del margen ampliado (portátil con build nuevo → PC)**: conexión lanzada 17:47:32,
+  aceptada en el PC ~26 s después (17:47:58) y la sesión entra **directa** por
+  `192.168.1.37:7075 ← 192.168.1.50:64146`, sin emparejamiento en ningún relay
+  (últimos CONNECT: 17:41:25 en el PC y 17:32:28 en el Zorin). Con el margen fijo de 6 s
+  el intento se habría cancelado y habría ido por relay.
