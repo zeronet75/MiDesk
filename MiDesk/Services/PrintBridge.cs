@@ -115,7 +115,7 @@ public sealed class PrintBridge : IDisposable
                 }
             }
 
-            try { await Task.Delay(TimeSpan.FromSeconds(2), ct); }
+            try { await Task.Delay(TimeSpan.FromMilliseconds(750), ct); }
             catch (OperationCanceledException) { break; }
         }
     }
