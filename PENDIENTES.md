@@ -269,3 +269,16 @@ El DDNS y la IP pública no cambian; en MiDesk no hay que tocar relays.
 
 Actualizar las cuatro reglas en la Livebox, indicar la IP nueva de cada equipo y repetir las
 pruebas de arriba. Documentar el resultado en esta misma sección.
+### Resultado (2026-12-14)
+
+- Xiaomi en **modo repetidor**: un solo NAT. El PC quedó en **192.168.1.37** (DHCP de la Livebox,
+  reserva estática «PC MiDesk» añadida), puerta de enlace 192.168.1.1 y un solo salto a internet.
+- Reglas de la Livebox reapuntadas: **7075 TCP, 7080 TCP y 51821 UDP → 192.168.1.37**.
+  `MiDesk Relay 2` (7081) sigue en 192.168.1.11 hasta que encender el Zorin (su IP nueva).
+- Las reglas creadas a mano no surtían efecto hasta que el router reaplicó la configuración
+  (se forzó con un cambio de DMZ). Ahora:
+  - `7080` abierto desde fuera (comprobado con portchecker).
+  - `7075` abierto desde fuera.
+  - Relay del PC registrado: `[REG] 273610213 … puerto=7075`.
+- **Pendiente**: al encender el Zorin, cambiar la regla 7081 a su IP nueva; y probar 51821/UDP
+  con el portátil en datos móviles.
