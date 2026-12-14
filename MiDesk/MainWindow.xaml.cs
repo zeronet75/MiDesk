@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Instance = this;
+        FitToWorkArea();
 
         var cfg = ConfigStore.Config;
         IdText.Text = FormatId(cfg.Id);
@@ -35,6 +36,29 @@ public partial class MainWindow : Window
         App.Host.Incoming += Host_Incoming;
         App.Relay.StatusChanged += () => Dispatcher.BeginInvoke(new Action(UpdateStatus));
         App.Discovery.PeerSeen += _ => Dispatcher.BeginInvoke(new Action(LoadDiscovered));
+    }
+
+    /// <summary>
+    /// Ajusta tamaño y posición al área de trabajo (sin barra de tareas) de la pantalla
+    /// primaria: en portátiles 1366×768 con escalado, 1240×780 se salía por arriba.
+    /// </summary>
+    private void FitToWorkArea()
+    {
+        var area = SystemParameters.WorkArea;
+        if (area.Width < 200 || area.Height < 200) return;
+
+        const double margin = 8;
+        var maxWidth = Math.Max(320, area.Width - margin * 2);
+        var maxHeight = Math.Max(300, area.Height - margin * 2);
+
+        MinWidth = Math.Min(MinWidth, maxWidth);
+        MinHeight = Math.Min(MinHeight, maxHeight);
+        if (Width > maxWidth) Width = maxWidth;
+        if (Height > maxHeight) Height = maxHeight;
+
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = area.Left + Math.Max(0, (area.Width - Width) / 2);
+        Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
     }
 
     public static string FormatId(string id)

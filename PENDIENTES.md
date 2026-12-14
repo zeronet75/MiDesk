@@ -330,4 +330,7 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   (con `ssdp:all` la Livebox no contestaba). Además registra si no hay IGD o si el router
   rechaza el mapeo. El IGD de la Livebox sigue respondiendo si se le llama directo
   (`http://192.168.1.1:34361/…`: AddPortMapping 7075 correcto), pero su **SSDP es intermitente**:
-  en las pruebas posteriores no respondió a ningún M-SEARCH. Regla estática 7075 restaurada.
+  en las pruebas posteriores no respondió a ningún M-SEARCH. Regla estática 7075 restaurada.- **Ventana principal ajustada a la pantalla**: al arrancar se limita al área de trabajo (sin
+  barra de tareas) con 8 px de margen y se centra ahí. En el PC (1920×1080) sigue abriendo a
+  1240×780 centrada; en el portátil (1366×768, área útil 728) abre a 1240×712 en (63,8),
+  con la barra de título completamente visible (antes 780 de alto se salía por arriba).
