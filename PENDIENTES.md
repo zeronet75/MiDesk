@@ -40,6 +40,5 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 112/112.
 
 ### Verificaciones y detalles menores
 
-- Probar **DPI mixto**: dos monitores con escalas distintas.
-- Probar el caso de **WireGuard ausente** (no se hizo para no desinstalar la instalación actual).
-- Probar una conexión desde otra red con el modo relay del VPS reactivado (opcional).
+- Probar una conexión desde otra red con el modo relay del VPS reactivado (opcional; requiere
+  desarchivar el servidor en Clouding, que vuelve a facturar).
