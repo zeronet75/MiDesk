@@ -322,4 +322,7 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   aceptada en el PC ~26 s después (17:47:58) y la sesión entra **directa** por
   `192.168.1.37:7075 ← 192.168.1.50:64146`, sin emparejamiento en ningún relay
   (últimos CONNECT: 17:41:25 en el PC y 17:32:28 en el Zorin). Con el margen fijo de 6 s
-  el intento se habría cancelado y habría ido por relay.
+  el intento se habría cancelado y habría ido por relay.- **«Permitir conexiones directas» ya se aplica** (antes era una casilla muerta): si se desmarca,
+  el equipo registra `puerto=0` en los relays (sin candidato P2P), no hace UPnP/STUN, ni
+  descubre por LAN ni intenta el directo: todo va por relay. Verificado: `REG 273610213 … puerto=0`
+  con la casilla off y `puerto=7075` al restaurarla. Desplegado en PC y portátil.
