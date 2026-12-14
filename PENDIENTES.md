@@ -293,4 +293,15 @@ pruebas de arriba. Documentar el resultado en esta misma sección.
   reporta WAN, LAN ni clientes (`count 0`): está en puente, sin NAT ni DHCP propios. Correcto.
   Gestión en `192.168.1.11`. Se borró la reserva antigua «MiWiFi-RB01»: su MAC
   (`5C:02:14:31:DF:3F`) no era la que tiene la IP `.11`, así que no afectaba. La lista de
-  reservas queda con **PC MiDesk (.37)** y **Zorin (.46)**.
+  reservas queda con **PC MiDesk (.37)** y **Zorin (.46)**.- **SSH del portátil recuperado** (14/12): el portátil estaba en `192.168.1.50` (había cambiado de
+  IP) y la WiFi se clasificaba como **Pública**, así que el firewall bloqueaba 22 y 7075.
+  Corregido vía Remote Shell + elevación (UAC en el portátil): `sshd` en **Automatic**,
+  perfil de red en **Private** (red «zerotools 3») y regla de firewall 22. SSH verificado:
+  `ssh jose@192.168.1.50`.
+- **Fallback P2P → relay**: si el candidato directo devuelve un certificado que no coincide
+  (p. ej. hairpin que devuelve la conexión al propio PC cuando dos hosts comparten el puerto
+  7075), MiDesk ya no aborta: anota el fallo y sigue por relay (que revalida la huella del ID).
+  Verificado: `P2P directo con certificado no válido (87.219.136.210:7075) … se intenta por relay`
+  y la sesión entra por relay. Build y tests 112/112.
+- Pendiente menor: reserva DHCP para el portátil (.50) en la Livebox; y la casilla
+  «Permitir conexiones directas» no la usa el código (revisar si se elimina).

@@ -453,9 +453,13 @@ public partial class MainWindow : Window
                     Log.Write($"P2P directo a {candidate.PublicHost}:{candidate.Port}");
                     return direct;
                 }
-                catch (AuthenticationException)
+                catch (AuthenticationException ex)
                 {
-                    throw;
+                    // El candidato no es el equipo esperado (p. ej. el router devolvió
+                    // la conexión al propio PC por hairpin). Se sigue por el relay, que
+                    // vuelve a validar la huella fijada del ID.
+                    Log.Write($"P2P directo con certificado no válido ({candidate.PublicHost}:{candidate.Port}): " +
+                              ex.Message + " — se intenta por relay.");
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
