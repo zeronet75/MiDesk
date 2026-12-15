@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -110,7 +112,8 @@ public sealed class LinuxHost : IAsyncDisposable
     public int UdpPublicPort { get; private set; }
     public string UdpPublicIp { get; private set; } = "";
 
-    public Func<string, string, string, Task<bool>>? IncomingConsent { get; set; }
+    /// <summary>Devuelve los permisos concedidos o null si se rechaza la solicitud.</summary>
+    public Func<string, string, string, Task<Permissions?>>? IncomingConsent { get; set; }
     public event Action<string>? ChatReceived;
     public event Action<string>? Status;
 
@@ -273,7 +276,12 @@ public sealed class LinuxHost : IAsyncDisposable
 
             var trusted = ConfigStore.IsTrustedId(_config, hi.Id);
             var auto = (_config.Unattended && _config.AccessMode == "always" && needPassword) || trusted;
-            if (!auto)
+            Permissions permissions;
+            if (auto)
+            {
+                permissions = _config.DefaultPermissions.Clone();
+            }
+            else
             {
                 var handler = IncomingConsent;
                 if (handler is null)
@@ -283,10 +291,10 @@ public sealed class LinuxHost : IAsyncDisposable
                     return;
                 }
 
-                bool accepted;
+                Permissions? selected;
                 try
                 {
-                    accepted = await handler(hi.Id, hi.Alias, label)
+                    selected = await handler(hi.Id, hi.Alias, label)
                         .WaitAsync(TimeSpan.FromSeconds(120), cts.Token);
                 }
                 catch
@@ -295,12 +303,13 @@ public sealed class LinuxHost : IAsyncDisposable
                         new RejectInfo { Reason = "sin respuesta" }, ct: cts.Token);
                     return;
                 }
-                if (!accepted)
+                if (selected is null)
                 {
                     await Protocol.SendAsync(stream, "rejected",
                         new RejectInfo { Reason = "rechazado" }, ct: cts.Token);
                     return;
                 }
+                permissions = selected;
             }
 
             ILinuxCapture? capture = null;
@@ -342,7 +351,7 @@ public sealed class LinuxHost : IAsyncDisposable
             using (LinuxIdleInhibit.TryStart(Path.Combine(AppContext.BaseDirectory, "idle_inhibit.py")))
             {
                 cts.CancelAfter(Timeout.Infinite);
-                var perms = _config.DefaultPermissions.Clone();
+                var perms = permissions;
                 var monitor = new MonitorDto
                 {
                     Index = 0,
@@ -438,6 +447,85 @@ public sealed class LinuxHost : IAsyncDisposable
         string? incomingPath = null;
         LinuxAudioPlayback? micPlayer = null;
         LinuxAudioCapture? audioCapture = null;
+        var tunnels = new ConcurrentDictionary<string, TcpClient>();
+        var reverseListeners = new Dictionary<string, TcpListener>();
+        Process? shell = null;
+        var shellGate = new object();
+
+        async Task PumpTunnelAsync(TcpClient target, string id)
+        {
+            var buffer = new byte[16 * 1024];
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    var read = await target.GetStream().ReadAsync(buffer, ct);
+                    if (read == 0) break;
+                    await SendAsync(stream, sendLock, "tunnel_data",
+                        new TunnelDataMsg { Id = id }, buffer[..read], ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log.Write("Host Linux túnel: " + ex.Message);
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                tunnels.TryRemove(id, out _);
+                try { target.Dispose(); } catch { }
+                try
+                {
+                    await SendAsync(stream, sendLock, "tunnel_closed",
+                        new TunnelIdMsg { Id = id }, ct: ct);
+                }
+                catch { }
+            }
+        }
+
+        async Task ReverseAcceptLoopAsync(string id, TcpListener listener)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await listener.AcceptTcpClientAsync(ct); }
+                catch { break; }
+                if (tunnels.ContainsKey(id))
+                {
+                    client.Dispose();
+                    continue;
+                }
+                tunnels[id] = client;
+                try
+                {
+                    await SendAsync(stream, sendLock, "rtunnel_conn",
+                        new TunnelIdMsg { Id = id }, ct: ct);
+                }
+                catch { client.Dispose(); tunnels.TryRemove(id, out _); break; }
+                _ = Task.Run(() => PumpTunnelAsync(client, id), CancellationToken.None);
+            }
+        }
+
+        async Task PumpShellReaderAsync(Process process, StreamReader reader)
+        {
+            var buffer = new char[2048];
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    var read = await reader.ReadAsync(buffer.AsMemory(), ct);
+                    if (read <= 0) break;
+                    await SendAsync(stream, sendLock, "shell_output",
+                        new ShellOutputMsg { Text = new string(buffer, 0, read) }, ct: ct);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Log.Write("Host Linux shell lectura: " + ex.Message);
+            }
+        }
+
         try
         {
             while (!ct.IsCancellationRequested)
@@ -519,6 +607,218 @@ public sealed class LinuxHost : IAsyncDisposable
                         incomingPath = null;
                         break;
                     }
+                    case "file_get":
+                    {
+                        var request = env.Get<FileRequestDto>();
+                        if (request is null || !perms.FileManager || !File.Exists(request.Path)) break;
+                        try
+                        {
+                            var info = new FileInfo(request.Path);
+                            await SendAsync(stream, sendLock, "file_start", new FileStartDto
+                            {
+                                Name = info.Name,
+                                Size = info.Length
+                            }, ct: ct);
+                            await using var file = File.OpenRead(request.Path);
+                            var buffer = new byte[512 * 1024];
+                            long offset = 0;
+                            int read;
+                            while ((read = await file.ReadAsync(buffer, ct)) > 0)
+                            {
+                                var slice = new byte[read];
+                                Buffer.BlockCopy(buffer, 0, slice, 0, read);
+                                await SendAsync(stream, sendLock, "file_chunk",
+                                    new FileChunkDto { Offset = offset }, slice, ct);
+                                offset += read;
+                            }
+                            await SendAsync(stream, sendLock, "file_end", new { }, ct: ct);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            Log.Write("Host Linux envío de archivo: " + ex.Message);
+                        }
+                        break;
+                    }
+                    case "system_action":
+                    {
+                        var request = env.Get<SystemActionMsg>();
+                        if (request is null) break;
+                        var result = await ExecuteSystemActionAsync(request.Action, perms);
+                        await SendAsync(stream, sendLock, "system_result", result, ct: ct);
+                        break;
+                    }
+                    case "tunnel_open":
+                    {
+                        var open = env.Get<TunnelOpenMsg>();
+                        if (open is null || string.IsNullOrWhiteSpace(open.Host) || open.Port is < 1 or > 65535)
+                        {
+                            await SendAsync(stream, sendLock, "tunnel_error",
+                                new TunnelErrorMsg { Id = open?.Id ?? "", Message = "parámetros no válidos" }, ct: ct);
+                            break;
+                        }
+                        if (!perms.TcpTunnel)
+                        {
+                            await SendAsync(stream, sendLock, "tunnel_error",
+                                new TunnelErrorMsg { Id = open.Id, Message = "permiso de túnel TCP no concedido" }, ct: ct);
+                            break;
+                        }
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                                var target = new TcpClient();
+                                await target.ConnectAsync(open.Host, open.Port, timeout.Token);
+                                tunnels[open.Id] = target;
+                                await SendAsync(stream, sendLock, "tunnel_ok",
+                                    new TunnelIdMsg { Id = open.Id }, ct: ct);
+                                _ = Task.Run(() => PumpTunnelAsync(target, open.Id), CancellationToken.None);
+                            }
+                            catch (Exception ex)
+                            {
+                                try
+                                {
+                                    await SendAsync(stream, sendLock, "tunnel_error",
+                                        new TunnelErrorMsg { Id = open.Id, Message = ex.Message }, ct: ct);
+                                }
+                                catch { }
+                            }
+                        }, CancellationToken.None);
+                        break;
+                    }
+                    case "tunnel_data":
+                    {
+                        var data = env.Get<TunnelDataMsg>();
+                        if (data is not null && env.Binary is { Length: > 0 } &&
+                            tunnels.TryGetValue(data.Id, out var target))
+                        {
+                            try { await target.GetStream().WriteAsync(env.Binary, ct); }
+                            catch (Exception ex) { Log.Write("Host Linux túnel escritura: " + ex.Message); }
+                        }
+                        break;
+                    }
+                    case "tunnel_close":
+                    {
+                        var close = env.Get<TunnelIdMsg>();
+                        if (close is not null && tunnels.TryRemove(close.Id, out var target))
+                        {
+                            try { target.Dispose(); } catch { }
+                            await SendAsync(stream, sendLock, "tunnel_closed",
+                                new TunnelIdMsg { Id = close.Id }, ct: ct);
+                        }
+                        break;
+                    }
+                    case "rtunnel_start":
+                    {
+                        var request = env.Get<ReverseTunnelStartMsg>();
+                        if (request is null) break;
+                        if (!perms.TcpTunnel || request.ListenPort is < 1 or > 65535 ||
+                            reverseListeners.ContainsKey(request.Id))
+                        {
+                            await SendAsync(stream, sendLock, "rtunnel_error", new ReverseTunnelErrorMsg
+                            {
+                                Id = request.Id,
+                                Message = !perms.TcpTunnel
+                                    ? "permiso de túnel TCP no concedido"
+                                    : "puerto no válido o túnel ya activo"
+                            }, ct: ct);
+                            break;
+                        }
+                        try
+                        {
+                            var listener = new TcpListener(IPAddress.Loopback, request.ListenPort);
+                            listener.Start();
+                            reverseListeners[request.Id] = listener;
+                            _ = Task.Run(() => ReverseAcceptLoopAsync(request.Id, listener), CancellationToken.None);
+                            await SendAsync(stream, sendLock, "rtunnel_ok",
+                                new TunnelIdMsg { Id = request.Id }, ct: ct);
+                        }
+                        catch (Exception ex)
+                        {
+                            await SendAsync(stream, sendLock, "rtunnel_error",
+                                new ReverseTunnelErrorMsg { Id = request.Id, Message = ex.Message }, ct: ct);
+                        }
+                        break;
+                    }
+                    case "rtunnel_stop":
+                    {
+                        var stop = env.Get<TunnelIdMsg>();
+                        if (stop is null) break;
+                        if (reverseListeners.Remove(stop.Id, out var listener))
+                        {
+                            try { listener.Stop(); } catch { }
+                        }
+                        if (tunnels.TryRemove(stop.Id, out var client))
+                        {
+                            try { client.Dispose(); } catch { }
+                        }
+                        break;
+                    }
+                    case "shell_start":
+                    {
+                        var request = env.Get<ShellMsg>();
+                        if (!perms.RemoteShell)
+                        {
+                            await SendAsync(stream, sendLock, "shell_output",
+                                new ShellOutputMsg { Text = "[Remote Shell no permitido por el host]\r\n" }, ct: ct);
+                            break;
+                        }
+                        if (shell is not null) break;
+                        try
+                        {
+                            var requested = (request?.Shell ?? "bash").Trim().ToLowerInvariant();
+                            var file = requested == "sh" ? "/bin/sh" : "/bin/bash";
+                            var psi = new ProcessStartInfo(file)
+                            {
+                                UseShellExecute = false,
+                                RedirectStandardInput = true,
+                                RedirectStandardOutput = true,
+                                RedirectStandardError = true,
+                                CreateNoWindow = true
+                            };
+                            var process = Process.Start(psi)
+                                ?? throw new InvalidOperationException("No se pudo iniciar " + file);
+                            shell = process;
+                            _ = Task.Run(() => PumpShellReaderAsync(process, process.StandardOutput), CancellationToken.None);
+                            _ = Task.Run(() => PumpShellReaderAsync(process, process.StandardError), CancellationToken.None);
+                            await SendAsync(stream, sendLock, "shell_output",
+                                new ShellOutputMsg { Text = "[Shell: " + file + "]\r\n" }, ct: ct);
+                        }
+                        catch (Exception ex)
+                        {
+                            await SendAsync(stream, sendLock, "shell_output",
+                                new ShellOutputMsg { Text = "[Error: " + ex.Message + "]\r\n" }, ct: ct);
+                        }
+                        break;
+                    }
+                    case "shell_input":
+                    {
+                        var input = env.Get<ShellMsg>();
+                        if (shell is null || input is null || !perms.RemoteShell) break;
+                        var text = (input.Text ?? "").Replace("\r\n", "\n").Replace("\r", "\n");
+                        lock (shellGate)
+                        {
+                            try
+                            {
+                                shell.StandardInput.Write(text);
+                                shell.StandardInput.Flush();
+                            }
+                            catch (Exception ex) { Log.Write("Host Linux shell entrada: " + ex.Message); }
+                        }
+                        break;
+                    }
+                    case "shell_stop":
+                        lock (shellGate)
+                        {
+                            if (shell is not null)
+                            {
+                                try { shell.Kill(true); } catch { }
+                                try { shell.Dispose(); } catch { }
+                                shell = null;
+                            }
+                        }
+                        break;
                     case "bye":
                         return;
                     case "mic_start":
@@ -573,6 +873,91 @@ public sealed class LinuxHost : IAsyncDisposable
             }
             micPlayer?.Dispose();
             audioCapture?.Dispose();
+            lock (shellGate)
+            {
+                if (shell is not null)
+                {
+                    try { shell.Kill(true); } catch { }
+                    try { shell.Dispose(); } catch { }
+                    shell = null;
+                }
+            }
+            foreach (var tunnel in tunnels.Values)
+            {
+                try { tunnel.Dispose(); } catch { }
+            }
+            tunnels.Clear();
+            foreach (var listener in reverseListeners.Values)
+            {
+                try { listener.Stop(); } catch { }
+            }
+            reverseListeners.Clear();
+        }
+    }
+
+    private static async Task<SystemActionResult> ExecuteSystemActionAsync(string action, Permissions perms)
+    {
+        var allowed = action switch
+        {
+            "lock" or "logoff" or "switch_user" or "elevate" => perms.LockAccount,
+            "restart" => perms.Restart,
+            "sas" => perms.Sas,
+            _ => false
+        };
+        if (!allowed)
+        {
+            return new SystemActionResult
+            {
+                Action = action, Ok = false, Message = "Permiso no concedido."
+            };
+        }
+
+        (string File, string[] Args) command = action switch
+        {
+            "lock" => ("loginctl", new[] { "lock-session" }),
+            "logoff" => ("gnome-session-quit", new[] { "--logout", "--no-prompt" }),
+            "restart" => ("gnome-session-quit", new[] { "--reboot", "--no-prompt" }),
+            _ => ("", Array.Empty<string>())
+        };
+        if (command.File.Length == 0)
+        {
+            return new SystemActionResult
+            {
+                Action = action, Ok = false,
+                Message = "Acción no disponible en host Linux: " + action
+            };
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo(command.File)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (var arg in command.Args) psi.ArgumentList.Add(arg);
+            using var process = Process.Start(psi)
+                ?? throw new InvalidOperationException("No se pudo ejecutar " + command.File);
+            await process.WaitForExitAsync();
+            var ok = process.ExitCode == 0;
+            return new SystemActionResult
+            {
+                Action = action,
+                Ok = ok,
+                Message = ok
+                    ? action switch
+                    {
+                        "lock" => "Equipo bloqueado.",
+                        "logoff" => "Cerrando sesión del usuario.",
+                        "restart" => "Reiniciando el equipo.",
+                        _ => "Acción realizada."
+                    }
+                    : $"{command.File} terminó con código {process.ExitCode}."
+            };
+        }
+        catch (Exception ex)
+        {
+            return new SystemActionResult { Action = action, Ok = false, Message = ex.Message };
         }
     }
 

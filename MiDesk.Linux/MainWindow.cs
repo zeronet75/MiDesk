@@ -30,6 +30,24 @@ public sealed class MainWindow : Window
     private readonly StackPanel _chatStack;
     private readonly ScrollViewer _chatScroll;
     private readonly TextBox _chatInput;
+    private readonly ComboBox _qualityBox;
+    private readonly Border _filePanel;
+    private readonly TextBlock _fileText;
+    private readonly ProgressBar _fileProgress;
+    private readonly Button _fileCancelButton;
+    private readonly Queue<string> _fileQueue = new();
+    private bool _fileQueueRunning;
+    private long _fileLastTicks;
+    private long _fileLastBytes;
+    private double _fileSpeed;
+    private string _fileTransferName = "";
+    private bool _fileIncoming;
+    private int _filePanelVersion;
+    private long _adaptiveLastChange;
+    private bool _loadingQuality = true;
+    private SocksProxy? _socks;
+    private LinuxShellWindow? _shellWindow;
+    private LinuxTunnelWindow? _tunnelWindow;
 
     private RelayPool? _relay;
     private LinuxHost? _host;
@@ -164,6 +182,24 @@ public sealed class MainWindow : Window
         _invitesButton = ToolButton("Invitaciones", () => _ = OpenInvitationsAsync(), 8);
         tools.Children.Add(_invitesButton);
         tools.Children.Add(ToolButton("Invitar", () => _ = InviteAsync(), 8));
+        tools.Children.Add(ToolButton("Acciones", OpenActions, 8));
+        _qualityBox = new ComboBox { Width = 170, Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
+        _qualityBox.Items.Add("Rápida (40 %, 20 fps)");
+        _qualityBox.Items.Add("Equilibrado (60 %, 15 fps)");
+        _qualityBox.Items.Add("Fiel (80 %, 10 fps)");
+        _qualityBox.Items.Add("Detalles (90 %, 6 fps)");
+        _qualityBox.Items.Add("Adaptativo (70 %, 15 fps)");
+        _qualityBox.SelectedIndex = ConfigStore.Config.Quality switch
+        {
+            "fast" => 0,
+            "best" => 2,
+            "lossless" => 3,
+            "adaptive" => 4,
+            _ => 1
+        };
+        _loadingQuality = false;
+        _qualityBox.SelectionChanged += (_, _) => OnQualityChanged();
+        tools.Children.Add(_qualityBox);
         Grid.SetRow(tools, 1);
         root.Children.Add(tools);
 
@@ -196,9 +232,41 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center
         };
+        _fileText = new TextBlock { Text = "", FontSize = 11, TextWrapping = TextWrapping.Wrap };
+        _fileProgress = new ProgressBar { Minimum = 0, Maximum = 100, Height = 8, Margin = new Thickness(0, 6, 0, 0) };
+        _fileCancelButton = new Button
+        {
+            Content = "Cancelar transferencia",
+            Margin = new Thickness(0, 6, 0, 0),
+            IsVisible = false
+        };
+        _fileCancelButton.Click += (_, _) =>
+        {
+            _fileQueue.Clear();
+            _guest?.CancelFileTransfer();
+        };
+        var fileStack = new StackPanel { Spacing = 4 };
+        fileStack.Children.Add(_fileText);
+        fileStack.Children.Add(_fileProgress);
+        fileStack.Children.Add(_fileCancelButton);
+        _filePanel = new Border
+        {
+            IsVisible = false,
+            Width = 320,
+            Margin = new Thickness(12),
+            Padding = new Thickness(10),
+            CornerRadius = new CornerRadius(6),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Background = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x2A)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x38, 0x38, 0x44)),
+            BorderThickness = new Thickness(1),
+            Child = fileStack
+        };
         var view = new Grid();
         view.Children.Add(_image);
         view.Children.Add(_hint);
+        view.Children.Add(_filePanel);
         var frame = new Border { Background = Brushes.Black, Child = view };
         Grid.SetColumn(frame, 0);
         content.Children.Add(frame);
@@ -287,7 +355,11 @@ public sealed class MainWindow : Window
                 _fps = (int)Math.Round(_frames * 1000.0 / (now - _lastTick));
             _frames = 0;
             _lastTick = now;
-            if (_guest is not null) UpdateStatus();
+            if (_guest is not null)
+            {
+                ApplyAdaptiveQuality(now);
+                UpdateStatus();
+            }
         };
         _timer.Start();
 
@@ -299,7 +371,16 @@ public sealed class MainWindow : Window
         {
             IncomingConsent = OnHostIncomingConsent
         };
-        _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+        _host.ChatReceived += text => Dispatcher.UIThread.Post(() =>
+        {
+            AddChat("Remoto: " + text);
+            var st = _host?.IncomingState ?? (0, "", "");
+            if (st.Id.Length > 0) ConfigStore.AddChatMessage(st.Id, "in", text);
+            if (ConfigStore.Config.NotifyChat && (!IsActive || WindowState == WindowState.Minimized))
+            {
+                LinuxNotify.Chat();
+            }
+        });
         _host.IncomingSessionChanged += () => Dispatcher.UIThread.Post(UpdateStatus);
         _host.UdpInfoChanged += () =>
         {
@@ -338,6 +419,9 @@ public sealed class MainWindow : Window
             };
         }
 
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DropEvent, OnDrop);
         Closing += (_, _) => CleanupOnClose();
     }
 
@@ -377,18 +461,19 @@ public sealed class MainWindow : Window
         }
     }
 
-    private Task<bool> OnHostIncomingConsent(string id, string alias, string address)
+    private Task<Permissions?> OnHostIncomingConsent(string id, string alias, string address)
     {
-        var message = "Solicitud de conexión entrante\n\n" +
-                      (string.IsNullOrWhiteSpace(alias) ? "Equipo " + FormatId(id) : alias) +
-                      " (ID " + FormatId(id) + ") quiere conectarse.\n\nDesde: " + address +
-                      "\n\n¿Aceptar la conexión?";
         return RunOnUiAsync(async () =>
         {
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
-            var dialog = new ConfirmDialog("Solicitud de conexión", message);
-            return await dialog.ShowDialog<bool>(this);
+            if (ConfigStore.Config.NotifyInvitations && !IsActive)
+            {
+                LinuxNotify.Invitation("Solicitud de conexión",
+                    (string.IsNullOrWhiteSpace(alias) ? "Equipo " + FormatId(id) : alias) + " quiere conectarse.");
+            }
+            var dialog = new ConsentDialog(id, alias, address);
+            return await dialog.ShowDialog<Permissions?>(this);
         });
     }
 
@@ -489,10 +574,13 @@ public sealed class MainWindow : Window
             _guest.Disconnected += OnGuestDisconnected;
             _guest.ChatReceived += OnChatReceived;
             _guest.ClipboardReceived += OnClipboardReceived;
-            _guest.FileReceived += path => SetStatus("Archivo recibido: " + path);
+            _guest.FileReceived += OnFileReceived;
+            _guest.FileProgress += OnFileProgress;
+            _guest.SystemActionResultReceived += OnSystemActionResult;
             _guest.AudioFormatReceived += OnAudioFormat;
             _guest.AudioBlockReceived += OnAudioBlock;
             _guest.MonitorsReceived += () => Dispatcher.UIThread.Post(UpdateStatus);
+            _ = guest.SetQuality(ConfigStore.Config.JpegQuality, ConfigStore.Config.Fps);
             _hostLabel = string.IsNullOrWhiteSpace(guest.HostName) ? FormatId(guest.HostId) : guest.HostName;
             _chatStack.Children.Clear();
             foreach (var item in ConfigStore.LoadChatHistory()
@@ -511,6 +599,7 @@ public sealed class MainWindow : Window
             Title = "MiDesk Linux - " + _hostLabel;
             _connectButton.Content = "Desconectar";
             _connectButton.IsEnabled = true;
+            _qualityBox.IsEnabled = true;
             _connecting = false;
             UpdateStatus();
             _image.Focus();
@@ -697,6 +786,9 @@ public sealed class MainWindow : Window
             guest.Disconnected -= OnGuestDisconnected;
             guest.ChatReceived -= OnChatReceived;
             guest.ClipboardReceived -= OnClipboardReceived;
+            guest.FileReceived -= OnFileReceived;
+            guest.FileProgress -= OnFileProgress;
+            guest.SystemActionResultReceived -= OnSystemActionResult;
             guest.AudioFormatReceived -= OnAudioFormat;
             guest.AudioBlockReceived -= OnAudioBlock;
             try { await guest.DisposeAsync(); } catch { }
@@ -723,8 +815,12 @@ public sealed class MainWindow : Window
         _connecting = false;
         _connectButton.Content = "Conectar";
         _connectButton.IsEnabled = true;
+        _qualityBox.IsEnabled = false;
         _hint.IsVisible = true;
         _image.Source = null;
+        _fileQueue.Clear();
+        _filePanel.IsVisible = false;
+        CloseSessionTools();
         _chatStack.Children.Clear();
         _bitmap?.Dispose();
         _bitmap = null;
@@ -741,6 +837,7 @@ public sealed class MainWindow : Window
     {
         _timer.Stop();
         _clipTimer.Stop();
+        CloseSessionTools();
         StopAudio();
         StopMicrophone();
         var guest = _guest;
@@ -866,11 +963,17 @@ public sealed class MainWindow : Window
 
     private void AddChat(string text)
     {
-        _chatStack.Children.Add(new TextBlock
+        var block = new TextBlock
         {
             Text = text,
             TextWrapping = TextWrapping.Wrap
-        });
+        };
+        var menu = new ContextMenu();
+        var copy = new MenuItem { Header = "Copiar mensaje" };
+        copy.Click += async (_, _) => await SetClipboardTextAsync(text);
+        menu.Items.Add(copy);
+        block.ContextMenu = menu;
+        _chatStack.Children.Add(block);
         _chatScroll.ScrollToEnd();
     }
 
@@ -878,7 +981,15 @@ public sealed class MainWindow : Window
     {
         var guest = _guest;
         if (guest is not null) ConfigStore.AddChatMessage(guest.HostId, "in", text);
-        Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+        Dispatcher.UIThread.Post(() =>
+        {
+            AddChat("Remoto: " + text);
+            if (ConfigStore.Config.NotifyChat && (!IsActive || !_chatPanel.IsVisible))
+            {
+                SetStatus("Mensaje de " + _hostLabel + ": " + text);
+                LinuxNotify.Chat();
+            }
+        });
     }
 
     private async Task SendChatAsync()
@@ -903,18 +1014,249 @@ public sealed class MainWindow : Window
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Enviar archivo al equipo remoto",
-                AllowMultiple = false
+                Title = "Enviar archivos al equipo remoto",
+                AllowMultiple = true
             });
-            var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
-            if (string.IsNullOrWhiteSpace(path)) return;
-            SetStatus("Enviando archivo: " + Path.GetFileName(path));
-            await _guest.SendFile(path);
-            SetStatus("Archivo enviado: " + Path.GetFileName(path));
+            var paths = files.Select(f => f.TryGetLocalPath())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p!)
+                .ToList();
+            QueueSendFiles(paths);
         }
         catch (Exception ex)
         {
             SetStatus("No se pudo enviar el archivo: " + ex.Message);
+        }
+    }
+
+    private void QueueSendFiles(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path)) _fileQueue.Enqueue(path);
+        }
+        if (!_fileQueueRunning && _fileQueue.Count > 0) _ = ProcessFileQueueAsync();
+    }
+
+    private async Task ProcessFileQueueAsync()
+    {
+        if (_fileQueueRunning) return;
+        _fileQueueRunning = true;
+        try
+        {
+            while (_fileQueue.Count > 0)
+            {
+                var path = _fileQueue.Dequeue();
+                var guest = _guest;
+                if (guest is null || !File.Exists(path)) continue;
+                try
+                {
+                    SetStatus("Enviando archivo: " + Path.GetFileName(path));
+                    await guest.SendFile(path);
+                    Dispatcher.UIThread.Post(() => AddChat($"[Archivo enviado: {Path.GetFileName(path)}]"));
+                }
+                catch (OperationCanceledException)
+                {
+                    Dispatcher.UIThread.Post(() => SetStatus("Transferencia cancelada."));
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.UIThread.Post(() => SetStatus("No se pudo enviar: " + ex.Message));
+                }
+            }
+        }
+        finally
+        {
+            _fileQueueRunning = false;
+        }
+    }
+
+    private void OnFileProgress(FileProgressInfo info) => Dispatcher.UIThread.Post(() =>
+    {
+        if (info.Done)
+        {
+            SetStatus((info.Incoming ? "Archivo recibido: " : "Archivo enviado: ") + info.Name);
+            _ = HideFilePanelSoonAsync();
+            return;
+        }
+        if (info.Cancelled)
+        {
+            AddChat($"[Transferencia cancelada: {info.Name}]");
+            SetStatus("Transferencia cancelada.");
+            _filePanel.IsVisible = false;
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        if (_fileTransferName != info.Name || _fileIncoming != info.Incoming || now - _fileLastTicks > 2000)
+        {
+            _fileTransferName = info.Name;
+            _fileIncoming = info.Incoming;
+            _fileLastTicks = now;
+            _fileLastBytes = info.Transferred;
+            _fileSpeed = 0;
+        }
+        else if (now > _fileLastTicks)
+        {
+            var dt = (now - _fileLastTicks) / 1000.0;
+            if (dt >= 0.4)
+            {
+                _fileSpeed = Math.Max(0, (info.Transferred - _fileLastBytes) / dt);
+                _fileLastBytes = info.Transferred;
+                _fileLastTicks = now;
+            }
+        }
+        var pct = info.Total > 0 ? Math.Clamp(info.Transferred * 100.0 / info.Total, 0, 100) : 0;
+        _fileProgress.Value = pct;
+        var verb = info.Incoming ? "Recibiendo" : "Enviando";
+        var speed = _fileSpeed > 0 ? $" · {FormatBytes((long)_fileSpeed)}/s" : "";
+        _fileText.Text = $"{verb} {info.Name}: {pct:0}% " +
+                         $"({FormatBytes(info.Transferred)} de {FormatBytes(info.Total)}){speed}";
+        _fileCancelButton.IsVisible = !info.Incoming;
+        _filePanelVersion++;
+        _filePanel.IsVisible = true;
+    });
+
+    private async Task HideFilePanelSoonAsync()
+    {
+        var version = ++_filePanelVersion;
+        await Task.Delay(2500);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version == _filePanelVersion) _filePanel.IsVisible = false;
+        });
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:0.#} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):0.#} MB";
+        return $"{bytes / (1024.0 * 1024 * 1024):0.##} GB";
+    }
+
+    private void OnFileReceived(string path) => Dispatcher.UIThread.Post(() =>
+    {
+        SetStatus("Archivo recibido: " + path);
+        AddChat("[Archivo recibido: " + Path.GetFileName(path) + "]");
+    });
+
+    private void OnSystemActionResult(SystemActionResult result) => Dispatcher.UIThread.Post(() =>
+    {
+        SetStatus(result.Message);
+        AddChat("[Sistema] " + result.Message);
+    });
+
+    private void OnSocksStatus(string message) => Dispatcher.UIThread.Post(() => SetStatus(message));
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = e.DataTransfer.TryGetFiles() is { Length: > 0 }
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        var files = e.DataTransfer.TryGetFiles();
+        if (files is not null)
+        {
+            QueueSendFiles(files.Select(f => f.TryGetLocalPath())
+                .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!));
+        }
+        e.Handled = true;
+    }
+
+    private async Task SendClipboardFilesAsync()
+    {
+        if (_guest is null)
+        {
+            SetStatus("Conéctese primero para enviar archivos.");
+            return;
+        }
+        var files = await GetClipboardFilesAsync();
+        if (files.Count == 0)
+        {
+            SetStatus("No hay archivos en el portapapeles.");
+            return;
+        }
+        QueueSendFiles(files);
+    }
+
+    private async Task PasteClipboardImageAsync()
+    {
+        if (_guest is null) return;
+        var bitmap = await GetClipboardBitmapAsync();
+        if (bitmap is null)
+        {
+            SetStatus("No hay imagen en el portapapeles.");
+            return;
+        }
+        using (bitmap)
+        {
+            try
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "MiDesk");
+                Directory.CreateDirectory(dir);
+                var path = Path.Combine(dir, $"portapapeles_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+                bitmap.Save(path);
+                QueueSendFiles(new[] { path });
+                AddChat("[Imagen del portapapeles enviada]");
+            }
+            catch (Exception ex)
+            {
+                SetStatus("No se pudo enviar la imagen: " + ex.Message);
+            }
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> GetClipboardFilesAsync()
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) return Array.Empty<string>();
+            var transfer = await clipboard.TryGetDataAsync();
+            if (transfer is null) return Array.Empty<string>();
+            try
+            {
+                var files = await transfer.TryGetFilesAsync();
+                if (files is null) return Array.Empty<string>();
+                return files.Select(f => f.TryGetLocalPath())
+                    .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).ToList();
+            }
+            finally
+            {
+                if (transfer is IAsyncDisposable disposable) await disposable.DisposeAsync();
+            }
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private async Task<Bitmap?> GetClipboardBitmapAsync()
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) return null;
+            var transfer = await clipboard.TryGetDataAsync();
+            if (transfer is null) return null;
+            try
+            {
+                return await transfer.TryGetBitmapAsync();
+            }
+            finally
+            {
+                if (transfer is IAsyncDisposable disposable) await disposable.DisposeAsync();
+            }
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -1037,8 +1379,12 @@ public sealed class MainWindow : Window
             if (list.Count > 100) list = list.Take(100).ToList();
             ConfigStore.SaveInvitations(list);
             UpdateInvitesButton();
-            SetStatus("Invitación de " + invitation.Display + (string.IsNullOrWhiteSpace(invitation.Text)
-                ? "" : ": " + invitation.Text));
+            var detail = string.IsNullOrWhiteSpace(invitation.Text) ? "" : ": " + invitation.Text;
+            SetStatus("Invitación de " + invitation.Display + detail);
+            if (ConfigStore.Config.NotifyInvitations)
+                LinuxNotify.Invitation("Invitación de " + invitation.Display, string.IsNullOrWhiteSpace(detail)
+                    ? "Quiere conectar con su equipo."
+                    : invitation.Text);
         });
     }
 
@@ -1070,6 +1416,214 @@ public sealed class MainWindow : Window
     }
 
     // ---------- Ratón / teclado ----------
+
+    private void OnQualityChanged()
+    {
+        if (_loadingQuality) return;
+        var (quality, fps, adaptive, name) = _qualityBox.SelectedIndex switch
+        {
+            0 => (40, 20, false, "rápida"),
+            2 => (80, 10, false, "fiel"),
+            3 => (90, 6, false, "detalles"),
+            4 => (70, 15, true, "adaptativa"),
+            _ => (60, 15, false, "equilibrada")
+        };
+        ConfigStore.Config.JpegQuality = quality;
+        ConfigStore.Config.Fps = fps;
+        ConfigStore.Config.AdaptiveQuality = adaptive;
+        ConfigStore.Config.Quality = _qualityBox.SelectedIndex switch
+        {
+            0 => "fast",
+            2 => "best",
+            3 => "lossless",
+            4 => "adaptive",
+            _ => "balanced"
+        };
+        ConfigStore.Save();
+        _adaptiveLastChange = Environment.TickCount64;
+        if (_guest is not null) _ = _guest.SetQuality(quality, fps);
+        SetStatus($"Calidad: {name} ({quality} %, {fps} fps).");
+    }
+
+    private void ApplyAdaptiveQuality(long now)
+    {
+        if (!ConfigStore.Config.AdaptiveQuality || _frameWidth == 0) return;
+        if (now - _adaptiveLastChange < 4000) return;
+        if (_fps <= 0 || _guest is null) return;
+
+        var quality = ConfigStore.Config.JpegQuality;
+        var fps = ConfigStore.Config.Fps;
+        var newQuality = quality;
+        var newFps = fps;
+        if (_fps < fps * 0.8)
+        {
+            if (quality > 35) newQuality = Math.Max(35, quality - 6);
+            else if (fps > 8) newFps = Math.Max(8, fps - 2);
+        }
+        else if (_fps >= fps * 0.95 && quality < 75)
+        {
+            newQuality = Math.Min(75, quality + 3);
+        }
+
+        if (newQuality == quality && newFps == fps) return;
+        _adaptiveLastChange = now;
+        ConfigStore.Config.JpegQuality = newQuality;
+        ConfigStore.Config.Fps = newFps;
+        _ = _guest.SetQuality(newQuality, newFps);
+        Log.Write($"Linux calidad adaptativa: {_fps} fps → {newQuality} %, {newFps} fps.");
+    }
+
+    private void OpenActions()
+    {
+        if (_guest is null)
+        {
+            SetStatus("Conéctese primero para usar Acciones.");
+            return;
+        }
+        var actions = new List<(string Title, Action Action)>
+        {
+            ("Descargar archivo del host…", () => _ = DownloadFromHostAsync()),
+            ("Enviar archivos del portapapeles", () => _ = SendClipboardFilesAsync()),
+            ("Pegar imagen del portapapeles", () => _ = PasteClipboardImageAsync()),
+            ("Remote Shell", OpenShell),
+            ("Configurar túnel TCP", OpenTunnel),
+            (_socks is null ? "Activar proxy SOCKS5 (VPN de aplicaciones)" : "Desactivar proxy SOCKS5",
+                () => _ = ToggleSocksAsync()),
+            ("Activar sonido remoto", () => _soundCheck.IsChecked = true),
+            ("Silenciar sonido remoto", () => _soundCheck.IsChecked = false),
+            ("Activar micrófono", () => _micCheck.IsChecked = true),
+            ("Desactivar micrófono", () => _micCheck.IsChecked = false),
+            ("Bloquear dispositivo", () => _ = _guest.SendSystemAction("lock")),
+            ("Cerrar la sesión del usuario", () => _ = ConfirmActionAsync("logoff", "¿Cerrar la sesión del usuario remoto?")),
+            ("Reiniciar ordenador", () => _ = ConfirmActionAsync("restart", "¿Reiniciar el equipo remoto?")),
+            ("Cambiar de usuario", () => _ = ConfirmActionAsync("switch_user", "¿Cambiar de usuario en el equipo remoto?")),
+            ("Solicitar derechos ampliados", () => _ = _guest.SendSystemAction("elevate")),
+            ("Ctrl + Alt + Del", () => _ = _guest.SendSystemAction("sas")),
+            ("Activar modo privacidad", () => _ = _guest.SendPrivacy(true)),
+            ("Desactivar modo privacidad", () => _ = _guest.SendPrivacy(false))
+        };
+        var dialog = new ActionsDialog(actions);
+        _ = dialog.ShowDialog(this);
+    }
+
+    private async Task DownloadFromHostAsync()
+    {
+        if (_guest is null) return;
+        var dialog = new PromptDialog("Descargar archivo", "Ruta completa del archivo en el equipo remoto:");
+        var path = await dialog.ShowDialog<string?>(this);
+        if (string.IsNullOrWhiteSpace(path)) return;
+        await _guest.SendFileRequest(path.Trim());
+        SetStatus("Solicitando archivo al host.");
+    }
+
+    private async Task ConfirmActionAsync(string action, string question)
+    {
+        if (_guest is null) return;
+        var dialog = new ConfirmDialog("MiDesk", question);
+        if (await dialog.ShowDialog<bool>(this)) await _guest.SendSystemAction(action);
+    }
+
+    private void OpenShell()
+    {
+        if (_guest is null) return;
+        var window = new LinuxShellWindow(_guest);
+        _shellWindow = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_shellWindow, window)) _shellWindow = null;
+        };
+        _ = window.ShowDialog(this);
+    }
+
+    private void OpenTunnel()
+    {
+        if (_guest is null) return;
+        var window = new LinuxTunnelWindow(_guest);
+        _tunnelWindow = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_tunnelWindow, window)) _tunnelWindow = null;
+        };
+        _ = window.ShowDialog(this);
+    }
+
+    private async Task ToggleSocksAsync()
+    {
+        if (_guest is null) return;
+        if (_socks is not null)
+        {
+            _socks.Status -= OnSocksStatus;
+            await _socks.DisposeAsync();
+            _socks = null;
+            SetStatus("Proxy SOCKS5 detenido.");
+            return;
+        }
+
+        var proxy = new SocksProxy(_guest, ConfigStore.Config.SocksPort);
+        proxy.Status += OnSocksStatus;
+        try
+        {
+            proxy.Start();
+        }
+        catch (Exception ex)
+        {
+            proxy.Status -= OnSocksStatus;
+            await proxy.DisposeAsync();
+            SetStatus("No se pudo abrir el proxy SOCKS5: " + ex.Message);
+            return;
+        }
+        _socks = proxy;
+        AddChat($"[Proxy SOCKS5 activo en 127.0.0.1:{proxy.BoundPort}]");
+    }
+
+    private async Task HandlePasteKeyAsync()
+    {
+        var bitmap = await GetClipboardBitmapAsync();
+        if (bitmap is not null)
+        {
+            using (bitmap)
+            {
+                try
+                {
+                    var dir = Path.Combine(Path.GetTempPath(), "MiDesk");
+                    Directory.CreateDirectory(dir);
+                    var path = Path.Combine(dir, $"portapapeles_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+                    bitmap.Save(path);
+                    QueueSendFiles(new[] { path });
+                    AddChat("[Imagen del portapapeles enviada]");
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("No se pudo enviar la imagen: " + ex.Message);
+                }
+            }
+            return;
+        }
+
+        var guest = _guest;
+        if (guest is null) return;
+        await guest.SendKey(0x11, true);
+        await guest.SendKey(0x56, true);
+        await guest.SendKey(0x56, false);
+        await guest.SendKey(0x11, false);
+    }
+
+    private void CloseSessionTools()
+    {
+        var socks = _socks;
+        _socks = null;
+        if (socks is not null)
+        {
+            socks.Status -= OnSocksStatus;
+            _ = socks.DisposeAsync().AsTask();
+        }
+        var shell = _shellWindow;
+        _shellWindow = null;
+        if (shell is not null) { try { shell.Close(); } catch { } }
+        var tunnel = _tunnelWindow;
+        _tunnelWindow = null;
+        if (tunnel is not null) { try { tunnel.Close(); } catch { } }
+    }
 
     private (double X, double Y)? MapPoint(Point p)
     {
@@ -1143,6 +1697,12 @@ public sealed class MainWindow : Window
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (_guest is null || _remoteIdBox.IsFocused || _chatInput.IsFocused) return;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V)
+        {
+            e.Handled = true;
+            _ = HandlePasteKeyAsync();
+            return;
+        }
         var vk = VirtualKey(e.Key);
         if (vk == 0) return;
         _ = _guest.SendKey(vk, true);

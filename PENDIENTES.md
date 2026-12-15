@@ -66,6 +66,30 @@ Fecha: 2026-12-15. Build: 0/0. Tests: 127/127.
   el Zorin actúa como host (antes ponía «Desconectado» porque solo miraba conexiones
   salientes).
 
+### Paridad del cliente Linux (2026-12-15)
+
+Portado a `MiDesk.Linux`/`MiDesk.Core`:
+- Transferencias: múltiples archivos, progreso con %/velocidad, cancelación, panel de
+  archivos, arrastrar y soltar archivos, pegar imagen del portapapeles y archivos del
+  portapapeles.
+- Chat: copiar mensajes con menú contextual, avisos de escritorio (`notify-send`) y sonido
+  (`pw-play`) si la ventana no tiene foco; historial persistente ya compartido.
+- Calidad: selector de presets y calidad adaptativa suave; se envía al host al conectar.
+- Menú **Acciones** con buscador (`ActionsDialog`): descargar archivo del host, portapapeles,
+  Remote Shell, túnel TCP directo/inverso, proxy SOCKS5, sonido/micrófono, bloqueo, cierre de
+  sesión, reinicio, cambio de usuario, elevación, Ctrl+Alt+Del y privacidad.
+- Host Linux: `file_get`, Remote Shell (`/bin/bash` o `/bin/sh`), túneles TCP directos e
+  inversos, acciones de sistema (`lock`, `logoff`, `restart` si hay permiso) y diálogo de
+  consentimiento con selección de permisos y «confiar siempre en este equipo».
+- Verificado en real: descarga host Linux→invitado Windows (`prueba_host_linux.txt`);
+  invitado Linux conectado al PC por P2P UDP a 13 fps con barra nueva y diálogo de Acciones
+  con buscador; sesión principal PC→Zorin de nuevo a 15 fps.
+- Sigue siendo exclusivo de Windows (no portable sin dependencias externas): captura
+  DXGI/GDI, WASAPI, `InputInjector`, grabación MP4 con Media Foundation, impresora virtual
+  con driver `Microsoft Print To PDF`, WireGuard automático y pizarra superpuesta WPF.
+  Los túneles/shell/SOCKS/avisos nuevos están compilados y expuestos en la UI; no todos
+  los flujos se probaron de extremo a extremo en esta sesión.
+
 ### Proyectos grandes
 
 1. **P2P UDP (hole punching) — implementado; falta validar entre dos redes no simétricas**

@@ -30,6 +30,9 @@
     <Compile Include="..\MiDesk\Services\RelayPool.cs" Link="RelayPool.cs" />
     <Compile Include="..\MiDesk\Services\ReliableUdpStream.cs" Link="ReliableUdpStream.cs" />
     <Compile Include="..\MiDesk\Services\RemoteGuest.cs" Link="RemoteGuest.cs" />
+    <Compile Include="..\MiDesk\Services\ReverseTunnelSession.cs" Link="ReverseTunnelSession.cs" />
+    <Compile Include="..\MiDesk\Services\SocksProxy.cs" Link="SocksProxy.cs" />
+    <Compile Include="..\MiDesk\Services\TunnelSession.cs" Link="TunnelSession.cs" />
     <Compile Include="..\MiDesk\Services\StunClient.cs" Link="StunClient.cs" />
     <Compile Include="..\MiDesk\Services\UdpP2pListener.cs" Link="UdpP2pListener.cs" />
     <Compile Include="..\MiDesk\Services\SecureTransport.cs" Link="SecureTransport.cs" />

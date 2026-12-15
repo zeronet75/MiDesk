@@ -32,6 +32,17 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
   - micrófono del invitado reproducido en el host.
 - Recepción de archivos, chat y portapapeles.
 
+### Funciones del invitado (paridad)
+
+- Transferencias múltiples con progreso/cancelación, arrastrar y soltar archivos, pegar
+  imagen y enviar archivos del portapapeles.
+- Selector de calidad y calidad adaptativa; avisos de escritorio/sonido de chat e
+  invitaciones; menú **Acciones** con buscador: Remote Shell, túneles TCP directos e
+  inversos, proxy SOCKS5, descarga desde el host, sonido/micrófono, privacidad y acciones
+  de sistema.
+- Host Linux: descarga de archivos (`file_get`), Remote Shell, túneles TCP directos e
+  inversos, acciones de sistema y consentimiento con permisos seleccionables.
+
 ### Novedades
 
 - **P2P UDP** en el cliente Linux: el host anuncia `UDPINFO` al relay y el invitado intenta
