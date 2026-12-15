@@ -122,13 +122,50 @@ public sealed class TunnelSession : IAsyncDisposable
             _ = WriteAsync(id, client, data);
     }
 
+    private static bool RemoveWriteLock(ConcurrentDictionary<string, SemaphoreSlim> map, string id,
+        SemaphoreSlim gate) =>
+        ((ICollection<KeyValuePair<string, SemaphoreSlim>>)map).Remove(
+            new KeyValuePair<string, SemaphoreSlim>(id, gate));
+
     private async Task WriteAsync(string id, TcpClient client, byte[] data)
     {
-        var gate = _writeLocks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync();
-        try { await client.GetStream().WriteAsync(data); }
-        catch (Exception ex) { Log.Write("Túnel escritura: " + ex.Message); }
-        finally { gate.Release(); }
+        SemaphoreSlim? gate = null;
+        try
+        {
+            var semaphore = _writeLocks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+            gate = semaphore;
+            if (!_clients.TryGetValue(id, out var current) || !ReferenceEquals(current, client))
+            {
+                RemoveWriteLock(_writeLocks, id, semaphore);
+                return;
+            }
+            await semaphore.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (!_clients.TryGetValue(id, out current) || !ReferenceEquals(current, client)) return;
+                await client.GetStream().WriteAsync(data).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                if (ex is not ObjectDisposedException)
+                    Log.Write("Túnel escritura: " + ex.Message);
+            }
+            finally
+            {
+                try { semaphore.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (ex is not ObjectDisposedException)
+                Log.Write("Túnel escritura: " + ex.Message);
+        }
+        finally
+        {
+            if (gate is not null &&
+                (!_writeLocks.TryGetValue(id, out var currentGate) || !ReferenceEquals(currentGate, gate)))
+                RemoveWriteLock(_writeLocks, id, gate);
+        }
     }
 
     private void OnClosed(string id)
@@ -138,7 +175,8 @@ public sealed class TunnelSession : IAsyncDisposable
         {
             try { client.Dispose(); } catch { }
         }
-        if (_writeLocks.TryRemove(id, out var gate)) gate.Dispose();
+        // No se dispone el semáforo aquí: puede haber escrituras en curso esperándolo.
+        _writeLocks.TryRemove(id, out _);
         Status?.Invoke($"Conexión cerrada ({ActiveConnections} activa(s))");
     }
 

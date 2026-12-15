@@ -9,7 +9,9 @@ namespace MiDesk.Services;
 /// </summary>
 public sealed class RelayPool : IAsyncDisposable
 {
-    private readonly List<RelayClient> _clients = new();
+    private readonly object _gate = new();
+    private readonly SemaphoreSlim _reloadGate = new(1, 1);
+    private RelayClient[] _clients = Array.Empty<RelayClient>();
     private readonly AppConfig _config;
     private readonly Func<Stream, string, Task> _onIncoming;
     private readonly List<Action> _statusHandlers = new();
@@ -30,40 +32,53 @@ public sealed class RelayPool : IAsyncDisposable
 
     private void Build()
     {
-        _clients.Clear();
-        _clients.Add(new RelayClient(_config, _onIncoming));
-        foreach (var (host, port) in Parse(_config.ExtraRelays, _config.RelayPort))
+        lock (_gate)
         {
-            _clients.Add(new RelayClient(_config, _onIncoming) { HostOverride = host, PortOverride = port });
-        }
+            var list = new List<RelayClient> { new(_config, _onIncoming) };
+            foreach (var (host, port) in Parse(_config.ExtraRelays, _config.RelayPort))
+            {
+                list.Add(new RelayClient(_config, _onIncoming) { HostOverride = host, PortOverride = port });
+            }
 
-        if (_advertisedPort > 0) AdvertisedPort = _advertisedPort;
-        if (_advertisedIp.Length > 0) AdvertisedPublicIp = _advertisedIp;
-        foreach (var client in _clients) client.AdvertiseCandidate = _advertiseCandidate;
-        foreach (var client in _clients) client.SetUdpInfo(_udpPublicIp, _udpPublicPort, _udpLocalPort);
-        foreach (var handler in _statusHandlers)
-            foreach (var client in _clients) client.StatusChanged += handler;
-        foreach (var handler in _invitationHandlers)
-            foreach (var client in _clients) client.InvitationReceived += handler;
+            foreach (var client in list)
+            {
+                client.AdvertisedPort = _advertisedPort;
+                client.AdvertisedPublicIp = _advertisedIp;
+                client.AdvertiseCandidate = _advertiseCandidate;
+                client.SetUdpInfo(_udpPublicIp, _udpPublicPort, _udpLocalPort);
+                foreach (var handler in _statusHandlers) client.StatusChanged += handler;
+                foreach (var handler in _invitationHandlers) client.InvitationReceived += handler;
+            }
+            _clients = list.ToArray();
+        }
     }
 
     /// <summary>Relee «Relays adicionales» y vuelve a conectar (tras cambiar el relay del VPS).</summary>
     public async Task ReloadAsync()
     {
-        foreach (var client in _clients)
+        await _reloadGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            try { await client.DisposeAsync(); } catch { }
+            var old = Volatile.Read(ref _clients);
+            foreach (var client in old)
+            {
+                try { await client.DisposeAsync().ConfigureAwait(false); } catch { }
+            }
+            Build();
+            Start();
         }
-        Build();
-        Start();
+        finally
+        {
+            _reloadGate.Release();
+        }
     }
 
-    public IReadOnlyList<RelayClient> Clients => _clients;
-    public bool Enabled => _clients.Any(c => c.Enabled);
-    public bool Connected => _clients.Any(c => c.Connected);
+    public IReadOnlyList<RelayClient> Clients => Array.AsReadOnly(Volatile.Read(ref _clients));
+    public bool Enabled => Volatile.Read(ref _clients).Any(c => c.Enabled);
+    public bool Connected => Volatile.Read(ref _clients).Any(c => c.Connected);
 
     /// <summary>Endpoint del relay principal (para la barra de estado).</summary>
-    public string Endpoint => _clients.FirstOrDefault(c => c.Enabled)?.Endpoint ?? "(sin relay)";
+    public string Endpoint => Volatile.Read(ref _clients).FirstOrDefault(c => c.Enabled)?.Endpoint ?? "(sin relay)";
 
     /// <summary>Último relay usado para emparejar una sesión (para mostrar la ruta).</summary>
     public string LastRelayEndpoint { get; private set; } = "";
@@ -73,8 +88,11 @@ public sealed class RelayPool : IAsyncDisposable
     {
         set
         {
-            _advertisedPort = value;
-            foreach (var c in _clients) c.AdvertisedPort = value;
+            lock (_gate)
+            {
+                _advertisedPort = value;
+                foreach (var c in _clients) c.AdvertisedPort = value;
+            }
         }
     }
 
@@ -86,8 +104,11 @@ public sealed class RelayPool : IAsyncDisposable
     {
         set
         {
-            _advertiseCandidate = value;
-            foreach (var c in _clients) c.AdvertiseCandidate = value;
+            lock (_gate)
+            {
+                _advertiseCandidate = value;
+                foreach (var c in _clients) c.AdvertiseCandidate = value;
+            }
         }
     }
 
@@ -97,8 +118,11 @@ public sealed class RelayPool : IAsyncDisposable
         set
         {
             var ip = value ?? "";
-            _advertisedIp = ip;
-            foreach (var c in _clients) c.AdvertisedPublicIp = ip;
+            lock (_gate)
+            {
+                _advertisedIp = ip;
+                foreach (var c in _clients) c.AdvertisedPublicIp = ip;
+            }
         }
     }
 
@@ -107,8 +131,11 @@ public sealed class RelayPool : IAsyncDisposable
     {
         set
         {
-            _udpLocalPort = value;
-            foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, _udpPublicPort, value);
+            lock (_gate)
+            {
+                _udpLocalPort = value;
+                foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, _udpPublicPort, value);
+            }
         }
     }
 
@@ -116,8 +143,11 @@ public sealed class RelayPool : IAsyncDisposable
     {
         set
         {
-            _udpPublicPort = value;
-            foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, value, _udpLocalPort);
+            lock (_gate)
+            {
+                _udpPublicPort = value;
+                foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, value, _udpLocalPort);
+            }
         }
     }
 
@@ -125,8 +155,12 @@ public sealed class RelayPool : IAsyncDisposable
     {
         set
         {
-            _udpPublicIp = value ?? "";
-            foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, _udpPublicPort, _udpLocalPort);
+            var ip = value ?? "";
+            lock (_gate)
+            {
+                _udpPublicIp = ip;
+                foreach (var c in _clients) c.SetUdpInfo(_udpPublicIp, _udpPublicPort, _udpLocalPort);
+            }
         }
     }
 
@@ -135,14 +169,20 @@ public sealed class RelayPool : IAsyncDisposable
         add
         {
             if (value is null) return;
-            _statusHandlers.Add(value);
-            foreach (var c in _clients) c.StatusChanged += value;
+            lock (_gate)
+            {
+                _statusHandlers.Add(value);
+                foreach (var c in _clients) c.StatusChanged += value;
+            }
         }
         remove
         {
             if (value is null) return;
-            _statusHandlers.Remove(value);
-            foreach (var c in _clients) c.StatusChanged -= value;
+            lock (_gate)
+            {
+                _statusHandlers.Remove(value);
+                foreach (var c in _clients) c.StatusChanged -= value;
+            }
         }
     }
 
@@ -152,25 +192,31 @@ public sealed class RelayPool : IAsyncDisposable
         add
         {
             if (value is null) return;
-            _invitationHandlers.Add(value);
-            foreach (var c in _clients) c.InvitationReceived += value;
+            lock (_gate)
+            {
+                _invitationHandlers.Add(value);
+                foreach (var c in _clients) c.InvitationReceived += value;
+            }
         }
         remove
         {
             if (value is null) return;
-            _invitationHandlers.Remove(value);
-            foreach (var c in _clients) c.InvitationReceived -= value;
+            lock (_gate)
+            {
+                _invitationHandlers.Remove(value);
+                foreach (var c in _clients) c.InvitationReceived -= value;
+            }
         }
     }
 
     public void Start()
     {
-        foreach (var c in _clients) c.Start();
+        foreach (var c in Volatile.Read(ref _clients)) c.Start();
     }
 
     public async Task RestartAsync()
     {
-        foreach (var c in _clients) await c.RestartAsync();
+        foreach (var c in Volatile.Read(ref _clients)) await c.RestartAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -178,7 +224,7 @@ public sealed class RelayPool : IAsyncDisposable
     /// conexión de control establecida (un relay caído no se espera).
     /// </summary>
     private IEnumerable<RelayClient> Ordered() =>
-        _clients.Where(c => c.Enabled).OrderByDescending(c => c.Connected);
+        Volatile.Read(ref _clients).Where(c => c.Enabled).OrderByDescending(c => c.Connected);
 
     /// <summary>
     /// Relays que merece la pena intentar: si alguno tiene la conexión de control
@@ -288,7 +334,7 @@ public sealed class RelayPool : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var c in _clients) await c.DisposeAsync();
+        foreach (var c in Volatile.Read(ref _clients)) await c.DisposeAsync().ConfigureAwait(false);
     }
 
     private static readonly char[] Separators = { ',', ';', '\n' };

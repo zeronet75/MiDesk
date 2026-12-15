@@ -33,14 +33,60 @@ Console.WriteLine("  INVITE ...      → reenviar una invitación a otro equipo"
 Console.WriteLine("  NEWS            → noticias publicadas en news.json");
 Console.WriteLine();
 
+const int MaxCommandLine = 16 * 1024;
+const int MaxHosts = 4096;
+const int MaxPending = 2048;
+const int MaxPairs = 2048;
+const int MaxConnections = 1024;
+const int MaxCommandsPerWindow = 60;
+const int RateWindowMs = 1000;
+
 var hosts = new ConcurrentDictionary<string, HostEntry>();
 var pending = new ConcurrentDictionary<string, byte>();
 var pairs = new ConcurrentDictionary<string, (TcpClient? A, TcpClient? B)>();
+var activeConnections = 0;
+var rateGate = new object();
+var pairGate = new object();
+var commandRate = new Dictionary<string, (int Count, long WindowStart)>();
+
+bool AllowCommand(IPAddress? address)
+{
+    if (address is null) return true;
+    lock (rateGate)
+    {
+        var now = Environment.TickCount64;
+        if (commandRate.Count > 1024)
+        {
+            foreach (var rateKey in commandRate.Where(pair => now - pair.Value.WindowStart > RateWindowMs * 2)
+                         .Select(pair => pair.Key).ToList())
+                commandRate.Remove(rateKey);
+        }
+        var key = address.ToString();
+        if (commandRate.TryGetValue(key, out var state) && now - state.WindowStart < RateWindowMs)
+        {
+            if (state.Count >= MaxCommandsPerWindow) return false;
+            commandRate[key] = (state.Count + 1, state.WindowStart);
+            return true;
+        }
+        commandRate[key] = (1, now);
+        return true;
+    }
+}
 
 while (true)
 {
     var client = await listener.AcceptTcpClientAsync();
-    _ = Task.Run(() => HandleAsync(client));
+    if (Interlocked.Increment(ref activeConnections) > MaxConnections)
+    {
+        Interlocked.Decrement(ref activeConnections);
+        try { client.Dispose(); } catch { }
+        continue;
+    }
+    _ = Task.Run(async () =>
+    {
+        try { await HandleAsync(client); }
+        finally { Interlocked.Decrement(ref activeConnections); }
+    });
 }
 
 async Task HandleAsync(TcpClient client)
@@ -48,8 +94,14 @@ async Task HandleAsync(TcpClient client)
     try
     {
         var stream = client.GetStream();
+        var remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
         using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var line = await ReadLineAsync(stream, readCts.Token);
+        var line = await ReadLineAsync(stream, readCts.Token, MaxCommandLine);
+        if (!AllowCommand(remoteIp))
+        {
+            client.Dispose();
+            return;
+        }
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0 || parts.Length > 6)
         {
@@ -61,12 +113,39 @@ async Task HandleAsync(TcpClient client)
         {
             case "REG":
             {
+                if (parts.Length < 3)
+                {
+                    client.Dispose();
+                    return;
+                }
                 var id = parts[1];
-                var fingerprint = parts.Length >= 3 ? parts[2] : "";
-                var port = parts.Length >= 4 && int.TryParse(parts[3], out var parsedPort) ? parsedPort : 0;
+                var fingerprint = parts[2];
+                if (!IsSafeId(id) || !IsValidFingerprint(fingerprint))
+                {
+                    client.Dispose();
+                    return;
+                }
+                var port = 0;
+                if (parts.Length >= 4 &&
+                    (!int.TryParse(parts[3], out port) || port is < 0 or > 65535))
+                {
+                    client.Dispose();
+                    return;
+                }
                 var lanIp = parts.Length >= 5 ? parts[4] : "";
                 var advertisedIp = parts.Length >= 6 ? parts[5] : "";
-                var observedIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+                if ((lanIp.Length > 0 && !IPAddress.TryParse(lanIp, out _)) ||
+                    (advertisedIp.Length > 0 && !IPAddress.TryParse(advertisedIp, out _)))
+                {
+                    client.Dispose();
+                    return;
+                }
+                if (hosts.Count >= MaxHosts && !hosts.ContainsKey(id))
+                {
+                    client.Dispose();
+                    return;
+                }
+                var observedIp = remoteIp?.ToString() ?? "";
                 var publicIp = IPAddress.TryParse(advertisedIp, out _) ? advertisedIp : observedIp;
 
                 if (hosts.TryRemove(id, out var old))
@@ -76,12 +155,12 @@ async Task HandleAsync(TcpClient client)
                 hosts[id] = new HostEntry(client, fingerprint, port, lanIp, publicIp);
                 var entry = hosts[id];
                 Console.WriteLine($"[REG] {id} desde {publicIp} puerto={port} fp={fingerprint}");
-                await WriteLineAsync(stream, "OK");
 
                 // Mantener viva la conexión de control hasta que el equipo se desconecte.
                 // Además admite líneas UDPINFO <ip|-> <puertoPúblico> <puertoLocal>.
                 try
                 {
+                    await WriteLineAsync(stream, "OK");
                     while (true)
                     {
                         var controlLine = await ReadLineAsync(stream, CancellationToken.None);
@@ -102,13 +181,18 @@ async Task HandleAsync(TcpClient client)
                 }
                 catch { }
                 hosts.TryRemove(new KeyValuePair<string, HostEntry>(id, entry));
-                client.Dispose();
+                try { client.Dispose(); } catch { }
                 Console.WriteLine($"[REG] {id} desconectado");
                 break;
             }
 
             case "CANDIDATES":
             {
+                if (parts.Length < 2 || !IsSafeId(parts[1]))
+                {
+                    client.Dispose();
+                    return;
+                }
                 var id = parts[1];
                 if (!hosts.TryGetValue(id, out var host) || !host.Client.Connected || host.Port <= 0)
                 {
@@ -128,8 +212,19 @@ async Task HandleAsync(TcpClient client)
 
             case "CONNECT":
             {
+                if (parts.Length < 2 || !IsSafeId(parts[1]))
+                {
+                    client.Dispose();
+                    return;
+                }
                 var id = parts[1];
                 if (!hosts.TryGetValue(id, out var host) || !host.Client.Connected)
+                {
+                    await WriteLineAsync(stream, "OFFLINE");
+                    client.Dispose();
+                    return;
+                }
+                if (pending.Count >= MaxPending)
                 {
                     await WriteLineAsync(stream, "OFFLINE");
                     client.Dispose();
@@ -145,15 +240,27 @@ async Task HandleAsync(TcpClient client)
                 }
                 catch
                 {
-                    hosts.TryRemove(id, out _);
+                    pending.TryRemove(token, out _);
+                    if (hosts.TryRemove(new KeyValuePair<string, HostEntry>(id, host)))
+                    {
+                        try { host.Client.Dispose(); } catch { }
+                    }
                     await WriteLineAsync(stream, "OFFLINE");
                     client.Dispose();
                     return;
                 }
 
-                await WriteLineAsync(stream, $"PAIRED {token} {host.Fingerprint}");
+                try
+                {
+                    await WriteLineAsync(stream, $"PAIRED {token} {host.Fingerprint}");
+                }
+                catch
+                {
+                    pending.TryRemove(token, out _);
+                    throw;
+                }
                 Console.WriteLine($"[CONNECT] {id} emparejado, token {token}");
-                client.Dispose();
+                try { client.Dispose(); } catch { }
                 break;
             }
 
@@ -169,7 +276,7 @@ async Task HandleAsync(TcpClient client)
                 var alias = parts[3];
                 var text = parts[4];
                 if (!IsSafeId(fromId) || !IsSafeId(toId) ||
-                    !IsSafeField(alias, 800) || !IsSafeField(text, 4096))
+                    !IsSafeField(alias, 800) || !IsSafeField(text, 8192))
                 {
                     client.Dispose();
                     return;
@@ -186,7 +293,10 @@ async Task HandleAsync(TcpClient client)
                 }
                 catch
                 {
-                    hosts.TryRemove(new KeyValuePair<string, HostEntry>(toId, target));
+                    if (hosts.TryRemove(new KeyValuePair<string, HostEntry>(toId, target)))
+                    {
+                        try { target.Client.Dispose(); } catch { }
+                    }
                     await WriteLineAsync(stream, "OFFLINE");
                     client.Dispose();
                     return;
@@ -223,23 +333,49 @@ async Task HandleAsync(TcpClient client)
 
             case "PAIR":
             {
-                var token = parts[1];
-                if (!pending.ContainsKey(token))
+                if (parts.Length < 2 || parts[1].Length is 0 or > 128)
                 {
                     client.Dispose();
                     return;
                 }
-
-                var entry = pairs.AddOrUpdate(token,
-                    _ => (client, null),
-                    (_, old) => old.A is null ? (client, old.B) : (old.A, client));
-
-                if (entry.A is not null && entry.B is not null)
+                var token = parts[1];
+                TcpClient? first = null;
+                TcpClient? second = null;
+                lock (pairGate)
                 {
-                    pairs.TryRemove(token, out _);
-                    pending.TryRemove(token, out _);
+                    if (!pending.ContainsKey(token))
+                    {
+                        client.Dispose();
+                        return;
+                    }
+                    if (pairs.Count >= MaxPairs && !pairs.ContainsKey(token))
+                    {
+                        client.Dispose();
+                        return;
+                    }
+                    if (!pairs.TryGetValue(token, out var old))
+                    {
+                        pairs[token] = (client, null);
+                    }
+                    else if (old.B is not null || old.A is null)
+                    {
+                        client.Dispose();
+                        return;
+                    }
+                    else
+                    {
+                        first = old.A;
+                        second = client;
+                        pairs.TryRemove(token, out _);
+                        pending.TryRemove(token, out _);
+                    }
+                }
+                if (first is not null && second is not null)
+                {
+                    var a = first!;
+                    var b = second!;
                     Console.WriteLine($"[PAIR] token {token} emparejado");
-                    _ = Task.Run(() => PipeAsync(entry.A, entry.B));
+                    _ = Task.Run(() => PipeAsync(a, b));
                 }
                 break;
             }
@@ -286,11 +422,16 @@ static async Task CopyAsync(Stream from, Stream to)
 async Task CleanupTokenAsync(string token)
 {
     await Task.Delay(TimeSpan.FromMinutes(2));
-    if (!pending.TryRemove(token, out _)) return;
-    if (pairs.TryRemove(token, out var pair))
+    (TcpClient? A, TcpClient? B)? expired = null;
+    lock (pairGate)
     {
-        TryDispose(pair.A);
-        TryDispose(pair.B);
+        if (!pending.TryRemove(token, out _)) return;
+        if (pairs.TryRemove(token, out var pairToRemove)) expired = pairToRemove;
+    }
+    if (expired is { } expiredPair)
+    {
+        TryDispose(expiredPair.A);
+        TryDispose(expiredPair.B);
     }
 }
 
@@ -322,7 +463,7 @@ static async Task SendHostLineAsync(HostEntry host, string line)
 
 static bool IsSafeId(string s)
 {
-    if (s.Length is 0 or > 64) return false;
+    if (s.Length is 0 or > 64 || s is "." or "..") return false;
     foreach (var c in s)
         if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) return false;
     return true;
@@ -337,8 +478,17 @@ static bool IsSafeField(string s, int maxLength)
     return true;
 }
 
-static async Task<string> ReadLineAsync(Stream s, CancellationToken ct)
+static bool IsValidFingerprint(string s)
 {
+    if (s.Length != 64) return false;
+    foreach (var c in s)
+        if (!Uri.IsHexDigit(c)) return false;
+    return true;
+}
+
+static async Task<string> ReadLineAsync(Stream s, CancellationToken ct, int maxLength = 4096)
+{
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLength);
     var sb = new StringBuilder();
     var one = new byte[1];
     while (true)
@@ -347,7 +497,7 @@ static async Task<string> ReadLineAsync(Stream s, CancellationToken ct)
         if (n == 0) throw new EndOfStreamException();
         if (one[0] == (byte)'\n') break;
         if (one[0] != (byte)'\r') sb.Append((char)one[0]);
-        if (sb.Length > 4096) throw new InvalidDataException("línea demasiado larga");
+        if (sb.Length > maxLength) throw new InvalidDataException("línea demasiado larga");
     }
     return sb.ToString();
 }

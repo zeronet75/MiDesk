@@ -32,181 +32,245 @@ public static class ConfigStore
         WriteIndented = true
     };
 
+    private static readonly object Gate = new();
+
     public static AppConfig Config { get; private set; } = new();
 
-    public static void Load()
+    internal static void WriteAllTextAtomic(string path, string content)
     {
-        Directory.CreateDirectory(DataDir);
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            if (File.Exists(ConfigPath))
-                Config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigPath), Opts) ?? new AppConfig();
+            File.WriteAllText(temp, content);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+        }
+    }
+
+    internal static AppConfig LoadConfigFromFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Opts) ?? new AppConfig();
         }
         catch (Exception ex)
         {
             Log.Write("No se pudo leer la configuración: " + ex.Message);
-            Config = new AppConfig();
+            var backup = path + ".bad";
+            try { File.Copy(path, backup, overwrite: true); }
+            catch
+            {
+                try { File.Move(path, backup, overwrite: true); } catch { }
+            }
         }
+        return new AppConfig();
+    }
 
-        IdentityService.EnsureIdentity(Config);
-        if (string.IsNullOrWhiteSpace(Config.ScreenshotPath))
-            Config.ScreenshotPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "MiDesk");
-        if (string.IsNullOrWhiteSpace(Config.RecordingPath))
-            Config.RecordingPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "MiDesk");
-        if (string.IsNullOrWhiteSpace(Config.RecordingNamePrefix))
-            Config.RecordingNamePrefix = "midesk";
-        if (string.IsNullOrWhiteSpace(Config.PrintWatchFolder))
-            Config.PrintWatchFolder = DefaultPrintFolder();
-        Save();
+    public static void Load()
+    {
+        lock (Gate)
+        {
+            Directory.CreateDirectory(DataDir);
+            Config = LoadConfigFromFile(ConfigPath);
+
+            IdentityService.EnsureIdentity(Config);
+            if (string.IsNullOrWhiteSpace(Config.ScreenshotPath))
+                Config.ScreenshotPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "MiDesk");
+            if (string.IsNullOrWhiteSpace(Config.RecordingPath))
+                Config.RecordingPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "MiDesk");
+            if (string.IsNullOrWhiteSpace(Config.RecordingNamePrefix))
+                Config.RecordingNamePrefix = "midesk";
+            if (string.IsNullOrWhiteSpace(Config.PrintWatchFolder))
+                Config.PrintWatchFolder = DefaultPrintFolder();
+            Save();
+        }
     }
 
     public static void Save()
     {
-        try
+        lock (Gate)
         {
-            Directory.CreateDirectory(DataDir);
-            File.WriteAllText(ConfigPath, JsonSerializer.Serialize(Config, Opts));
-        }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudo guardar la configuración: " + ex.Message);
+            try
+            {
+                WriteAllTextAtomic(ConfigPath, JsonSerializer.Serialize(Config, Opts));
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudo guardar la configuración: " + ex.Message);
+            }
         }
     }
 
     public static List<Contact> LoadContacts()
     {
-        try
+        lock (Gate)
         {
-            if (File.Exists(ContactsPath))
-                return JsonSerializer.Deserialize<List<Contact>>(File.ReadAllText(ContactsPath), Opts) ?? new();
+            try
+            {
+                if (File.Exists(ContactsPath))
+                    return JsonSerializer.Deserialize<List<Contact>>(File.ReadAllText(ContactsPath), Opts) ?? new();
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudieron leer los contactos: " + ex.Message);
+            }
+            return new List<Contact>();
         }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudieron leer los contactos: " + ex.Message);
-        }
-        return new List<Contact>();
     }
 
     public static void SaveContacts(IEnumerable<Contact> contacts)
     {
-        try
+        lock (Gate)
         {
-            File.WriteAllText(ContactsPath, JsonSerializer.Serialize(contacts.ToList(), Opts));
-        }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudieron guardar los contactos: " + ex.Message);
+            try
+            {
+                WriteAllTextAtomic(ContactsPath, JsonSerializer.Serialize(contacts.ToList(), Opts));
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudieron guardar los contactos: " + ex.Message);
+            }
         }
     }
 
     public static List<RecentSession> LoadRecents()
     {
-        try
+        lock (Gate)
         {
-            if (File.Exists(RecentsPath))
-                return JsonSerializer.Deserialize<List<RecentSession>>(File.ReadAllText(RecentsPath), Opts) ?? new();
+            try
+            {
+                if (File.Exists(RecentsPath))
+                    return JsonSerializer.Deserialize<List<RecentSession>>(File.ReadAllText(RecentsPath), Opts) ?? new();
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudieron leer las sesiones recientes: " + ex.Message);
+            }
+            return new List<RecentSession>();
         }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudieron leer las sesiones recientes: " + ex.Message);
-        }
-        return new List<RecentSession>();
     }
 
     public static void SaveRecents(IEnumerable<RecentSession> recents)
     {
-        try
+        lock (Gate)
         {
-            File.WriteAllText(RecentsPath, JsonSerializer.Serialize(recents.ToList(), Opts));
-        }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudieron guardar las sesiones recientes: " + ex.Message);
+            try
+            {
+                WriteAllTextAtomic(RecentsPath, JsonSerializer.Serialize(recents.ToList(), Opts));
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudieron guardar las sesiones recientes: " + ex.Message);
+            }
         }
     }
 
     public static List<Invitation> LoadInvitations()
     {
-        try
+        lock (Gate)
         {
-            if (File.Exists(InvitationsPath))
+            try
             {
-                var list = JsonSerializer.Deserialize<List<Invitation>>(
-                    File.ReadAllText(InvitationsPath), Opts) ?? new();
-                return list.OrderByDescending(i => i.ReceivedAt).ToList();
+                if (File.Exists(InvitationsPath))
+                {
+                    var list = JsonSerializer.Deserialize<List<Invitation>>(
+                        File.ReadAllText(InvitationsPath), Opts) ?? new();
+                    return list.OrderByDescending(i => i.ReceivedAt).ToList();
+                }
             }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudieron leer las invitaciones: " + ex.Message);
+            }
+            return new List<Invitation>();
         }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudieron leer las invitaciones: " + ex.Message);
-        }
-        return new List<Invitation>();
     }
 
     public static void SaveInvitations(IEnumerable<Invitation> invitations)
     {
-        try
+        lock (Gate)
         {
-            Directory.CreateDirectory(DataDir);
-            File.WriteAllText(InvitationsPath,
-                JsonSerializer.Serialize(invitations.ToList(), Opts));
-        }
-        catch (Exception ex)
-        {
-            Log.Write("No se pudieron guardar las invitaciones: " + ex.Message);
+            try
+            {
+                WriteAllTextAtomic(InvitationsPath,
+                    JsonSerializer.Serialize(invitations.ToList(), Opts));
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudieron guardar las invitaciones: " + ex.Message);
+            }
         }
     }
 
     public static List<SentInvitation> LoadSentInvitations()
     {
-        try
+        lock (Gate)
         {
-            if (File.Exists(SentInvitationsPath))
-                return JsonSerializer.Deserialize<List<SentInvitation>>(
-                    File.ReadAllText(SentInvitationsPath), Opts) ?? new();
+            try
+            {
+                if (File.Exists(SentInvitationsPath))
+                    return JsonSerializer.Deserialize<List<SentInvitation>>(
+                        File.ReadAllText(SentInvitationsPath), Opts) ?? new();
+            }
+            catch (Exception ex) { Log.Write("No se pudo leer el historial de invitaciones: " + ex.Message); }
+            return new List<SentInvitation>();
         }
-        catch (Exception ex) { Log.Write("No se pudo leer el historial de invitaciones: " + ex.Message); }
-        return new List<SentInvitation>();
     }
 
     public static void SaveSentInvitations(IEnumerable<SentInvitation> items)
     {
-        try
+        lock (Gate)
         {
-            Directory.CreateDirectory(DataDir);
-            File.WriteAllText(SentInvitationsPath, JsonSerializer.Serialize(items.ToList(), Opts));
+            try
+            {
+                WriteAllTextAtomic(SentInvitationsPath, JsonSerializer.Serialize(items.ToList(), Opts));
+            }
+            catch (Exception ex) { Log.Write("No se pudo guardar el historial de invitaciones: " + ex.Message); }
         }
-        catch (Exception ex) { Log.Write("No se pudo guardar el historial de invitaciones: " + ex.Message); }
     }
 
     public static List<ChatMessageRecord> LoadChatHistory()
     {
-        try
+        lock (Gate)
         {
-            if (File.Exists(ChatHistoryPath))
-                return JsonSerializer.Deserialize<List<ChatMessageRecord>>(
-                    File.ReadAllText(ChatHistoryPath), Opts) ?? new();
+            try
+            {
+                if (File.Exists(ChatHistoryPath))
+                    return JsonSerializer.Deserialize<List<ChatMessageRecord>>(
+                        File.ReadAllText(ChatHistoryPath), Opts) ?? new();
+            }
+            catch (Exception ex) { Log.Write("No se pudo leer el historial de chat: " + ex.Message); }
+            return new List<ChatMessageRecord>();
         }
-        catch (Exception ex) { Log.Write("No se pudo leer el historial de chat: " + ex.Message); }
-        return new List<ChatMessageRecord>();
     }
 
     public static void SaveChatHistory(IEnumerable<ChatMessageRecord> items)
     {
-        try
+        lock (Gate)
         {
-            Directory.CreateDirectory(DataDir);
-            File.WriteAllText(ChatHistoryPath, JsonSerializer.Serialize(items.ToList(), Opts));
+            try
+            {
+                WriteAllTextAtomic(ChatHistoryPath, JsonSerializer.Serialize(items.ToList(), Opts));
+            }
+            catch (Exception ex) { Log.Write("No se pudo guardar el historial de chat: " + ex.Message); }
         }
-        catch (Exception ex) { Log.Write("No se pudo guardar el historial de chat: " + ex.Message); }
     }
 
     public static void AddChatMessage(string peerId, string direction, string text)
     {
-        var list = LoadChatHistory();
-        list.Add(new ChatMessageRecord { PeerId = peerId, Direction = direction, Text = text });
-        if (list.Count > 1000) list = list.Skip(list.Count - 1000).ToList();
-        SaveChatHistory(list);
+        lock (Gate)
+        {
+            var list = LoadChatHistory();
+            list.Add(new ChatMessageRecord { PeerId = peerId, Direction = direction, Text = text });
+            if (list.Count > 1000) list = list.Skip(list.Count - 1000).ToList();
+            SaveChatHistory(list);
+        }
     }
 
     private static readonly char[] TrustedSeparators = { ',', ';', '\n', '\r', '\t' };
@@ -236,55 +300,67 @@ public static class ConfigStore
     /// <summary>Añade o quita un ID de la lista de confianza (configuración y libreta).</summary>
     public static void SetTrusted(string id, bool trusted)
     {
-        var normalized = IdentityService.NormalizeId(id);
-        if (normalized.Length == 0) return;
-
-        var contacts = LoadContacts();
-        var contactChanged = false;
-        foreach (var contact in contacts.Where(c => IdentityService.NormalizeId(c.Id) == normalized))
+        lock (Gate)
         {
-            if (contact.Trusted == trusted) continue;
-            contact.Trusted = trusted;
-            contactChanged = true;
-        }
-        if (contactChanged) SaveContacts(contacts);
+            var normalized = IdentityService.NormalizeId(id);
+            if (normalized.Length == 0) return;
 
-        var list = (Config.TrustedIds ?? "")
-            .Split(TrustedSeparators, StringSplitOptions.RemoveEmptyEntries)
-            .Where(entry => IdentityService.NormalizeId(entry) != normalized)
-            .ToList();
-        if (trusted) list.Add(normalized);
-        var next = string.Join(", ", list);
-        if (next != (Config.TrustedIds ?? ""))
-        {
-            Config.TrustedIds = next;
-            Save();
+            var contacts = LoadContacts();
+            var contactChanged = false;
+            foreach (var contact in contacts.Where(c => IdentityService.NormalizeId(c.Id) == normalized))
+            {
+                if (contact.Trusted == trusted) continue;
+                contact.Trusted = trusted;
+                contactChanged = true;
+            }
+            if (contactChanged) SaveContacts(contacts);
+
+            var list = (Config.TrustedIds ?? "")
+                .Split(TrustedSeparators, StringSplitOptions.RemoveEmptyEntries)
+                .Where(entry => IdentityService.NormalizeId(entry) != normalized)
+                .ToList();
+            if (trusted) list.Add(normalized);
+            var next = string.Join(", ", list);
+            if (next != (Config.TrustedIds ?? ""))
+            {
+                Config.TrustedIds = next;
+                Save();
+            }
         }
     }
 
     public static void AddRecent(string id, string name)
     {
-        var list = LoadRecents();
-        var custom = list.FirstOrDefault(r => r.Id == id)?.CustomName ?? "";
-        list.RemoveAll(r => r.Id == id);
-        list.Insert(0, new RecentSession { Id = id, Name = name, CustomName = custom, When = DateTime.Now });
-        if (list.Count > 20) list = list.Take(20).ToList();
-        SaveRecents(list);
+        lock (Gate)
+        {
+            var list = LoadRecents();
+            var custom = list.FirstOrDefault(r => r.Id == id)?.CustomName ?? "";
+            list.RemoveAll(r => r.Id == id);
+            list.Insert(0, new RecentSession { Id = id, Name = name, CustomName = custom, When = DateTime.Now });
+            if (list.Count > 20) list = list.Take(20).ToList();
+            SaveRecents(list);
+        }
     }
 
     public static void RenameRecent(string id, string customName)
     {
-        var list = LoadRecents();
-        var item = list.FirstOrDefault(r => r.Id == id);
-        if (item is null) return;
-        item.CustomName = customName.Trim();
-        SaveRecents(list);
+        lock (Gate)
+        {
+            var list = LoadRecents();
+            var item = list.FirstOrDefault(r => r.Id == id);
+            if (item is null) return;
+            item.CustomName = customName.Trim();
+            SaveRecents(list);
+        }
     }
 
     public static void RemoveRecent(string id)
     {
-        var list = LoadRecents();
-        list.RemoveAll(r => r.Id == id);
-        SaveRecents(list);
+        lock (Gate)
+        {
+            var list = LoadRecents();
+            list.RemoveAll(r => r.Id == id);
+            SaveRecents(list);
+        }
     }
 }

@@ -19,6 +19,7 @@ public sealed class ReliableUdpStream : Stream
     private const int MaxOutOfOrder = 2048;
     private const int WriteHighWater = 2 * 1024 * 1024;
     private const int RetransmitMs = 150;
+    private const int CloseTimeoutMs = 1500;
     private const int SocketBufferBytes = 4 * 1024 * 1024;
     private static readonly byte[] Magic = { (byte)'M', (byte)'D', (byte)'U', (byte)'D' };
 
@@ -43,7 +44,9 @@ public sealed class ReliableUdpStream : Stream
     private IPEndPoint? _remote;
     private bool _connected;
     private bool _remoteFin;
+    private bool _closing;
     private bool _disposed;
+    private uint? _pendingFinSeq;
     private TaskCompletionSource<bool>? _connectedTcs;
     private TaskCompletionSource<bool>? _readTcs;
     private TaskCompletionSource<bool>? _writeTcs;
@@ -242,11 +245,17 @@ public sealed class ReliableUdpStream : Stream
         var ack = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(14, 4));
         byte[]? payload = data.Length > HeaderSize ? data[HeaderSize..] : null;
 
+        IPEndPoint? expectedRemote;
+        lock (_gate) expectedRemote = _remote;
+        if (expectedRemote is not null && !expectedRemote.Equals(from)) return;
+        if (expectedRemote is null && (flags & FlagSyn) == 0) return;
+
         if ((flags & FlagRst) != 0)
         {
             lock (_gate)
             {
                 _remoteFin = true;
+                _pendingFinSeq = null;
                 _readTcs?.TrySetResult(true);
                 _readTcs = null;
                 _writeTcs?.TrySetResult(true);
@@ -269,6 +278,7 @@ public sealed class ReliableUdpStream : Stream
                 var connectedNow = false;
                 lock (_gate)
                 {
+                    if (_remote is not null && !_remote.Equals(from)) return;
                     if (!_connected)
                     {
                         _remote = from;
@@ -293,25 +303,21 @@ public sealed class ReliableUdpStream : Stream
         lock (_gate)
         {
             if (_disposed || !_connected) return;
-            if (!_isServer && (_remote is null || _remote.Equals(from))) _remote = from;
+            if (_remote is null || !_remote.Equals(from)) return;
 
             if (ack > 0)
             {
+                var removed = false;
                 foreach (var key in _unacked.Keys.Where(k => k < ack).ToList())
-                    _unacked.Remove(key);
+                {
+                    if (_unacked.Remove(key)) removed = true;
+                }
+                if (removed) Monitor.PulseAll(_gate);
                 if (_queuedBytes < WriteHighWater && _writeTcs is not null)
                 {
                     writeTcs = _writeTcs;
                     _writeTcs = null;
                 }
-            }
-
-            if ((flags & FlagFin) != 0)
-            {
-                _remoteFin = true;
-                readTcs = _readTcs;
-                _readTcs = null;
-                Monitor.PulseAll(_gate);
             }
 
             if (payload is { Length: > 0 })
@@ -326,7 +332,7 @@ public sealed class ReliableUdpStream : Stream
                         _nextRecvSeq++;
                     }
                     needAck = true;
-                    readTcs = _readTcs;
+                    if (readTcs is null) readTcs = _readTcs;
                     _readTcs = null;
                     Monitor.PulseAll(_gate);
                 }
@@ -346,6 +352,36 @@ public sealed class ReliableUdpStream : Stream
             else if ((flags & FlagAck) != 0)
             {
                 needAck = false;
+            }
+
+            if ((flags & FlagFin) != 0)
+            {
+                needAck = true;
+                if (!_remoteFin)
+                {
+                    if (seq == _nextRecvSeq && _outOfOrder.Count == 0)
+                    {
+                        _remoteFin = true;
+                        _pendingFinSeq = null;
+                        if (readTcs is null) readTcs = _readTcs;
+                        _readTcs = null;
+                        Monitor.PulseAll(_gate);
+                    }
+                    else if (seq > _nextRecvSeq && seq - _nextRecvSeq < MaxOutOfOrder)
+                    {
+                        _pendingFinSeq = seq;
+                    }
+                }
+            }
+
+            if (_pendingFinSeq is { } pendingFin && _nextRecvSeq == pendingFin &&
+                _outOfOrder.Count == 0 && !_remoteFin)
+            {
+                _remoteFin = true;
+                _pendingFinSeq = null;
+                if (readTcs is null) readTcs = _readTcs;
+                _readTcs = null;
+                Monitor.PulseAll(_gate);
             }
 
             if (needAck && _remote is not null)
@@ -516,7 +552,7 @@ public sealed class ReliableUdpStream : Stream
     }
 
     public override bool CanRead => !_disposed;
-    public override bool CanWrite => !_disposed;
+    public override bool CanWrite => !_disposed && !_closing;
     public override bool CanSeek => false;
     public override long Length => throw new NotSupportedException();
     public override long Position
@@ -582,7 +618,7 @@ public sealed class ReliableUdpStream : Stream
             var added = false;
             lock (_gate)
             {
-                if (_disposed) throw new IOException("Stream UDP cerrado.");
+                if (_disposed || _closing) throw new IOException("Stream UDP cerrado.");
                 if (_queuedBytes < WriteHighWater)
                 {
                     var take = Math.Min(MaxPayload, buffer.Length - offset);
@@ -614,7 +650,7 @@ public sealed class ReliableUdpStream : Stream
     {
         lock (_gate)
         {
-            if (_disposed) throw new IOException("Stream UDP cerrado.");
+            if (_disposed || _closing) throw new IOException("Stream UDP cerrado.");
             EnqueueLocked(buffer.AsSpan(offset, count));
         }
         SignalPump();
@@ -629,13 +665,42 @@ public sealed class ReliableUdpStream : Stream
     {
         Action<ReliableUdpStream>? onDispose = null;
         var notify = false;
+        var waitDrain = false;
         lock (_gate)
         {
             if (_disposed) return;
-            _disposed = true;
+            waitDrain = disposing && _connected;
+            if (!_closing)
+            {
+                _closing = true;
+                _writeTcs?.TrySetResult(true);
+                _writeTcs = null;
+                Monitor.PulseAll(_gate);
+            }
+        }
+        if (!disposing) waitDrain = false;
+        if (waitDrain)
+        {
+            SignalPump();
+            var deadline = Environment.TickCount64 + CloseTimeoutMs;
+            lock (_gate)
+            {
+                while (!_disposed && !_remoteFin && (_unsent.Count > 0 || _unacked.Count > 0))
+                {
+                    var remaining = deadline - Environment.TickCount64;
+                    if (remaining <= 0) break;
+                    Monitor.Wait(_gate, (int)Math.Min(remaining, 100));
+                }
+            }
+        }
+
+        lock (_gate)
+        {
+            if (_disposed) return;
             notify = _connected;
             if (notify && _remote is not null)
-                SendSafe(BuildPacket(FlagFin | FlagAck, 0, _nextRecvSeq, null), _remote);
+                SendSafe(BuildPacket(FlagFin | FlagAck, _nextSendSeq, _nextRecvSeq, null), _remote);
+            _disposed = true;
             _pumpCts?.Cancel();
             _lifeCts.Cancel();
             try { _pumpSignal.Release(); } catch { }

@@ -17,56 +17,66 @@ public static class ProxyService
                        && config.ProxyPort is > 0 and < 65536;
 
         var tcp = new TcpClient();
-        if (!useProxy)
+        Stream? stream = null;
+        try
         {
-            await tcp.ConnectAsync(host, port, ct);
+            if (!useProxy)
+            {
+                await tcp.ConnectAsync(host, port, ct);
+                EnableKeepAlive(tcp);
+                return tcp.GetStream();
+            }
+
+            await tcp.ConnectAsync(config.ProxyServer, config.ProxyPort, ct);
             EnableKeepAlive(tcp);
-            return tcp.GetStream();
-        }
+            stream = tcp.GetStream();
 
-        await tcp.ConnectAsync(config.ProxyServer, config.ProxyPort, ct);
-        EnableKeepAlive(tcp);
-        var stream = tcp.GetStream();
-
-        var response = await SendConnectAsync(stream, host, port, null, ct);
-        if (response.Status == 200) return stream;
-
-        if (string.IsNullOrEmpty(config.ProxyUser))
-            throw new InvalidOperationException("El proxy exige autenticación: " + response.StatusLine);
-
-        var hasNtlm = response.HasScheme("NTLM");
-        var hasBasic = response.HasScheme("Basic");
-
-        if (hasNtlm)
-        {
-            var token = response.SchemeToken("NTLM");
-            if (string.IsNullOrEmpty(token))
-            {
-                var type1 = Convert.ToBase64String(NtlmClient.CreateType1());
-                response = await SendConnectAsync(stream, host, port, "NTLM " + type1, ct);
-                if (response.Status == 200) return stream;
-                token = response.SchemeToken("NTLM");
-            }
-
-            if (!string.IsNullOrEmpty(token) && NtlmClient.TryParseType2(token, out var challenge))
-            {
-                var clientChallenge = RandomNumberGenerator.GetBytes(8);
-                var type3 = NtlmClient.CreateType3(config.ProxyUser, config.ProxyPassword, challenge,
-                    DateTime.UtcNow.ToFileTimeUtc(), clientChallenge);
-                response = await SendConnectAsync(stream, host, port,
-                    "NTLM " + Convert.ToBase64String(type3), ct);
-                if (response.Status == 200) return stream;
-            }
-        }
-        else if (hasBasic || string.IsNullOrEmpty(response.Challenges.FirstOrDefault()))
-        {
-            var basic = Convert.ToBase64String(
-                Encoding.UTF8.GetBytes(config.ProxyUser + ":" + config.ProxyPassword));
-            response = await SendConnectAsync(stream, host, port, "Basic " + basic, ct);
+            var response = await SendConnectAsync(stream, host, port, null, ct);
             if (response.Status == 200) return stream;
-        }
 
-        throw new InvalidOperationException("El proxy rechazó CONNECT: " + response.StatusLine);
+            if (string.IsNullOrEmpty(config.ProxyUser))
+                throw new InvalidOperationException("El proxy exige autenticación: " + response.StatusLine);
+
+            var hasNtlm = response.HasScheme("NTLM");
+            var hasBasic = response.HasScheme("Basic");
+
+            if (hasNtlm)
+            {
+                var token = response.SchemeToken("NTLM");
+                if (string.IsNullOrEmpty(token))
+                {
+                    var type1 = Convert.ToBase64String(NtlmClient.CreateType1());
+                    response = await SendConnectAsync(stream, host, port, "NTLM " + type1, ct);
+                    if (response.Status == 200) return stream;
+                    token = response.SchemeToken("NTLM");
+                }
+
+                if (!string.IsNullOrEmpty(token) && NtlmClient.TryParseType2(token, out var challenge))
+                {
+                    var clientChallenge = RandomNumberGenerator.GetBytes(8);
+                    var type3 = NtlmClient.CreateType3(config.ProxyUser, config.ProxyPassword, challenge,
+                        DateTime.UtcNow.ToFileTimeUtc(), clientChallenge);
+                    response = await SendConnectAsync(stream, host, port,
+                        "NTLM " + Convert.ToBase64String(type3), ct);
+                    if (response.Status == 200) return stream;
+                }
+            }
+            else if (hasBasic || string.IsNullOrEmpty(response.Challenges.FirstOrDefault()))
+            {
+                var basic = Convert.ToBase64String(
+                    Encoding.UTF8.GetBytes(config.ProxyUser + ":" + config.ProxyPassword));
+                response = await SendConnectAsync(stream, host, port, "Basic " + basic, ct);
+                if (response.Status == 200) return stream;
+            }
+
+            throw new InvalidOperationException("El proxy rechazó CONNECT: " + response.StatusLine);
+        }
+        catch
+        {
+            try { stream?.Dispose(); } catch { }
+            try { tcp.Dispose(); } catch { }
+            throw;
+        }
     }
 
     private static async Task<ProxyResponse> SendConnectAsync(Stream stream, string host, int port,

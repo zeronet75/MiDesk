@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace MiDesk.Services;
@@ -17,7 +18,7 @@ public static class IdentityService
         // 9 dígitos, como una dirección de AnyDesk (no empieza por 0)
         var bytes = RandomNumberGenerator.GetBytes(4);
         var value = 100_000_000 + (int)(BitConverter.ToUInt32(bytes, 0) % 900_000_000u);
-        return value.ToString();
+        return value.ToString(CultureInfo.InvariantCulture);
     }
 
     public static void SetPassword(AppConfig c, string password)
@@ -43,8 +44,11 @@ public static class IdentityService
     public static bool HasPassword(AppConfig c) => !string.IsNullOrEmpty(c.PasswordHash);
 
     /// <summary>Quita espacios y separadores del ID (el usuario puede pegar «123 456 789»).</summary>
-    public static string NormalizeId(string value) =>
-        new string(value.Where(char.IsDigit).ToArray());
+    public static string NormalizeId(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        return new string(value.Where(c => c is >= '0' and <= '9').ToArray());
+    }
 
     public static bool IsValidId(string value) => NormalizeId(value).Length is >= 6 and <= 12;
 }

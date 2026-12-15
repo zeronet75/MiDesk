@@ -53,17 +53,20 @@ public sealed class RemoteGuest : IAsyncDisposable
         Action? onChallenge = null)
     {
         var tcp = new TcpClient();
-        await tcp.ConnectAsync(host, port, ct);
+        Stream? ssl = null;
         var guest = new RemoteGuest();
         try
         {
+            await tcp.ConnectAsync(host, port, ct);
             using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
-            var ssl = await SecureTransport.ClientAsync(tcp.GetStream(), fingerprint, tlsCts.Token);
-            await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct, onChallenge);
+            var sslStream = await SecureTransport.ClientAsync(tcp.GetStream(), fingerprint, tlsCts.Token);
+            ssl = sslStream;
+            await guest.AttachAsync(sslStream, passwordProvider, twoFactorProvider, ct, onChallenge);
         }
         catch
         {
+            try { ssl?.Dispose(); } catch { }
             tcp.Dispose();
             throw;
         }
@@ -76,11 +79,22 @@ public sealed class RemoteGuest : IAsyncDisposable
         Action? onChallenge = null)
     {
         var guest = new RemoteGuest();
-        using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
-        var ssl = await SecureTransport.ClientAsync(stream, fingerprint, tlsCts.Token);
-        await guest.AttachAsync(ssl, passwordProvider, twoFactorProvider, ct, onChallenge);
-        return guest;
+        Stream? ssl = null;
+        try
+        {
+            using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
+            var sslStream = await SecureTransport.ClientAsync(stream, fingerprint, tlsCts.Token);
+            ssl = sslStream;
+            await guest.AttachAsync(sslStream, passwordProvider, twoFactorProvider, ct, onChallenge);
+            return guest;
+        }
+        catch
+        {
+            try { ssl?.Dispose(); } catch { }
+            try { await stream.DisposeAsync(); } catch { }
+            throw;
+        }
     }
 
     private TcpClient? _tcp;
@@ -91,6 +105,13 @@ public sealed class RemoteGuest : IAsyncDisposable
     private long _incomingTransferred;
     private readonly SemaphoreSlim _fileGate = new(1, 1);
     private CancellationTokenSource? _activeFileCts;
+    private Task? _receiveTask;
+    private readonly object _decisionGate = new();
+    private TaskCompletionSource<bool>? _fileStartDecision;
+    private volatile bool _hostRejectedFile;
+    private const int MaxFileChunkBytes = 4 * 1024 * 1024;
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan FileStartDecisionTimeout = TimeSpan.FromMilliseconds(300);
 
     /// <summary>Cancela la transferencia de archivo saliente en curso.</summary>
     public void CancelFileTransfer()
@@ -104,61 +125,75 @@ public sealed class RemoteGuest : IAsyncDisposable
         _stream = stream;
         _cts = new CancellationTokenSource();
 
-        Envelope challenge;
-        using (var hs = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        try
         {
-            hs.CancelAfter(TimeSpan.FromSeconds(10));
-            await Protocol.SendAsync(stream, "hello", new HelloInfo
+            Envelope challenge;
+            using (var hs = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                Id = ConfigStore.Config.Id,
-                Alias = ConfigStore.Config.Alias
-            }, ct: hs.Token);
-            challenge = await Protocol.ReceiveAsync(stream, hs.Token);
-        }
+                hs.CancelAfter(TimeSpan.FromSeconds(10));
+                await Protocol.SendAsync(stream, "hello", new HelloInfo
+                {
+                    Id = ConfigStore.Config.Id,
+                    Alias = ConfigStore.Config.Alias
+                }, ct: hs.Token);
+                challenge = await Protocol.ReceiveAsync(stream, maxJson: 16 * 1024, maxBinary: 0,
+                    ct: hs.Token);
+            }
 
-        if (challenge.Type == "rejected")
+            if (challenge.Type == "rejected")
+            {
+                var rejection = challenge.Get<RejectInfo>();
+                throw new InvalidOperationException(rejection?.Reason is { Length: > 0 } reason
+                    ? reason
+                    : "Conexión rechazada");
+            }
+            if (challenge.Type != "challenge")
+                throw new InvalidOperationException("Respuesta inesperada del host: " + challenge.Type);
+
+            var ch = challenge.Get<ChallengeInfo>() ?? new ChallengeInfo();
+            // El host ya ha respondido al saludo: es el equipo correcto. A partir de aquí
+            // el invitado puede tardar en rellenar contraseña/2FA y el host en aceptar.
+            onChallenge?.Invoke();
+            var password = ch.NeedPassword ? await passwordProvider() : "";
+            var hash = ch.NeedPassword ? IdentityService.Hash(password ?? "", ch.Salt) : "";
+            var code = ch.NeedTwoFactor && twoFactorProvider is not null
+                ? await twoFactorProvider()
+                : "";
+
+            Envelope response;
+            using (var hs = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                // El host muestra la solicitud y espera a que la persona la acepte.
+                hs.CancelAfter(TimeSpan.FromSeconds(120));
+                await Protocol.SendAsync(stream, "auth", new AuthInfo { Hash = hash, Code = code ?? "" },
+                    ct: hs.Token);
+                response = await Protocol.ReceiveAsync(stream, maxJson: 32 * 1024, maxBinary: 0,
+                    ct: hs.Token);
+            }
+            if (response.Type == "rejected")
+            {
+                var r = response.Get<RejectInfo>();
+                throw new InvalidOperationException(r?.Reason is { Length: > 0 } reason ? reason : "Conexión rechazada");
+            }
+            if (response.Type != "accepted")
+                throw new InvalidOperationException("Respuesta inesperada del host: " + response.Type);
+
+            var acc = response.Get<AcceptedInfo>() ?? new AcceptedInfo();
+            Permissions = acc.Permissions;
+            HostName = acc.Name;
+            HostId = acc.Id;
+
+            _receiveTask = Task.Run(() => ReceiveLoopAsync(_cts.Token), _cts.Token);
+        }
+        catch
         {
-            var rejection = challenge.Get<RejectInfo>();
-            throw new InvalidOperationException(rejection?.Reason is { Length: > 0 } reason
-                ? reason
-                : "Conexión rechazada");
+            try { _cts.Cancel(); } catch { }
+            try { _cts.Dispose(); } catch { }
+            _cts = null;
+            _stream = null;
+            try { await stream.DisposeAsync(); } catch { }
+            throw;
         }
-        if (challenge.Type != "challenge")
-            throw new InvalidOperationException("Respuesta inesperada del host: " + challenge.Type);
-
-        var ch = challenge.Get<ChallengeInfo>() ?? new ChallengeInfo();
-        // El host ya ha respondido al saludo: es el equipo correcto. A partir de aquí
-        // el invitado puede tardar en rellenar contraseña/2FA y el host en aceptar.
-        onChallenge?.Invoke();
-        var password = ch.NeedPassword ? await passwordProvider() : "";
-        var hash = ch.NeedPassword ? IdentityService.Hash(password ?? "", ch.Salt) : "";
-        var code = ch.NeedTwoFactor && twoFactorProvider is not null
-            ? await twoFactorProvider()
-            : "";
-
-        Envelope response;
-        using (var hs = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            // El host muestra la solicitud y espera a que la persona la acepte.
-            hs.CancelAfter(TimeSpan.FromSeconds(120));
-            await Protocol.SendAsync(stream, "auth", new AuthInfo { Hash = hash, Code = code ?? "" },
-                ct: hs.Token);
-            response = await Protocol.ReceiveAsync(stream, hs.Token);
-        }
-        if (response.Type == "rejected")
-        {
-            var r = response.Get<RejectInfo>();
-            throw new InvalidOperationException(r?.Reason is { Length: > 0 } reason ? reason : "Conexión rechazada");
-        }
-        if (response.Type != "accepted")
-            throw new InvalidOperationException("Respuesta inesperada del host: " + response.Type);
-
-        var acc = response.Get<AcceptedInfo>() ?? new AcceptedInfo();
-        Permissions = acc.Permissions;
-        HostName = acc.Name;
-        HostId = acc.Id;
-
-        _ = Task.Run(() => ReceiveLoopAsync(_cts.Token), _cts.Token);
     }
 
     private async Task ReceiveLoopAsync(CancellationToken ct)
@@ -167,7 +202,7 @@ public sealed class RemoteGuest : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested && _stream is not null)
             {
-                var env = await Protocol.ReceiveAsync(_stream, ct);
+                var env = await Protocol.ReceiveAsync(_stream, ct: ct);
                 switch (env.Type)
                 {
                     case "frame":
@@ -267,23 +302,58 @@ public sealed class RemoteGuest : IAsyncDisposable
                         var start = env.Get<FileStartDto>();
                         if (start is null) break;
 
-                        var directory = string.IsNullOrWhiteSpace(ConfigStore.Config.DownloadDirectory)
-                            ? Path.Combine(
-                                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                                "Downloads", "MiDesk")
-                            : ConfigStore.Config.DownloadDirectory;
-                        Directory.CreateDirectory(directory);
-
-                        _incoming?.Dispose();
-                        _incomingPath = FileNames.UniquePath(directory, start.Name);
-                        _incomingName = start.Name;
-                        _incomingTotal = start.Size;
-                        _incomingTransferred = 0;
-                        _incoming = new FileStream(_incomingPath, FileMode.Create, FileAccess.Write, FileShare.None);
-                        FileProgress?.Invoke(new FileProgressInfo
+                        DiscardIncoming();
+                        try
                         {
-                            Name = _incomingName, Incoming = true, Transferred = 0, Total = _incomingTotal
-                        });
+                            if (start.Size < 0) throw new InvalidDataException("tamaño de archivo no válido");
+                            var directory = string.IsNullOrWhiteSpace(ConfigStore.Config.DownloadDirectory)
+                                ? Path.Combine(
+                                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                                    "Downloads", "MiDesk")
+                                : ConfigStore.Config.DownloadDirectory;
+                            Directory.CreateDirectory(directory);
+
+                            var stream = FileNames.OpenUnique(directory, start.Name, out var path);
+                            _incomingPath = path;
+                            _incomingName = start.Name;
+                            _incomingTotal = start.Size;
+                            _incomingTransferred = 0;
+                            _incoming = stream;
+                            FileProgress?.Invoke(new FileProgressInfo
+                            {
+                                Name = _incomingName, Incoming = true, Transferred = 0, Total = _incomingTotal
+                            });
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Write("Archivo entrante: " + ex.Message);
+                            AbortIncomingProgress(_incomingName, _incomingTotal);
+                            try { await SendRawAsync("file_cancel", new { }, null); } catch { }
+                        }
+                        break;
+                    }
+                    case "file_ok":
+                    {
+                        lock (_decisionGate)
+                        {
+                            _fileStartDecision?.TrySetResult(true);
+                        }
+                        break;
+                    }
+                    case "file_error":
+                    {
+                        var error = env.Get<RejectInfo>();
+                        Log.Write("Archivo rechazado: " + (error?.Reason ?? "error"));
+                        _hostRejectedFile = true;
+                        var incoming = _incoming;
+                        if (incoming is not null)
+                        {
+                            var name = _incomingName;
+                            var total = _incomingTotal;
+                            AbortIncomingProgress(name, total);
+                        }
+                        lock (_decisionGate) _fileStartDecision?.TrySetResult(false);
+                        try { _activeFileCts?.Cancel(); } catch { }
                         break;
                     }
                     case "file_chunk":
@@ -291,14 +361,38 @@ public sealed class RemoteGuest : IAsyncDisposable
                         var chunk = env.Get<FileChunkDto>();
                         if (_incoming is not null && chunk is not null && env.Binary is { Length: > 0 })
                         {
-                            _incoming.Position = chunk.Offset;
-                            await _incoming.WriteAsync(env.Binary, ct);
-                            _incomingTransferred = chunk.Offset + env.Binary.Length;
-                            FileProgress?.Invoke(new FileProgressInfo
+                            var length = env.Binary.Length;
+                            var total = _incomingTotal;
+                            var invalid = chunk.Offset < 0 || length > MaxFileChunkBytes ||
+                                          chunk.Offset != _incomingTransferred ||
+                                          (total >= 0 && chunk.Offset > total - length);
+                            if (invalid)
                             {
-                                Name = _incomingName, Incoming = true,
-                                Transferred = _incomingTransferred, Total = _incomingTotal
-                            });
+                                Log.Write("Archivo entrante: fragmento con desplazamiento o tamaño no válido.");
+                                var name = _incomingName;
+                                AbortIncomingProgress(name, total);
+                                try { await SendRawAsync("file_cancel", new { }, null); } catch { }
+                                break;
+                            }
+                            try
+                            {
+                                _incoming.Position = chunk.Offset;
+                                await _incoming.WriteAsync(env.Binary, ct);
+                                _incomingTransferred = chunk.Offset + length;
+                                FileProgress?.Invoke(new FileProgressInfo
+                                {
+                                    Name = _incomingName, Incoming = true,
+                                    Transferred = _incomingTransferred, Total = _incomingTotal
+                                });
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex)
+                            {
+                                Log.Write("Archivo entrante: " + ex.Message);
+                                var name = _incomingName;
+                                AbortIncomingProgress(name, total);
+                                try { await SendRawAsync("file_cancel", new { }, null); } catch { }
+                            }
                         }
                         break;
                     }
@@ -308,9 +402,31 @@ public sealed class RemoteGuest : IAsyncDisposable
                         var path = _incomingPath;
                         var name = _incomingName;
                         var total = _incomingTotal;
-                        await _incoming.FlushAsync(ct);
-                        _incoming.Dispose();
+                        if (_incomingTransferred != total)
+                        {
+                            Log.Write("Archivo entrante: tamaño incompleto.");
+                            AbortIncomingProgress(name, total);
+                            try { await SendRawAsync("file_cancel", new { }, null); } catch { }
+                            break;
+                        }
+                        try
+                        {
+                            await _incoming.FlushAsync(ct);
+                            _incoming.Dispose();
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception ex)
+                        {
+                            Log.Write("Archivo entrante: " + ex.Message);
+                            AbortIncomingProgress(name, total);
+                            try { await SendRawAsync("file_cancel", new { }, null); } catch { }
+                            break;
+                        }
                         _incoming = null;
+                        _incomingPath = null;
+                        _incomingName = "";
+                        _incomingTotal = 0;
+                        _incomingTransferred = 0;
                         FileProgress?.Invoke(new FileProgressInfo
                         {
                             Name = name, Incoming = true, Transferred = total, Total = total, Done = true
@@ -320,17 +436,18 @@ public sealed class RemoteGuest : IAsyncDisposable
                     }
                     case "file_cancel":
                     {
-                        if (_incoming is null) break;
-                        var path = _incomingPath;
-                        var name = _incomingName;
-                        var total = _incomingTotal;
-                        _incoming.Dispose();
-                        _incoming = null;
-                        try { if (path is not null && File.Exists(path)) File.Delete(path); } catch { }
-                        FileProgress?.Invoke(new FileProgressInfo
+                        if (_incoming is not null)
                         {
-                            Name = name, Incoming = true, Transferred = 0, Total = total, Cancelled = true
-                        });
+                            var name = _incomingName;
+                            var total = _incomingTotal;
+                            AbortIncomingProgress(name, total);
+                        }
+                        else
+                        {
+                            _hostRejectedFile = true;
+                            lock (_decisionGate) _fileStartDecision?.TrySetResult(false);
+                            try { _activeFileCts?.Cancel(); } catch { }
+                        }
                         break;
                     }
                     case "bye":
@@ -342,14 +459,31 @@ public sealed class RemoteGuest : IAsyncDisposable
         catch (Exception ex) { Log.Write("Invitado: " + ex.Message); }
         finally
         {
-            if (_incoming is not null)
-            {
-                try { _incoming.Dispose(); } catch { }
-                _incoming = null;
-                try { if (_incomingPath is not null && File.Exists(_incomingPath)) File.Delete(_incomingPath); } catch { }
-            }
+            DiscardIncoming();
             RaiseClosed();
         }
+    }
+
+    private void DiscardIncoming()
+    {
+        var stream = _incoming;
+        var path = _incomingPath;
+        _incoming = null;
+        _incomingPath = null;
+        _incomingName = "";
+        _incomingTotal = 0;
+        _incomingTransferred = 0;
+        try { stream?.Dispose(); } catch { }
+        try { if (path is not null && File.Exists(path)) File.Delete(path); } catch { }
+    }
+
+    private void AbortIncomingProgress(string? name, long total)
+    {
+        DiscardIncoming();
+        FileProgress?.Invoke(new FileProgressInfo
+        {
+            Name = name ?? "", Incoming = true, Transferred = 0, Total = total, Cancelled = true
+        });
     }
 
     private void RaiseClosed()
@@ -358,14 +492,89 @@ public sealed class RemoteGuest : IAsyncDisposable
             Disconnected?.Invoke();
     }
 
-    private async Task SendAsync(string type, object? payload)
+    private Task SendAsync(string type, object? payload) =>
+        SendCoreAsync(type, payload, null, throwOnError: false, CancellationToken.None);
+
+    private async Task SendCoreAsync(string type, object? payload, byte[]? binary,
+        bool throwOnError, CancellationToken ct)
+    {
+        var s = _stream;
+        if (s is null)
+        {
+            if (throwOnError) throw new IOException("Sin conexión con el equipo remoto.");
+            return;
+        }
+        var sessionToken = _cts?.Token ?? CancellationToken.None;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(sessionToken, ct);
+        linked.CancelAfter(SendTimeout);
+        var token = linked.Token;
+        var acquired = false;
+        try
+        {
+            await _send.WaitAsync(token).ConfigureAwait(false);
+            acquired = true;
+            await AwaitSendAsync(Protocol.SendAsync(s, type, payload, binary, token), token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!throwOnError)
+        {
+            Log.Write("Envío: cancelado o sin respuesta.");
+        }
+        catch (Exception ex) when (!throwOnError)
+        {
+            Log.Write("Envío: " + ex.Message);
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try { _send.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private async Task SendFileCancelAsync()
     {
         var s = _stream;
         if (s is null) return;
-        await _send.WaitAsync();
-        try { await Protocol.SendAsync(s, type, payload, ct: _cts?.Token ?? default); }
-        catch (Exception ex) { Log.Write("Envío: " + ex.Message); }
-        finally { _send.Release(); }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            _cts?.Token ?? CancellationToken.None, timeout.Token);
+        var token = linked.Token;
+        var acquired = false;
+        try
+        {
+            await _send.WaitAsync(token).ConfigureAwait(false);
+            acquired = true;
+            await AwaitSendAsync(Protocol.SendAsync(s, "file_cancel", new { }, ct: token), token)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // cancelación best-effort
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try { _send.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private static async Task AwaitSendAsync(Task send, CancellationToken token)
+    {
+        try
+        {
+            await send.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!send.IsCompleted)
+        {
+            _ = send.ContinueWith(static task => { _ = task.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
+        }
     }
 
     public Task SendMove(double x, double y) => SendAsync("input", new InputEvent { Kind = "move", X = x, Y = y });
@@ -414,30 +623,13 @@ public sealed class RemoteGuest : IAsyncDisposable
     public Task SendSystemAction(string action) => SendAsync("system_action", new SystemActionMsg { Action = action });
     public Task SendWhiteboardStroke(WhiteboardStroke stroke) => SendAsync("wb_stroke", stroke);
     public Task SendWhiteboardClear() => SendAsync("wb_clear", new { });
-    private async Task SendRawAsync(string type, object? payload, byte[]? binary)
-    {
-        var s = _stream;
-        if (s is null) return;
-        await _send.WaitAsync();
-        try { await Protocol.SendAsync(s, type, payload, binary, _cts?.Token ?? default); }
-        catch (Exception ex) { Log.Write("Envío: " + ex.Message); }
-        finally { _send.Release(); }
-    }
+    private Task SendRawAsync(string type, object? payload, byte[]? binary) =>
+        SendCoreAsync(type, payload, binary, throwOnError: false, CancellationToken.None);
 
     public Task SendFileRequest(string path) => SendAsync("file_get", new FileRequestDto { Path = path });
 
-    private async Task SendFileRawAsync(string type, object? payload, byte[]? binary)
-    {
-        var s = _stream ?? throw new IOException("Sin conexión con el equipo remoto.");
-        var sendToken = _cts?.Token ?? default;
-        await _send.WaitAsync(sendToken);
-        try
-        {
-            // Nunca se cancela a mitad de un mensaje: dejaría el TLS del stream corrupto.
-            await Protocol.SendAsync(s, type, payload, binary, sendToken);
-        }
-        finally { _send.Release(); }
-    }
+    private Task SendFileRawAsync(string type, object? payload, byte[]? binary, CancellationToken ct = default) =>
+        SendCoreAsync(type, payload, binary, throwOnError: true, ct);
 
     public async Task SendFile(string path, bool clipboard = false, bool print = false, CancellationToken ct = default)
     {
@@ -445,6 +637,9 @@ public sealed class RemoteGuest : IAsyncDisposable
         await _fileGate.WaitAsync(ct);
         using var fileCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _activeFileCts = fileCts;
+        _hostRejectedFile = false;
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_decisionGate) _fileStartDecision = decision;
         var token = fileCts.Token;
         try
         {
@@ -455,12 +650,31 @@ public sealed class RemoteGuest : IAsyncDisposable
                 Size = info.Length,
                 Clipboard = clipboard,
                 Print = print
-            }, null);
+            }, null, token);
 
             FileProgress?.Invoke(new FileProgressInfo
             {
                 Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length
             });
+
+            bool accepted;
+            try
+            {
+                accepted = await decision.Task.WaitAsync(FileStartDecisionTimeout, token);
+            }
+            catch (TimeoutException)
+            {
+                // Host antiguo que no responde al inicio: se mantiene la compatibilidad.
+                accepted = true;
+            }
+            if (!accepted)
+            {
+                FileProgress?.Invoke(new FileProgressInfo
+                {
+                    Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length, Cancelled = true
+                });
+                return;
+            }
 
             const int chunk = 512 * 1024;
             var buffer = new byte[chunk];
@@ -469,28 +683,61 @@ public sealed class RemoteGuest : IAsyncDisposable
             while (true)
             {
                 token.ThrowIfCancellationRequested();
+                if (_hostRejectedFile) break;
                 var read = await fs.ReadAsync(buffer, token);
                 if (read <= 0) break;
                 token.ThrowIfCancellationRequested();
                 var slice = new byte[read];
                 Buffer.BlockCopy(buffer, 0, slice, 0, read);
-                await SendFileRawAsync("file_chunk", new FileChunkDto { Offset = offset }, slice);
+                await SendFileRawAsync("file_chunk", new FileChunkDto { Offset = offset }, slice, token);
                 offset += read;
                 FileProgress?.Invoke(new FileProgressInfo
                 {
                     Name = info.Name, Incoming = false, Transferred = offset, Total = info.Length
                 });
             }
+            if (_hostRejectedFile)
+            {
+                FileProgress?.Invoke(new FileProgressInfo
+                {
+                    Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length, Cancelled = true
+                });
+                return;
+            }
+            if (offset != info.Length)
+            {
+                await SendFileCancelAsync().ConfigureAwait(false);
+                FileProgress?.Invoke(new FileProgressInfo
+                {
+                    Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length, Cancelled = true
+                });
+                return;
+            }
             token.ThrowIfCancellationRequested();
-            await SendFileRawAsync("file_end", new { }, null);
+            await SendFileRawAsync("file_end", new { }, null, token);
+            if (_hostRejectedFile)
+            {
+                FileProgress?.Invoke(new FileProgressInfo
+                {
+                    Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length, Cancelled = true
+                });
+                return;
+            }
             FileProgress?.Invoke(new FileProgressInfo
             {
                 Name = info.Name, Incoming = false, Transferred = info.Length, Total = info.Length, Done = true
             });
         }
+        catch (OperationCanceledException) when (_hostRejectedFile)
+        {
+            FileProgress?.Invoke(new FileProgressInfo
+            {
+                Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length, Cancelled = true
+            });
+        }
         catch (OperationCanceledException)
         {
-            try { await SendRawAsync("file_cancel", new { }, null); } catch { }
+            await SendFileCancelAsync().ConfigureAwait(false);
             FileProgress?.Invoke(new FileProgressInfo
             {
                 Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length, Cancelled = true
@@ -499,6 +746,10 @@ public sealed class RemoteGuest : IAsyncDisposable
         }
         finally
         {
+            lock (_decisionGate)
+            {
+                if (ReferenceEquals(_fileStartDecision, decision)) _fileStartDecision = null;
+            }
             if (ReferenceEquals(_activeFileCts, fileCts)) _activeFileCts = null;
             _fileGate.Release();
         }
@@ -510,13 +761,53 @@ public sealed class RemoteGuest : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        try { await Bye(); } catch { }
         try { _activeFileCts?.Cancel(); } catch { }
-        try { _incoming?.Dispose(); } catch { }
-        _incoming = null;
-        _cts?.Cancel();
-        _tcp?.Dispose();
-        _stream?.Dispose();
-        await Task.CompletedTask;
+        var stream = _stream;
+        if (stream is not null)
+        {
+            // «bye» es best-effort: nunca debe bloquear el cierre de la sesión.
+            var bye = Task.Run(async () =>
+            {
+                try
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                    await _send.WaitAsync(timeout.Token).ConfigureAwait(false);
+                    try
+                    {
+                        await AwaitSendAsync(
+                            Protocol.SendAsync(stream!, "bye", new { }, ct: timeout.Token),
+                            timeout.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        try { _send.Release(); } catch (ObjectDisposedException) { }
+                    }
+                }
+                catch
+                {
+                    // el stream puede estar cerrado o bloqueado
+                }
+            });
+            try { await bye.WaitAsync(TimeSpan.FromMilliseconds(600)).ConfigureAwait(false); } catch { }
+        }
+
+        try { _cts?.Cancel(); } catch { }
+        DiscardIncoming();
+        try { _tcp?.Dispose(); } catch { }
+        try { _stream?.Dispose(); } catch { }
+        _stream = null;
+        _tcp = null;
+
+        var receive = _receiveTask;
+        _receiveTask = null;
+        if (receive is not null)
+        {
+            try { await receive.WaitAsync(TimeSpan.FromMilliseconds(300)).ConfigureAwait(false); } catch { }
+        }
+        if (receive is null || receive.IsCompleted)
+        {
+            try { _cts?.Dispose(); } catch { }
+        }
+        _cts = null;
     }
 }

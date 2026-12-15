@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+
+#pragma warning disable CA2016 // El wrapper local SendAsync ya enlaza sessionCts.Token.
 
 namespace MiDesk.Services;
 
@@ -97,17 +100,43 @@ public sealed class RemoteHost : IAsyncDisposable
 
     // Protección contra fuerza bruta: tras 5 fallos en 5 minutos se bloquea 1 minuto.
     private const int MaxAuthFailures = 5;
+    private const int MaxAuthFailureEntries = 1024;
     private static readonly TimeSpan AuthFailureWindow = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan AuthBlockDuration = TimeSpan.FromMinutes(1);
     private readonly object _authGate = new();
     private readonly Dictionary<string, (int Failures, DateTime First, DateTime BlockedUntil)> _authFailures = new();
 
-    private static string AuthKey(string label, string id)
+    private static string AuthKey(string label)
     {
         var raw = label.StartsWith("udp:", StringComparison.OrdinalIgnoreCase) ? label[4..] : label;
-        var host = raw.Split(':')[0];
+        var host = raw;
+        if (raw.StartsWith('['))
+        {
+            var end = raw.IndexOf(']');
+            if (end > 0) host = raw[1..end];
+        }
+        else
+        {
+            var first = raw.IndexOf(':');
+            if (first > 0 && first == raw.LastIndexOf(':')) host = raw[..first];
+        }
         if (IPAddress.TryParse(host, out var address)) return address.ToString();
-        return "id:" + IdentityService.NormalizeId(id);
+        var normalized = raw.Trim().ToLowerInvariant();
+        if (normalized.Length > 128) normalized = normalized[..128];
+        return "label:" + normalized;
+    }
+
+    private void PruneAuthFailuresLocked(DateTime now)
+    {
+        if (_authFailures.Count == 0) return;
+        var expired = new List<string>();
+        foreach (var (key, state) in _authFailures)
+        {
+            if (state.BlockedUntil > now) continue;
+            if (state.BlockedUntil != default || now - state.First > AuthFailureWindow)
+                expired.Add(key);
+        }
+        foreach (var key in expired) _authFailures.Remove(key);
     }
 
     private bool IsAuthBlocked(string key)
@@ -131,8 +160,16 @@ public sealed class RemoteHost : IAsyncDisposable
         lock (_authGate)
         {
             var now = DateTime.UtcNow;
+            PruneAuthFailuresLocked(now);
             if (!_authFailures.TryGetValue(key, out var state) || now - state.First > AuthFailureWindow)
+            {
+                if (!_authFailures.ContainsKey(key) && _authFailures.Count >= MaxAuthFailureEntries)
+                {
+                    var oldest = _authFailures.OrderBy(pair => pair.Value.First).First();
+                    _authFailures.Remove(oldest.Key);
+                }
                 state = (0, now, default);
+            }
             state.Failures++;
             if (state.Failures >= MaxAuthFailures)
             {
@@ -168,7 +205,9 @@ public sealed class RemoteHost : IAsyncDisposable
     public event Action? WhiteboardCleared;
 
     /// <summary>Sesión activa (solo una a la vez) para chat del host y diagnósticos.</summary>
-    public HostSession? ActiveSession { get; private set; }
+    public HostSession? ActiveSession => Volatile.Read(ref _activeSession);
+    private HostSession? _activeSession;
+    private int _sessionBusy;
 
     /// <summary>La UI indica si la ventana principal está visible (modo de acceso «visible»).</summary>
     public Func<bool>? HostVisible { get; set; }
@@ -257,13 +296,18 @@ public sealed class RemoteHost : IAsyncDisposable
         }
     }
 
+    private static bool IsValidTunnelId(string? id) =>
+        !string.IsNullOrWhiteSpace(id) && id.Length <= 128 &&
+        !id.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+
     /// <summary>Acepta un flujo ya establecido (TCP directo o conexión emparejada por relay).</summary>
     public async Task HandleStreamAsync(Stream stream, string label, bool alreadySecured = false,
         CancellationToken outer = default)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         var sendLock = new SemaphoreSlim(1, 1);
-
+        try
+        {
         if (!alreadySecured)
         {
             using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
@@ -275,7 +319,8 @@ public sealed class RemoteHost : IAsyncDisposable
         // por eso debe ser amplia (el invitado espera hasta 120 s a que el host acepte).
         cts.CancelAfter(TimeSpan.FromSeconds(150));
 
-        var hello = await Protocol.ReceiveAsync(stream, cts.Token);
+        var hello = await Protocol.ReceiveAsync(stream, maxJson: 16 * 1024, maxBinary: 0,
+            ct: cts.Token);
         if (hello.Type != "hello")
         {
             await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "protocolo" }, ct: cts.Token);
@@ -297,7 +342,7 @@ public sealed class RemoteHost : IAsyncDisposable
             return;
         }
 
-        var authKey = AuthKey(label, hi.Id);
+        var authKey = AuthKey(label);
         if (IsAuthBlocked(authKey))
         {
             Log.Write($"Acceso: intento bloqueado desde {authKey}.");
@@ -313,7 +358,8 @@ public sealed class RemoteHost : IAsyncDisposable
             NeedTwoFactor = _config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret)
         }, ct: cts.Token);
 
-        var auth = await Protocol.ReceiveAsync(stream, cts.Token);
+        var auth = await Protocol.ReceiveAsync(stream, maxJson: 8 * 1024, maxBinary: 0,
+            ct: cts.Token);
         var ah = auth.Get<AuthInfo>() ?? new AuthInfo();
 
         var ok = true;
@@ -338,7 +384,8 @@ public sealed class RemoteHost : IAsyncDisposable
         }
 
         if (_config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret)
-            && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow))
+            && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow,
+                preventReplay: true))
         {
             var delay = RegisterAuthFailure(authKey);
             Log.Write($"Acceso: código 2FA incorrecto desde {authKey}.");
@@ -350,11 +397,21 @@ public sealed class RemoteHost : IAsyncDisposable
         ResetAuthFailures(authKey);
         cts.CancelAfter(Timeout.Infinite);
 
+        if (Interlocked.CompareExchange(ref _sessionBusy, 1, 0) != 0)
+        {
+            await Protocol.SendAsync(stream, "rejected",
+                new RejectInfo { Reason = "ya hay una sesión activa" }, ct: cts.Token);
+            return;
+        }
+        HostSession? claimedSession = null;
+        try
+        {
             var session = new HostSession(stream, sendLock)
             {
                 RemoteId = hi.Id,
                 RemoteAlias = hi.Alias
             };
+            claimedSession = session;
 
             Permissions perms;
             var trusted = ConfigStore.IsTrustedId(_config, hi.Id);
@@ -393,7 +450,7 @@ public sealed class RemoteHost : IAsyncDisposable
             }
 
             session.Permissions = perms;
-            ActiveSession = session;
+            Volatile.Write(ref _activeSession, session);
             await Protocol.SendAsync(stream, "accepted", new AcceptedInfo
             {
                 Permissions = perms,
@@ -414,18 +471,28 @@ public sealed class RemoteHost : IAsyncDisposable
             var capture = Task.Run(() => CaptureLoopAsync(stream, sendLock, session, () => monitor, sessionCts.Token), sessionCts.Token);
             _ = Task.Run(() => ClipboardLoopAsync(session, sessionCts.Token), sessionCts.Token);
 
-            var tunnels = new System.Collections.Concurrent.ConcurrentDictionary<string, TcpClient>();
+            var tunnels = new ConcurrentDictionary<string, TcpClient>();
             var reverseListeners = new Dictionary<string, TcpListener>();
+            var reverseActive = new ConcurrentDictionary<string, string>();
             ShellHost? shell = null;
 
-            async Task SendAsync(string type, object? payload, byte[]? binary = null)
+            async Task SendAsync(string type, object? payload, byte[]? binary = null,
+                CancellationToken ct = default)
             {
-                await sendLock.WaitAsync(sessionCts.Token);
-                try { await Protocol.SendAsync(stream, type, payload, binary, sessionCts.Token); }
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token, ct);
+                var token = linked.Token;
+                await sendLock.WaitAsync(token);
+                try { await Protocol.SendAsync(stream, type, payload, binary, token); }
                 finally { sendLock.Release(); }
             }
 
-            async Task PumpTunnelAsync(TcpClient target, string id, CancellationToken ct)
+            static bool TryRemoveTunnel(ConcurrentDictionary<string, TcpClient> map, string id,
+                TcpClient client) =>
+                ((ICollection<KeyValuePair<string, TcpClient>>)map).Remove(
+                    new KeyValuePair<string, TcpClient>(id, client));
+
+            async Task PumpTunnelAsync(TcpClient target, string id, CancellationToken ct,
+                string? reverseListenerId = null)
             {
                 var buffer = new byte[16 * 1024];
                 try
@@ -434,15 +501,23 @@ public sealed class RemoteHost : IAsyncDisposable
                     {
                         var read = await target.GetStream().ReadAsync(buffer, ct);
                         if (read == 0) break;
-                        await SendAsync("tunnel_data", new TunnelDataMsg { Id = id }, buffer[..read]);
+                        await SendAsync("tunnel_data", new TunnelDataMsg { Id = id }, buffer[..read], ct);
                     }
                 }
                 catch (Exception ex) { Log.Write("Túnel: " + ex.Message); }
                 finally
                 {
-                    tunnels.TryRemove(id, out _);
+                    var removed = TryRemoveTunnel(tunnels, id, target);
+                    if (reverseListenerId is not null)
+                    {
+                        ((ICollection<KeyValuePair<string, string>>)reverseActive).Remove(
+                            new KeyValuePair<string, string>(reverseListenerId, id));
+                    }
                     try { target.Dispose(); } catch { }
-                    try { await SendAsync("tunnel_closed", new TunnelIdMsg { Id = id }); } catch { }
+                    if (removed)
+                    {
+                        try { await SendAsync("tunnel_closed", new TunnelIdMsg { Id = id }); } catch { }
+                    }
                 }
             }
 
@@ -473,7 +548,7 @@ public sealed class RemoteHost : IAsyncDisposable
 
             PcmPlayer? micPlayer = null;
 
-            async Task ReverseAcceptLoopAsync(string id, TcpListener listener, CancellationToken ct)
+            async Task ReverseAcceptLoopAsync(string listenerId, TcpListener listener, CancellationToken ct)
             {
                 while (!ct.IsCancellationRequested)
                 {
@@ -481,29 +556,63 @@ public sealed class RemoteHost : IAsyncDisposable
                     try { client = await listener.AcceptTcpClientAsync(ct); }
                     catch { break; }
 
-                    if (tunnels.ContainsKey(id))
+                    var connectionId = listenerId + ":" + Guid.NewGuid().ToString("N");
+                    if (reverseActive.TryGetValue(listenerId, out var oldId) &&
+                        tunnels.TryRemove(oldId, out var oldClient))
                     {
-                        client.Dispose();
+                        try { oldClient.Dispose(); } catch { }
+                    }
+                    reverseActive[listenerId] = connectionId;
+                    tunnels[connectionId] = client;
+                    try
+                    {
+                        await SendAsync("rtunnel_conn", new TunnelIdMsg { Id = connectionId }, ct: ct);
+                    }
+                    catch
+                    {
+                        TryRemoveTunnel(tunnels, connectionId, client);
+                        ((ICollection<KeyValuePair<string, string>>)reverseActive).Remove(
+                            new KeyValuePair<string, string>(listenerId, connectionId));
+                        try { client.Dispose(); } catch { }
                         continue;
                     }
-
-                    tunnels[id] = client;
-                    await SendAsync("rtunnel_conn", new TunnelIdMsg { Id = id });
-                    _ = Task.Run(() => PumpTunnelAsync(client, id, ct), ct);
+                    _ = Task.Run(() => PumpTunnelAsync(client, connectionId, ct, listenerId), ct);
                 }
             }
 
             FileStream? incoming = null;
             string? incomingName = null;
             string? incomingPath = null;
+            long incomingTotal = 0;
+            long incomingTransferred = 0;
             var incomingClipboard = false;
             var incomingPrint = false;
+            var fileSendGate = new SemaphoreSlim(1, 1);
+            CancellationTokenSource? fileGetCts = null;
+            const int maxFileChunk = 4 * 1024 * 1024;
+
+            void ClearIncoming(bool deletePartial)
+            {
+                var path = incomingPath;
+                try { incoming?.Dispose(); } catch { }
+                incoming = null;
+                if (deletePartial && path is not null)
+                {
+                    try { if (File.Exists(path)) File.Delete(path); } catch { }
+                }
+                incomingName = null;
+                incomingPath = null;
+                incomingTotal = 0;
+                incomingTransferred = 0;
+                incomingClipboard = false;
+                incomingPrint = false;
+            }
 
             try
             {
                 while (!sessionCts.IsCancellationRequested)
                 {
-                    var env = await Protocol.ReceiveAsync(stream, sessionCts.Token);
+                    var env = await Protocol.ReceiveAsync(stream, ct: sessionCts.Token);
                     switch (env.Type)
                     {
                         case "input":
@@ -561,118 +670,246 @@ public sealed class RemoteHost : IAsyncDisposable
                             if (cursor is not null) session.DrawCursor = cursor.Visible;
                             break;
                         case "file_start":
-                            var start = env.Get<FileStartDto>();
-                            if (start is not null && perms.FileManager)
-                            {
-                                try
-                                {
-                                    incoming?.Dispose();
-                                    var dir = string.IsNullOrWhiteSpace(_config.DownloadDirectory)
-                                        ? Path.Combine(
-                                            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                                            "Downloads", "MiDesk")
-                                        : _config.DownloadDirectory;
-                                    Directory.CreateDirectory(dir);
-                                    incomingPath = FileNames.UniquePath(dir, start.Name);
-                                    incomingName = Path.GetFileName(incomingPath);
-                                    incomingClipboard = start.Clipboard;
-                                    incomingPrint = start.Print;
-                                    incoming = new FileStream(incomingPath,
-                                        FileMode.Create, FileAccess.Write, FileShare.None);
-                                }
-                                catch (Exception ex)
-                                {
-                                    Log.Write("Archivo entrante: " + ex.Message);
-                                    incoming = null;
-                                }
-                            }
-                            break;
-                        case "file_chunk":
-                            if (incoming is not null && env.Binary is { Length: > 0 })
-                            {
-                                var chunkInfo = env.Get<FileChunkDto>();
-                                if (chunkInfo is not null && chunkInfo.Offset >= 0)
-                                {
-                                    incoming.Position = chunkInfo.Offset;
-                                    await incoming.WriteAsync(env.Binary, sessionCts.Token);
-                                }
-                            }
-                            break;
-                        case "file_cancel":
-                            if (incoming is not null)
-                            {
-                                var partial = incomingPath;
-                                incoming.Dispose();
-                                incoming = null;
-                                try { if (partial is not null && File.Exists(partial)) File.Delete(partial); } catch { }
-                                incomingClipboard = false;
-                                incomingPrint = false;
-                                incomingName = null;
-                                incomingPath = null;
-                            }
-                            break;
-                        case "file_end":
-                            if (incoming is not null)
-                            {
-                                var path = incomingPath ?? Path.Combine(
-                                    string.IsNullOrWhiteSpace(_config.DownloadDirectory)
-                                        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MiDesk")
-                                        : _config.DownloadDirectory,
-                                    incomingName ?? "archivo");
-                                await incoming.FlushAsync(sessionCts.Token);
-                                incoming.Dispose();
-                                incoming = null;
-                                incomingPath = null;
-                                incomingName = null;
-                                session.RaiseChat($"[Archivo recibido: {path}]");
-                                session.RaiseFiles(path, incomingClipboard);
-                                FilesReceived?.Invoke(path, incomingClipboard);
-                                incomingClipboard = false;
-
-                                if (incomingPrint)
-                                {
-                                    if (perms.Print)
-                                    {
-                                        PrintRequested?.Invoke(path);
-                                        if (_config.ApplyPrint)
-                                        {
-                                            var printResult = SystemActions.Print(path);
-                                            session.RaiseChat("[Impresión] " + printResult.Message);
-                                        }
-                                    }
-                                    incomingPrint = false;
-                                }
-                            }
-                            break;
-                        case "file_get":
                         {
-                            var request = env.Get<FileRequestDto>();
-                            if (request is null || !perms.FileManager || !File.Exists(request.Path)) break;
-
+                            var start = env.Get<FileStartDto>();
+                            if (start is null) break;
+                            ClearIncoming(true);
+                            if (!perms.FileManager)
+                            {
+                                await SendAsync("file_error",
+                                    new RejectInfo { Reason = "permiso de archivos no concedido" });
+                                break;
+                            }
                             try
                             {
-                                var info = new FileInfo(request.Path);
-                                await SendAsync("file_start", new FileStartDto
-                                {
-                                    Name = info.Name,
-                                    Size = info.Length
-                                });
-
-                                await using var file = File.OpenRead(request.Path);
-                                var buffer = new byte[512 * 1024];
-                                long offset = 0;
-                                int read;
-                                while ((read = await file.ReadAsync(buffer, sessionCts.Token)) > 0)
-                                {
-                                    await SendAsync("file_chunk", new FileChunkDto { Offset = offset }, buffer[..read]);
-                                    offset += read;
-                                }
-                                await SendAsync("file_end", new { });
+                                if (start.Size < 0)
+                                    throw new InvalidDataException("tamaño de archivo no válido");
+                                var dir = string.IsNullOrWhiteSpace(_config.DownloadDirectory)
+                                    ? Path.Combine(
+                                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                                        "Downloads", "MiDesk")
+                                    : _config.DownloadDirectory;
+                                Directory.CreateDirectory(dir);
+                                var incomingStream = FileNames.OpenUnique(dir, start.Name, out var path);
+                                incoming = incomingStream;
+                                incomingPath = path;
+                                incomingName = Path.GetFileName(path);
+                                incomingTotal = start.Size;
+                                incomingTransferred = 0;
+                                incomingClipboard = start.Clipboard;
+                                incomingPrint = start.Print;
                             }
                             catch (Exception ex)
                             {
-                                Log.Write("Envío de archivo al invitado: " + ex.Message);
+                                Log.Write("Archivo entrante: " + ex.Message);
+                                ClearIncoming(true);
+                                try
+                                {
+                                    await SendAsync("file_error",
+                                        new RejectInfo { Reason = ex.Message });
+                                }
+                                catch { }
                             }
+                            break;
+                        }
+                        case "file_chunk":
+                        {
+                            if (incoming is null || env.Binary is not { Length: > 0 }) break;
+                            var activeFile = incoming;
+                            var chunkInfo = env.Get<FileChunkDto>();
+                            if (chunkInfo is null) break;
+                            var length = env.Binary.Length;
+                            var invalid = chunkInfo.Offset < 0 || length > maxFileChunk ||
+                                          chunkInfo.Offset != incomingTransferred ||
+                                          (incomingTotal >= 0 && chunkInfo.Offset > incomingTotal - length);
+                            if (invalid)
+                            {
+                                Log.Write("Archivo entrante: fragmento con desplazamiento o tamaño no válido.");
+                                ClearIncoming(true);
+                                try
+                                {
+                                    await SendAsync("file_error",
+                                        new RejectInfo { Reason = "fragmento no válido" });
+                                }
+                                catch { }
+                                break;
+                            }
+                            try
+                            {
+                                activeFile.Position = chunkInfo.Offset;
+                                await activeFile.WriteAsync(env.Binary, sessionCts.Token);
+                                incomingTransferred += length;
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex)
+                            {
+                                Log.Write("Archivo entrante: " + ex.Message);
+                                ClearIncoming(true);
+                                try
+                                {
+                                    await SendAsync("file_error",
+                                        new RejectInfo { Reason = ex.Message });
+                                }
+                                catch { }
+                            }
+                            break;
+                        }
+                        case "file_cancel":
+                        {
+                            ClearIncoming(true);
+                            try { fileGetCts?.Cancel(); } catch { }
+                            break;
+                        }
+                        case "file_end":
+                        {
+                            if (incoming is null) break;
+                            var activeIncoming = incoming;
+                            var path = incomingPath ?? Path.Combine(
+                                string.IsNullOrWhiteSpace(_config.DownloadDirectory)
+                                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MiDesk")
+                                    : _config.DownloadDirectory,
+                                incomingName ?? "archivo");
+                            if (incomingTransferred != incomingTotal)
+                            {
+                                Log.Write("Archivo entrante: tamaño incompleto.");
+                                ClearIncoming(true);
+                                try
+                                {
+                                    await SendAsync("file_error",
+                                        new RejectInfo { Reason = "tamaño incompleto" });
+                                }
+                                catch { }
+                                break;
+                            }
+                            try
+                            {
+                                await activeIncoming.FlushAsync(sessionCts.Token);
+                                activeIncoming.Dispose();
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex)
+                            {
+                                Log.Write("Archivo entrante: " + ex.Message);
+                                ClearIncoming(true);
+                                try
+                                {
+                                    await SendAsync("file_error",
+                                        new RejectInfo { Reason = ex.Message });
+                                }
+                                catch { }
+                                break;
+                            }
+                            var clipboard = incomingClipboard;
+                            var print = incomingPrint;
+                            incoming = null;
+                            incomingPath = null;
+                            incomingName = null;
+                            incomingTotal = 0;
+                            incomingTransferred = 0;
+                            incomingClipboard = false;
+                            incomingPrint = false;
+                            session.RaiseChat($"[Archivo recibido: {path}]");
+                            session.RaiseFiles(path, clipboard);
+                            FilesReceived?.Invoke(path, clipboard);
+
+                            if (print)
+                            {
+                                if (perms.Print)
+                                {
+                                    PrintRequested?.Invoke(path);
+                                    if (_config.ApplyPrint)
+                                    {
+                                        var printResult = SystemActions.Print(path);
+                                        session.RaiseChat("[Impresión] " + printResult.Message);
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                        case "file_get":
+                        {
+                            var request = env.Get<FileRequestDto>();
+                            if (request is null || string.IsNullOrWhiteSpace(request.Path))
+                            {
+                                await SendAsync("file_error",
+                                    new RejectInfo { Reason = "solicitud de archivo no válida" });
+                                break;
+                            }
+                            var requestPath = request.Path;
+                            if (!perms.FileManager)
+                            {
+                                await SendAsync("file_error",
+                                    new RejectInfo { Reason = "permiso de archivos no concedido" });
+                                break;
+                            }
+                            if (!File.Exists(requestPath))
+                            {
+                                await SendAsync("file_error",
+                                    new RejectInfo { Reason = "archivo no encontrado" });
+                                break;
+                            }
+
+                            var getCts = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token);
+                            var previousGet = Interlocked.Exchange(ref fileGetCts, getCts);
+                            try { previousGet?.Cancel(); } catch { }
+                            _ = Task.Run(async () =>
+                            {
+                                var token = getCts.Token;
+                                var started = false;
+                                var acquired = false;
+                                try
+                                {
+                                    await fileSendGate.WaitAsync(token);
+                                    acquired = true;
+                                    var info = new FileInfo(requestPath);
+                                    await using var file = new FileStream(requestPath, FileMode.Open,
+                                        FileAccess.Read, FileShare.Read);
+                                    await SendAsync("file_start", new FileStartDto
+                                    {
+                                        Name = info.Name,
+                                        Size = info.Length
+                                    }, ct: token);
+                                    started = true;
+                                    var buffer = new byte[512 * 1024];
+                                    long offset = 0;
+                                    int read;
+                                    while ((read = await file.ReadAsync(buffer, token)) > 0)
+                                    {
+                                        await SendAsync("file_chunk",
+                                            new FileChunkDto { Offset = offset }, buffer[..read], token);
+                                        offset += read;
+                                    }
+                                    if (offset != info.Length)
+                                        throw new IOException("El archivo cambió durante el envío.");
+                                    await SendAsync("file_end", new { }, ct: token);
+                                }
+                                catch (OperationCanceledException)
+                                {
+                                    if (started)
+                                    {
+                                        try { await SendAsync("file_cancel", new { }); } catch { }
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.Write("Envío de archivo al invitado: " + ex.Message);
+                                    try
+                                    {
+                                        if (started)
+                                            await SendAsync("file_cancel", new { });
+                                        else
+                                            await SendAsync("file_error",
+                                                new RejectInfo { Reason = ex.Message });
+                                    }
+                                    catch { }
+                                }
+                                finally
+                                {
+                                    if (acquired) fileSendGate.Release();
+                                    Interlocked.CompareExchange(ref fileGetCts, null, getCts);
+                                    getCts.Dispose();
+                                }
+                            }, CancellationToken.None);
                             break;
                         }
                         case "audio_start":
@@ -764,20 +1001,70 @@ public sealed class RemoteHost : IAsyncDisposable
                         case "rtunnel_start":
                         {
                             var request = env.Get<ReverseTunnelStartMsg>();
-                            if (request is null || !perms.TcpTunnel || reverseListeners.ContainsKey(request.Id))
+                            if (request is null) break;
+                            if (!IsValidTunnelId(request.Id))
+                            {
+                                await SendAsync("rtunnel_error", new ReverseTunnelErrorMsg
+                                {
+                                    Id = request.Id ?? "",
+                                    Message = "id de túnel no válido"
+                                });
                                 break;
+                            }
+                            if (!perms.TcpTunnel)
+                            {
+                                await SendAsync("rtunnel_error", new ReverseTunnelErrorMsg
+                                {
+                                    Id = request.Id,
+                                    Message = "permiso de túnel TCP no concedido"
+                                });
+                                break;
+                            }
+                            if (reverseListeners.ContainsKey(request.Id) || tunnels.ContainsKey(request.Id) ||
+                                reverseActive.ContainsKey(request.Id))
+                            {
+                                await SendAsync("rtunnel_error", new ReverseTunnelErrorMsg
+                                {
+                                    Id = request.Id,
+                                    Message = "id de túnel duplicado"
+                                });
+                                break;
+                            }
+                            if (request.ListenPort is < 1 or > 65535)
+                            {
+                                await SendAsync("rtunnel_error", new ReverseTunnelErrorMsg
+                                {
+                                    Id = request.Id,
+                                    Message = "puerto no válido"
+                                });
+                                break;
+                            }
 
+                            TcpListener? listener = null;
                             try
                             {
-                                var listener = new TcpListener(IPAddress.Loopback, request.ListenPort);
-                                listener.Start();
-                                reverseListeners[request.Id] = listener;
-                                _ = Task.Run(() => ReverseAcceptLoopAsync(request.Id, listener, sessionCts.Token),
+                                var newListener = new TcpListener(IPAddress.Loopback, request.ListenPort);
+                                listener = newListener;
+                                try { newListener.Start(); }
+                                catch
+                                {
+                                    try { newListener.Stop(); } catch { }
+                                    throw;
+                                }
+                                reverseListeners[request.Id] = newListener;
+                                _ = Task.Run(() => ReverseAcceptLoopAsync(request.Id, newListener, sessionCts.Token),
                                     sessionCts.Token);
                                 await SendAsync("rtunnel_ok", new TunnelIdMsg { Id = request.Id });
                             }
                             catch (Exception ex)
                             {
+                                if (listener is not null)
+                                {
+                                    if (reverseListeners.TryGetValue(request.Id, out var current) &&
+                                        ReferenceEquals(current, listener))
+                                        reverseListeners.Remove(request.Id);
+                                    try { listener.Stop(); } catch { }
+                                }
                                 await SendAsync("rtunnel_error", new ReverseTunnelErrorMsg
                                 {
                                     Id = request.Id,
@@ -789,14 +1076,24 @@ public sealed class RemoteHost : IAsyncDisposable
                         case "rtunnel_stop":
                         {
                             var stop = env.Get<TunnelIdMsg>();
-                            if (stop is null) break;
+                            if (stop is null || !IsValidTunnelId(stop.Id)) break;
                             if (reverseListeners.Remove(stop.Id, out var listener))
                             {
                                 try { listener.Stop(); } catch { }
                             }
-                            if (tunnels.TryRemove(stop.Id, out var client))
+                            reverseActive.TryRemove(stop.Id, out _);
+                            // Cierra cualquier conexión activa asociada al túnel inverso.
+                            if (tunnels.TryRemove(stop.Id, out var legacyClient))
                             {
-                                try { client.Dispose(); } catch { }
+                                try { legacyClient.Dispose(); } catch { }
+                            }
+                            foreach (var pair in tunnels.ToArray())
+                            {
+                                if (!pair.Key.StartsWith(stop.Id + ":", StringComparison.Ordinal)) continue;
+                                if (tunnels.TryRemove(pair.Key, out var client))
+                                {
+                                    try { client.Dispose(); } catch { }
+                                }
                             }
                             break;
                         }
@@ -849,7 +1146,8 @@ public sealed class RemoteHost : IAsyncDisposable
                         case "tunnel_open":
                         {
                             var open = env.Get<TunnelOpenMsg>();
-                            if (open is null || string.IsNullOrWhiteSpace(open.Host) || open.Port is < 1 or > 65535)
+                            if (open is null || !IsValidTunnelId(open.Id) ||
+                                string.IsNullOrWhiteSpace(open.Host) || open.Port is < 1 or > 65535)
                             {
                                 await SendAsync("tunnel_error",
                                     new TunnelErrorMsg { Id = open?.Id ?? "", Message = "parámetros no válidos" });
@@ -861,22 +1159,47 @@ public sealed class RemoteHost : IAsyncDisposable
                                     new TunnelErrorMsg { Id = open.Id, Message = "permiso de túnel TCP no concedido" });
                                 break;
                             }
+                            if (tunnels.ContainsKey(open.Id) || reverseListeners.ContainsKey(open.Id) ||
+                                reverseActive.ContainsKey(open.Id))
+                            {
+                                await SendAsync("tunnel_error",
+                                    new TunnelErrorMsg { Id = open.Id, Message = "id de túnel duplicado" });
+                                break;
+                            }
+                            var tunnelId = open.Id;
+                            var tunnelHost = open.Host;
+                            var tunnelPort = open.Port;
                             _ = Task.Run(async () =>
                             {
+                                TcpClient? target = null;
                                 try
                                 {
                                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token);
                                     timeout.CancelAfter(TimeSpan.FromSeconds(8));
-                                    var target = new TcpClient();
-                                    await target.ConnectAsync(open.Host, open.Port, timeout.Token);
-                                    tunnels[open.Id] = target;
-                                    await SendAsync("tunnel_ok", new TunnelIdMsg { Id = open.Id });
-                                    _ = Task.Run(() => PumpTunnelAsync(target, open.Id, sessionCts.Token), sessionCts.Token);
+                                    var client = new TcpClient();
+                                    target = client;
+                                    await client.ConnectAsync(tunnelHost, tunnelPort, timeout.Token);
+                                    if (!tunnels.TryAdd(tunnelId, client))
+                                    {
+                                        client.Dispose();
+                                        target = null;
+                                        await SendAsync("tunnel_error",
+                                            new TunnelErrorMsg { Id = tunnelId, Message = "id de túnel duplicado" });
+                                        return;
+                                    }
+                                    await SendAsync("tunnel_ok", new TunnelIdMsg { Id = tunnelId });
+                                    _ = Task.Run(() => PumpTunnelAsync(client, tunnelId, sessionCts.Token),
+                                        sessionCts.Token);
                                 }
                                 catch (Exception ex)
                                 {
-                                    await SendAsync("tunnel_error",
-                                        new TunnelErrorMsg { Id = open.Id, Message = ex.Message });
+                                    try { target?.Dispose(); } catch { }
+                                    try
+                                    {
+                                        await SendAsync("tunnel_error",
+                                            new TunnelErrorMsg { Id = tunnelId, Message = ex.Message });
+                                    }
+                                    catch { }
                                 }
                             }, sessionCts.Token);
                             break;
@@ -884,7 +1207,7 @@ public sealed class RemoteHost : IAsyncDisposable
                         case "tunnel_data":
                         {
                             var data = env.Get<TunnelDataMsg>();
-                            if (data is not null && env.Binary is { Length: > 0 }
+                            if (data is not null && IsValidTunnelId(data.Id) && env.Binary is { Length: > 0 }
                                 && tunnels.TryGetValue(data.Id, out var target))
                             {
                                 try { await target.GetStream().WriteAsync(env.Binary, sessionCts.Token); }
@@ -895,7 +1218,8 @@ public sealed class RemoteHost : IAsyncDisposable
                         case "tunnel_close":
                         {
                             var close = env.Get<TunnelIdMsg>();
-                            if (close is not null && tunnels.TryRemove(close.Id, out var target))
+                            if (close is not null && IsValidTunnelId(close.Id) &&
+                                tunnels.TryRemove(close.Id, out var target))
                             {
                                 try { target.Dispose(); } catch { }
                                 await SendAsync("tunnel_closed", new TunnelIdMsg { Id = close.Id });
@@ -945,12 +1269,9 @@ public sealed class RemoteHost : IAsyncDisposable
             finally
             {
                 sessionCts.Cancel();
+                try { fileGetCts?.Cancel(); } catch { }
                 try { await capture; } catch { }
-                try { incoming?.Dispose(); } catch { }
-                if (incoming is not null && incomingPath is not null)
-                {
-                    try { if (File.Exists(incomingPath)) File.Delete(incomingPath); } catch { }
-                }
+                ClearIncoming(true);
                 try { audio?.Dispose(); } catch { }
                 try { micPlayer?.Dispose(); } catch { }
                 micPlayer = null;
@@ -961,15 +1282,29 @@ public sealed class RemoteHost : IAsyncDisposable
                     try { tunnel.Dispose(); } catch { }
                 }
                 tunnels.Clear();
+                reverseActive.Clear();
                 foreach (var listener in reverseListeners.Values)
                 {
                     try { listener.Stop(); } catch { }
                 }
                 reverseListeners.Clear();
+                try { InputInjector.ReleaseAll(); } catch { }
                 session.RaiseClosed();
-                if (ReferenceEquals(ActiveSession, session)) ActiveSession = null;
+                Interlocked.CompareExchange(ref _activeSession, null, session);
                 SessionClosed?.Invoke();
             }
+        }
+        finally
+        {
+            if (claimedSession is not null)
+                Interlocked.CompareExchange(ref _activeSession, null, claimedSession);
+            Interlocked.Exchange(ref _sessionBusy, 0);
+        }
+        }
+        finally
+        {
+            try { await stream.DisposeAsync(); } catch { }
+        }
     }
 
     /// <summary>Envía al invitado los cambios del portapapeles del host (sentido inverso).</summary>
@@ -1069,6 +1404,7 @@ public sealed class RemoteHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        try { ActiveSession?.Close(); } catch { }
         _cts?.Cancel();
         _listener?.Stop();
         if (_udpListener is not null) { try { await _udpListener.DisposeAsync(); } catch { } }

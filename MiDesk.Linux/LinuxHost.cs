@@ -210,7 +210,7 @@ public sealed class LinuxHost : IAsyncDisposable
             }
 
             cts.CancelAfter(TimeSpan.FromSeconds(150));
-            var hello = await Protocol.ReceiveAsync(stream, cts.Token);
+            var hello = await Protocol.ReceiveAsync(stream, ct: cts.Token);
             if (hello.Type != "hello")
             {
                 await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "protocolo" }, ct: cts.Token);
@@ -243,7 +243,7 @@ public sealed class LinuxHost : IAsyncDisposable
                 NeedTwoFactor = need2fa
             }, ct: cts.Token);
 
-            var auth = await Protocol.ReceiveAsync(stream, cts.Token);
+            var auth = await Protocol.ReceiveAsync(stream, ct: cts.Token);
             var ah = auth.Get<AuthInfo>() ?? new AuthInfo();
             var ok = true;
             if (needPassword)
@@ -530,7 +530,7 @@ public sealed class LinuxHost : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                var env = await Protocol.ReceiveAsync(stream, ct);
+                var env = await Protocol.ReceiveAsync(stream, ct: ct);
                 switch (env.Type)
                 {
                     case "input":

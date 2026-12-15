@@ -32,20 +32,47 @@ public static class TotpService
         return value.ToString(new string('0', Digits));
     }
 
-    public static bool Verify(string secret, string code, DateTime utc, int window = 1)
+    private static readonly object ReplayGate = new();
+    private static readonly Dictionary<string, long> UsedSteps = new();
+
+    public static bool Verify(string secret, string code, DateTime utc, int window = 1,
+        bool preventReplay = false)
     {
-        var digits = new string((code ?? "").Where(char.IsDigit).ToArray());
+        var digits = new string((code ?? "").Where(c => c is >= '0' and <= '9').ToArray());
         if (string.IsNullOrEmpty(secret) || digits.Length != Digits) return false;
 
         for (var offset = -window; offset <= window; offset++)
         {
-            var expected = Compute(secret, utc.AddSeconds(offset * StepSeconds));
-            if (CryptographicOperations.FixedTimeEquals(
+            var candidateTime = utc.AddSeconds(offset * StepSeconds);
+            var expected = Compute(secret, candidateTime);
+            if (!CryptographicOperations.FixedTimeEquals(
                     System.Text.Encoding.ASCII.GetBytes(expected),
                     System.Text.Encoding.ASCII.GetBytes(digits)))
-                return true;
+                continue;
+            if (!preventReplay) return true;
+            var step = (long)(candidateTime.ToUniversalTime() - DateTime.UnixEpoch).TotalSeconds / StepSeconds;
+            return TryConsumeReplay(secret, step, utc);
         }
         return false;
+    }
+
+    private static bool TryConsumeReplay(string secret, long step, DateTime now)
+    {
+        lock (ReplayGate)
+        {
+            if (UsedSteps.Count > 2048)
+            {
+                var cutoff = (long)(now.ToUniversalTime() - DateTime.UnixEpoch).TotalSeconds / StepSeconds - 10;
+                foreach (var expiredKey in UsedSteps.Where(pair => pair.Value < cutoff)
+                             .Select(pair => pair.Key).ToList())
+                    UsedSteps.Remove(expiredKey);
+            }
+            var hash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret));
+            var replayKey = Convert.ToHexString(hash) + ":" + step;
+            if (UsedSteps.ContainsKey(replayKey)) return false;
+            UsedSteps[replayKey] = step;
+            return true;
+        }
     }
 
     private static string ToBase32(byte[] data)

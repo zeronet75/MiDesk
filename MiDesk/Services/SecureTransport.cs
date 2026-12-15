@@ -97,12 +97,20 @@ public static class SecureTransport
     public static async Task<SslStream> ServerAsync(Stream inner, CancellationToken ct = default)
     {
         var ssl = new SslStream(inner, false);
-        await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+        try
         {
-            ServerCertificate = Certificate,
-            EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
-        }, ct);
-        return ssl;
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = Certificate,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+            }, ct);
+            return ssl;
+        }
+        catch
+        {
+            ssl.Dispose();
+            throw;
+        }
     }
 
     /// <summary>

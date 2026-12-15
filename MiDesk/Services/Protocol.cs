@@ -31,13 +31,19 @@ public static class Protocol
         await s.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<Envelope> ReceiveAsync(Stream s, CancellationToken ct = default)
+    public const int DefaultMaxJson = 4_000_000;
+    public const int DefaultMaxBinary = 64_000_000;
+
+    public static async Task<Envelope> ReceiveAsync(Stream s, int maxJson = DefaultMaxJson,
+        int maxBinary = DefaultMaxBinary, CancellationToken ct = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxJson);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBinary);
         var header = new byte[8];
         await s.ReadExactlyAsync(header, ct).ConfigureAwait(false);
         var hl = BitConverter.ToInt32(header, 0);
         var bl = BitConverter.ToInt32(header, 4);
-        if (hl < 0 || hl > 4_000_000 || bl < 0 || bl > 64_000_000)
+        if (hl < 0 || hl > maxJson || bl < 0 || bl > maxBinary)
             throw new InvalidDataException("trama inválida");
         var json = new byte[hl];
         await s.ReadExactlyAsync(json, ct).ConfigureAwait(false);
@@ -80,8 +86,16 @@ public static class NetUtil
         await s.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<string> ReadLineAsync(Stream s, CancellationToken ct = default)
+    public const int DefaultMaxLineLength = 4096;
+
+    /// <summary>
+    /// Lee una línea terminada en LF sin consumir bytes posteriores (importante cuando
+    /// después hay datos binarios/TLS en el mismo flujo). El límite es configurable.
+    /// </summary>
+    public static async Task<string> ReadLineAsync(Stream s, int maxLength = DefaultMaxLineLength,
+        CancellationToken ct = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLength);
         var sb = new System.Text.StringBuilder();
         var one = new byte[1];
         while (true)
@@ -90,7 +104,7 @@ public static class NetUtil
             if (n == 0) throw new EndOfStreamException();
             if (one[0] == (byte)'\n') break;
             if (one[0] != (byte)'\r') sb.Append((char)one[0]);
-            if (sb.Length > 4096) throw new InvalidDataException("línea demasiado larga");
+            if (sb.Length > maxLength) throw new InvalidDataException("línea demasiado larga");
         }
         return sb.ToString();
     }

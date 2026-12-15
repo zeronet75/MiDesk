@@ -51,7 +51,7 @@ public static class StunClient
                 var response = await udp.ReceiveAsync(timeout.Token);
                 if (!TryParse(response.Buffer, transaction, out var result)) continue;
                 var local = (IPEndPoint)udp.Client.LocalEndPoint!;
-                return result with { LocalIp = local.Address.ToString(), LocalPort = local.Port };
+                return result with { LocalIp = LocalAddress(local.Address), LocalPort = local.Port };
             }
             catch (OperationCanceledException)
             {
@@ -97,7 +97,7 @@ public static class StunClient
                 Buffer.BlockCopy(buffer, 0, slice, 0, response.ReceivedBytes);
                 if (!TryParse(slice, transaction, out var result)) continue;
                 var local = (IPEndPoint)udp.LocalEndPoint!;
-                return result with { LocalIp = local.Address.ToString(), LocalPort = local.Port };
+                return result with { LocalIp = LocalAddress(local.Address), LocalPort = local.Port };
             }
             catch (OperationCanceledException)
             {
@@ -110,6 +110,16 @@ public static class StunClient
         }
 
         return null;
+    }
+
+    private static string LocalAddress(IPAddress address)
+    {
+        if (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
+        {
+            var local = NetUtil.LocalIPv4();
+            return string.IsNullOrWhiteSpace(local) || local == "0.0.0.0" ? "127.0.0.1" : local;
+        }
+        return address.ToString();
     }
 
     internal static byte[] BuildRequest(byte[] transaction)
@@ -187,9 +197,14 @@ public static class NatTypeDetector
     {
         var bytes = ip.GetAddressBytes();
         if (bytes.Length != 4) return false;
-        return bytes[0] == 10 ||
+        return bytes[0] == 0 ||
+               bytes[0] == 10 ||
+               bytes[0] == 127 ||
+               (bytes[0] == 169 && bytes[1] == 254) ||
                (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) ||
                (bytes[0] == 192 && bytes[1] == 168) ||
-               (bytes[0] == 100 && bytes[1] is >= 64 and <= 127);
+               (bytes[0] == 100 && bytes[1] is >= 64 and <= 127) ||
+               (bytes[0] == 198 && bytes[1] is 18 or 19) ||
+               bytes[0] >= 224;
     }
 }

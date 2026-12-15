@@ -17,6 +17,10 @@ public sealed class RelayClient : IAsyncDisposable
     private Stream? _control;
     private int _status;
     private int _failures;
+    private const int ControlLineLimit = 16 * 1024;
+    private const int NewsLineLimit = 700 * 1024;
+    private const int MaxEncodedAlias = 800;
+    private const int MaxEncodedText = 8192;
 
     public int UdpLocalPort { get; private set; }
     public int UdpPublicPort { get; private set; }
@@ -94,7 +98,7 @@ public sealed class RelayClient : IAsyncDisposable
 
                 while (!ct.IsCancellationRequested)
                 {
-                    var line = await NetUtil.ReadLineAsync(s, ct);
+                    var line = await NetUtil.ReadLineAsync(s, ControlLineLimit, ct);
                     var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     if (parts.Length == 2 && parts[0] == "RING")
                         _ = Task.Run(() => AcceptRingAsync(parts[1], ct), ct);
@@ -102,6 +106,7 @@ public sealed class RelayClient : IAsyncDisposable
                     {
                         var fromId = parts[1];
                         if (fromId.Length is 0 or > 64) continue;
+                        if (parts[2].Length > MaxEncodedAlias || parts[3].Length > MaxEncodedText) continue;
                         var invitation = new Invitation
                         {
                             FromId = fromId,
@@ -170,14 +175,18 @@ public sealed class RelayClient : IAsyncDisposable
 
     private async Task AcceptRingAsync(string token, CancellationToken ct)
     {
+        Stream? stream = null;
         try
         {
-            var stream = await ProxyService.ConnectAsync(Host, Port, _config, ct);
+            stream = await ProxyService.ConnectAsync(Host, Port, _config, ct);
             await NetUtil.WriteLineAsync(stream, $"PAIR {token}", ct);
             await _onIncoming(stream, "relay:" + token);
-            stream.Dispose();
         }
         catch (Exception ex) { Log.Write("Relay RING: " + ex.Message); }
+        finally
+        {
+            try { stream?.Dispose(); } catch { }
+        }
     }
 
     /// <summary>
@@ -188,9 +197,9 @@ public sealed class RelayClient : IAsyncDisposable
     {
         if (!Enabled) return null;
 
-        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
+        using var signal = new BufferedStream(await ProxyService.ConnectAsync(Host, Port, _config, ct), 8192);
         await NetUtil.WriteLineAsync(signal, $"CANDIDATES {id}", ct);
-        var line = await NetUtil.ReadLineAsync(signal, ct);
+        var line = await NetUtil.ReadLineAsync(signal, ControlLineLimit, ct);
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 4 || parts[0] != "CANDIDATES") return null;
 
@@ -217,9 +226,9 @@ public sealed class RelayClient : IAsyncDisposable
     /// </summary>
     public async Task<(Stream Stream, string Fingerprint)> ConnectAsync(string id, CancellationToken ct)
     {
-        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
+        using var signal = new BufferedStream(await ProxyService.ConnectAsync(Host, Port, _config, ct), 8192);
         await NetUtil.WriteLineAsync(signal, $"CONNECT {id}", ct);
-        var line = await NetUtil.ReadLineAsync(signal, ct);
+        var line = await NetUtil.ReadLineAsync(signal, ControlLineLimit, ct);
 
         if (!line.StartsWith("PAIRED ", StringComparison.Ordinal))
             throw new InvalidOperationException(line == "OFFLINE"
@@ -227,14 +236,24 @@ public sealed class RelayClient : IAsyncDisposable
                 : "Relay: " + line);
 
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var token = parts[1];
+        var token = parts.Length >= 2 ? parts[1] : "";
         var fingerprint = parts.Length >= 3 ? parts[2] : "";
+        if (token.Length is 0 or > 128)
+            throw new InvalidOperationException("El relay no devolvió un token válido.");
         if (!SecureTransport.IsValidFingerprint(fingerprint))
             throw new InvalidOperationException("El relay no publicó una huella de certificado válida.");
 
         var data = await ProxyService.ConnectAsync(Host, Port, _config, ct);
-        await NetUtil.WriteLineAsync(data, $"PAIR {token}", ct);
-        return (data, fingerprint);
+        try
+        {
+            await NetUtil.WriteLineAsync(data, $"PAIR {token}", ct);
+            return (data, fingerprint);
+        }
+        catch
+        {
+            try { await data.DisposeAsync(); } catch { }
+            throw;
+        }
     }
 
     /// <summary>
@@ -245,12 +264,27 @@ public sealed class RelayClient : IAsyncDisposable
         string text, CancellationToken ct)
     {
         if (!Enabled) return false;
+        if (!IsSafeId(fromId) || !IsSafeId(toId)) return false;
+        var aliasField = EncodeField(fromAlias);
+        var textField = EncodeField(text);
+        if (aliasField.Length > MaxEncodedAlias || textField.Length > MaxEncodedText) return false;
 
-        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
+        using var signal = new BufferedStream(await ProxyService.ConnectAsync(Host, Port, _config, ct), 8192);
         await NetUtil.WriteLineAsync(signal,
-            $"INVITE {fromId} {toId} {EncodeField(fromAlias)} {EncodeField(text)}", ct);
-        var line = await NetUtil.ReadLineAsync(signal, ct);
+            $"INVITE {fromId} {toId} {aliasField} {textField}", ct);
+        var line = await NetUtil.ReadLineAsync(signal, ControlLineLimit, ct);
         return line.Trim() == "SENT";
+    }
+
+    private static bool IsSafeId(string? id)
+    {
+        if (string.IsNullOrEmpty(id) || id.Length > 64 || id is "." or "..") return false;
+        foreach (var c in id)
+        {
+            var ok = c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_' or '.';
+            if (!ok) return false;
+        }
+        return true;
     }
 
     /// <summary>Pide el fichero de noticias del relay (JSON) o null si no respondió.</summary>
@@ -258,9 +292,17 @@ public sealed class RelayClient : IAsyncDisposable
     {
         if (!Enabled) return null;
 
-        using var signal = await ProxyService.ConnectAsync(Host, Port, _config, ct);
+        using var signal = new BufferedStream(await ProxyService.ConnectAsync(Host, Port, _config, ct), 8192);
         await NetUtil.WriteLineAsync(signal, "NEWS", ct);
-        var line = await NetUtil.ReadLineAsync(signal, ct);
+        string line;
+        try
+        {
+            line = await NetUtil.ReadLineAsync(signal, NewsLineLimit, ct);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
         if (!line.StartsWith("NEWS ", StringComparison.Ordinal)) return null;
 
         var payload = line[5..].Trim();
@@ -295,8 +337,11 @@ public sealed class RelayClient : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _cts?.Cancel();
+        try { _control?.Dispose(); } catch { }
         if (_loop is not null) { try { await _loop; } catch { } }
+        _loop = null;
         _cts?.Dispose();
+        _cts = null;
         await Task.CompletedTask;
     }
 
@@ -308,6 +353,7 @@ public sealed class RelayClient : IAsyncDisposable
         _cts = null;
         _loop = null;
         oldCts?.Cancel();
+        try { _control?.Dispose(); } catch { }
         if (oldLoop is not null)
         {
             try { await oldLoop; } catch { }
@@ -319,3 +365,4 @@ public sealed class RelayClient : IAsyncDisposable
 
 public sealed record P2pCandidate(string Fingerprint, string PublicHost, int Port, string LanHost,
     string UdpHost = "", int UdpPort = 0, string UdpLanHost = "", int UdpLanPort = 0);
+

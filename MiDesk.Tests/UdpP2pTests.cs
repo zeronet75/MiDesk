@@ -73,7 +73,7 @@ public sealed class UdpP2pTests
                 var ssl = await SecureTransport.ServerAsync(stream, cts.Token);
                 await using (ssl)
                 {
-                    var hello = await Protocol.ReceiveAsync(ssl, cts.Token);
+                    var hello = await Protocol.ReceiveAsync(ssl, ct: cts.Token);
                     Assert.Equal("hello", hello.Type);
                     await Protocol.SendAsync(ssl, "challenge",
                         new ChallengeInfo { Salt = "abc", NeedPassword = true }, ct: cts.Token);
@@ -96,7 +96,7 @@ public sealed class UdpP2pTests
             await using (ssl)
             {
                 await Protocol.SendAsync(ssl, "hello", new HelloInfo { Id = "123456789" }, ct: cts.Token);
-                var response = await Protocol.ReceiveAsync(ssl, cts.Token);
+                var response = await Protocol.ReceiveAsync(ssl, ct: cts.Token);
                 Assert.Equal("challenge", response.Type);
                 var ch = response.Get<ChallengeInfo>();
                 Assert.NotNull(ch);
@@ -160,3 +160,4 @@ public sealed class UdpP2pTests
         return builder.ToString();
     }
 }
+

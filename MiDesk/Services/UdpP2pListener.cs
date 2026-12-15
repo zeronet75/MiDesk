@@ -10,11 +10,16 @@ namespace MiDesk.Services;
 /// </summary>
 public sealed class UdpP2pListener : IAsyncDisposable
 {
+    public const int DefaultMaxSessions = 64;
+    private const int MaxSynPerIpPerSecond = 100;
+
     private readonly int _port;
     private readonly Func<Stream, string, Task> _onIncoming;
     private readonly bool _discoverPublic;
+    private readonly int _maxSessions;
     private readonly object _gate = new();
     private readonly Dictionary<uint, ReliableUdpStream> _sessions = new();
+    private readonly Dictionary<IPAddress, (int Count, long WindowStart)> _synRate = new();
     private Socket? _socket;
     private CancellationTokenSource? _cts;
     private Task? _loop;
@@ -22,12 +27,18 @@ public sealed class UdpP2pListener : IAsyncDisposable
     public int LocalPort { get; private set; }
     public string PublicIp { get; private set; } = "";
     public int PublicPort { get; private set; }
+    public int ActiveSessions
+    {
+        get { lock (_gate) return _sessions.Count; }
+    }
 
-    public UdpP2pListener(int port, Func<Stream, string, Task> onIncoming, bool discoverPublic = true)
+    public UdpP2pListener(int port, Func<Stream, string, Task> onIncoming, bool discoverPublic = true,
+        int maxSessions = DefaultMaxSessions)
     {
         _port = port;
         _onIncoming = onIncoming;
         _discoverPublic = discoverPublic;
+        _maxSessions = Math.Max(1, maxSessions);
     }
 
     public async Task StartAsync(CancellationToken ct = default)
@@ -116,6 +127,8 @@ public sealed class UdpP2pListener : IAsyncDisposable
                         existing.ResendSynAck();
                         continue;
                     }
+                    if (_sessions.Count >= _maxSessions) continue;
+                    if (!AllowSynLocked(from.Address, Environment.TickCount64)) continue;
                     stream = ReliableUdpStream.CreateServer(connId, from,
                         (packet, ep) => SendSocket(socket, packet, ep),
                         s =>
@@ -155,6 +168,24 @@ public sealed class UdpP2pListener : IAsyncDisposable
         }
     }
 
+    private bool AllowSynLocked(IPAddress address, long now)
+    {
+        if (_synRate.Count > 512)
+        {
+            foreach (var key in _synRate.Where(pair => now - pair.Value.WindowStart > 2000)
+                         .Select(pair => pair.Key).ToList())
+                _synRate.Remove(key);
+        }
+        if (_synRate.TryGetValue(address, out var state) && now - state.WindowStart < 1000)
+        {
+            if (state.Count >= MaxSynPerIpPerSecond) return false;
+            _synRate[address] = (state.Count + 1, state.WindowStart);
+            return true;
+        }
+        _synRate[address] = (1, now);
+        return true;
+    }
+
     private static void SendSocket(Socket socket, byte[] packet, IPEndPoint endpoint)
     {
         try { socket.SendTo(packet, endpoint); } catch { }
@@ -168,12 +199,15 @@ public sealed class UdpP2pListener : IAsyncDisposable
         {
             try { await _loop.ConfigureAwait(false); } catch { }
         }
+        List<ReliableUdpStream> sessions;
         lock (_gate)
         {
-            foreach (var session in _sessions.Values.ToList())
-                session.Dispose();
+            sessions = _sessions.Values.ToList();
             _sessions.Clear();
+            _synRate.Clear();
         }
+        foreach (var session in sessions)
+            session.Dispose();
         _cts?.Dispose();
     }
 }
