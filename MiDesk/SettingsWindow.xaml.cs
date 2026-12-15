@@ -136,6 +136,8 @@ public partial class SettingsWindow : Window
             () => _cfg.OpenAddressBookOnStart, v => _cfg.OpenAddressBookOnStart = v);
         Check("Mostrar notificaciones sobre invitaciones a sesiones entrantes",
             () => _cfg.NotifyInvitations, v => _cfg.NotifyInvitations = v);
+        Check("Avisar de mensajes de chat nuevos (sonido y globo si la sesión no tiene foco)",
+            () => _cfg.NotifyChat, v => _cfg.NotifyChat = v);
         Check("Cerrar automáticamente la ventana Aceptar al terminar las conexiones", () => false, _ => { });
 
         Section("Lista de capturas de pantalla");
@@ -456,6 +458,11 @@ public partial class SettingsWindow : Window
             },
             v => _cfg.AccessMode = v.StartsWith("Rechazar") ? "never" : v.StartsWith("Solo") ? "visible" : "always");
 
+        Section("IDs de confianza");
+        Text("IDs sin ventana de aceptación (separados por comas)", () => _cfg.TrustedIds,
+            v => _cfg.TrustedIds = v.Trim());
+        Note("Estos IDs pueden conectarse sin la ventana de aceptación. Si hay contraseña o 2FA, se siguen pidiendo. También puede marcar contactos como confiables en la libreta. Tras varios intentos fallidos de contraseña se aplica una espera progresiva y un bloqueo temporal.");
+
         Section("Sesión");
         Text("Puerto del proxy SOCKS5 de la sesión", () => _cfg.SocksPort.ToString(),
             v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.SocksPort = p; });
@@ -507,6 +514,7 @@ public partial class SettingsWindow : Window
             },
             v =>
             {
+                _cfg.AdaptiveQuality = v == "Adaptativo";
                 switch (v)
                 {
                     case "De rápida reacción": _cfg.Quality = "fast"; _cfg.Fps = 20; _cfg.JpegQuality = 40; break;

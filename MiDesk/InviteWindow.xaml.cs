@@ -9,14 +9,67 @@ public partial class InviteWindow : Window
     public string Message { get; private set; } = "";
     public bool CopyConnectionInfo { get; private set; }
 
-    public InviteWindow()
+    private sealed record Entry(string Display, string Id)
+    {
+        public override string ToString() => Display;
+    }
+
+    private bool _loadingContacts;
+
+    public InviteWindow(string? presetId = null)
     {
         InitializeComponent();
+        LoadContacts();
+        if (!string.IsNullOrWhiteSpace(presetId))
+        {
+            TargetBox.Text = presetId;
+            var normalized = IdentityService.NormalizeId(presetId);
+            for (var i = 0; i < ContactBox.Items.Count; i++)
+            {
+                if (ContactBox.Items[i] is Entry entry && entry.Id == normalized)
+                {
+                    _loadingContacts = true;
+                    ContactBox.SelectedIndex = i;
+                    _loadingContacts = false;
+                    break;
+                }
+            }
+        }
         Loaded += (_, _) =>
         {
             TargetBox.Focus();
+            TargetBox.CaretIndex = TargetBox.Text.Length;
             MessageBox.CaretIndex = MessageBox.Text.Length;
         };
+    }
+
+    private void LoadContacts()
+    {
+        _loadingContacts = true;
+        var items = new List<Entry> { new("— Escribir ID manualmente —", "") };
+        var seen = new HashSet<string>();
+        foreach (var contact in ConfigStore.LoadContacts().OrderByDescending(c => c.Favorite).ThenBy(c => c.Display))
+        {
+            var id = IdentityService.NormalizeId(contact.Id);
+            if (id.Length == 0 || !seen.Add(id)) continue;
+            items.Add(new Entry($"{contact.Display} — {MainWindow.FormatId(id)}", id));
+        }
+        foreach (var recent in ConfigStore.LoadRecents())
+        {
+            var id = IdentityService.NormalizeId(recent.Id);
+            if (id.Length == 0 || !seen.Add(id)) continue;
+            items.Add(new Entry($"{recent.Display} — {MainWindow.FormatId(id)} (reciente)", id));
+        }
+        ContactBox.ItemsSource = items;
+        ContactBox.SelectedIndex = 0;
+        _loadingContacts = false;
+    }
+
+    private void ContactBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loadingContacts) return;
+        if (ContactBox.SelectedItem is Entry entry && entry.Id.Length > 0)
+            TargetBox.Text = entry.Id;
     }
 
     private void Send_Click(object sender, RoutedEventArgs e)

@@ -4,7 +4,8 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="MiDesk — Sesión" Height="760" Width="1200" MinWidth="640" MinHeight="420"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
-        Background="Black" ShowInTaskbar="True">
+        Background="Black" ShowInTaskbar="True" AllowDrop="True"
+        DragOver="Window_DragOver" Drop="Window_Drop">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" />
@@ -50,6 +51,18 @@
                    MouseWheel="RemoteImage_MouseWheel" />
 
             <Canvas x:Name="WhiteboardCanvas" IsHitTestVisible="False" />
+
+            <Border x:Name="FilePanel" Panel.ZIndex="10" Visibility="Collapsed" CornerRadius="6" Padding="10" Margin="12"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="320"
+                    Background="{DynamicResource Bg2}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <StackPanel>
+                    <TextBlock x:Name="FileTransferText" Text="" FontSize="12" TextWrapping="Wrap" />
+                    <ProgressBar x:Name="FileProgressBar" Height="8" Minimum="0" Maximum="100" Margin="0,8,0,0" />
+                    <Button x:Name="FileCancelButton" Style="{StaticResource Btn}" Content="Cancelar transferencia"
+                            Margin="0,8,0,0" HorizontalAlignment="Right" Click="FileCancelButton_Click" />
+                </StackPanel>
+            </Border>
 
             <Border x:Name="ChatPanel" Width="300" HorizontalAlignment="Right" Background="{DynamicResource Bg2}"
                     BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0" Visibility="Collapsed"

@@ -29,6 +29,8 @@
             <StackPanel>
                 <TextBlock Text="Permisos de conexión" Style="{StaticResource H2}" Margin="0,0,0,8" />
                 <StackPanel x:Name="PermissionsPanel" />
+                <CheckBox x:Name="TrustBox" Content="Confiar siempre en este equipo (no volver a preguntar)"
+                          Style="{StaticResource Chk}" Margin="0,2,0,8" />
 
                 <TextBlock Text="Chat" Style="{StaticResource H2}" Margin="0,14,0,6" />
                 <ListBox x:Name="ChatList" Style="{StaticResource ListB}" Height="110" />

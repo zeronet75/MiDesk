@@ -24,6 +24,8 @@ public static class ConfigStore
     public static string ContactsPath => Path.Combine(DataDir, "contacts.json");
     public static string RecentsPath => Path.Combine(DataDir, "recents.json");
     public static string InvitationsPath => Path.Combine(DataDir, "invitations.json");
+    public static string SentInvitationsPath => Path.Combine(DataDir, "sent-invitations.json");
+    public static string ChatHistoryPath => Path.Combine(DataDir, "chat-history.json");
 
     private static readonly JsonSerializerOptions Opts = new()
     {
@@ -152,6 +154,111 @@ public static class ConfigStore
         catch (Exception ex)
         {
             Log.Write("No se pudieron guardar las invitaciones: " + ex.Message);
+        }
+    }
+
+    public static List<SentInvitation> LoadSentInvitations()
+    {
+        try
+        {
+            if (File.Exists(SentInvitationsPath))
+                return JsonSerializer.Deserialize<List<SentInvitation>>(
+                    File.ReadAllText(SentInvitationsPath), Opts) ?? new();
+        }
+        catch (Exception ex) { Log.Write("No se pudo leer el historial de invitaciones: " + ex.Message); }
+        return new List<SentInvitation>();
+    }
+
+    public static void SaveSentInvitations(IEnumerable<SentInvitation> items)
+    {
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            File.WriteAllText(SentInvitationsPath, JsonSerializer.Serialize(items.ToList(), Opts));
+        }
+        catch (Exception ex) { Log.Write("No se pudo guardar el historial de invitaciones: " + ex.Message); }
+    }
+
+    public static List<ChatMessageRecord> LoadChatHistory()
+    {
+        try
+        {
+            if (File.Exists(ChatHistoryPath))
+                return JsonSerializer.Deserialize<List<ChatMessageRecord>>(
+                    File.ReadAllText(ChatHistoryPath), Opts) ?? new();
+        }
+        catch (Exception ex) { Log.Write("No se pudo leer el historial de chat: " + ex.Message); }
+        return new List<ChatMessageRecord>();
+    }
+
+    public static void SaveChatHistory(IEnumerable<ChatMessageRecord> items)
+    {
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            File.WriteAllText(ChatHistoryPath, JsonSerializer.Serialize(items.ToList(), Opts));
+        }
+        catch (Exception ex) { Log.Write("No se pudo guardar el historial de chat: " + ex.Message); }
+    }
+
+    public static void AddChatMessage(string peerId, string direction, string text)
+    {
+        var list = LoadChatHistory();
+        list.Add(new ChatMessageRecord { PeerId = peerId, Direction = direction, Text = text });
+        if (list.Count > 1000) list = list.Skip(list.Count - 1000).ToList();
+        SaveChatHistory(list);
+    }
+
+    private static readonly char[] TrustedSeparators = { ',', ';', '\n', '\r', '\t' };
+
+    /// <summary>True si el ID está en la lista de confianza o marcado como confiable en la libreta.</summary>
+    public static bool IsTrustedId(AppConfig cfg, string id)
+    {
+        var normalized = IdentityService.NormalizeId(id);
+        if (normalized.Length == 0) return false;
+        foreach (var entry in (cfg.TrustedIds ?? "")
+                     .Split(TrustedSeparators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (IdentityService.NormalizeId(entry) == normalized) return true;
+        }
+
+        try
+        {
+            return LoadContacts().Any(c => c.Trusted &&
+                IdentityService.NormalizeId(c.Id) == normalized);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Añade o quita un ID de la lista de confianza (configuración y libreta).</summary>
+    public static void SetTrusted(string id, bool trusted)
+    {
+        var normalized = IdentityService.NormalizeId(id);
+        if (normalized.Length == 0) return;
+
+        var contacts = LoadContacts();
+        var contactChanged = false;
+        foreach (var contact in contacts.Where(c => IdentityService.NormalizeId(c.Id) == normalized))
+        {
+            if (contact.Trusted == trusted) continue;
+            contact.Trusted = trusted;
+            contactChanged = true;
+        }
+        if (contactChanged) SaveContacts(contacts);
+
+        var list = (Config.TrustedIds ?? "")
+            .Split(TrustedSeparators, StringSplitOptions.RemoveEmptyEntries)
+            .Where(entry => IdentityService.NormalizeId(entry) != normalized)
+            .ToList();
+        if (trusted) list.Add(normalized);
+        var next = string.Join(", ", list);
+        if (next != (Config.TrustedIds ?? ""))
+        {
+            Config.TrustedIds = next;
+            Save();
         }
     }
 

@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -298,9 +300,17 @@ public sealed class MainWindow : Window
             IncomingConsent = OnHostIncomingConsent
         };
         _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+        _host.UdpInfoChanged += () =>
+        {
+            var relay = _relay;
+            if (relay is null) return;
+            relay.UdpPublicIp = _host.UdpPublicIp;
+            relay.UdpPublicPort = _host.UdpPublicPort;
+            relay.UdpLocalPort = _host.UdpLocalPort;
+        };
         _relay = new RelayPool(cfg, (stream, label) => _host.HandleStreamAsync(stream, label))
         {
-            AdvertiseCandidate = false
+            AdvertiseCandidate = cfg.AllowDirect
         };
         _relay.InvitationReceived += OnInvitationReceived;
         _relay.Start();
@@ -399,7 +409,8 @@ public sealed class MainWindow : Window
         if (_guest is not null)
         {
             var size = _frameWidth > 0 ? $" · {_frameWidth}x{_frameHeight}" : "";
-            _statusText.Text = $"Conectado a {_hostLabel} · {_fps} fps{size}";
+            var route = string.IsNullOrWhiteSpace(_guest.Route) ? "" : $" · {_guest.Route}";
+            _statusText.Text = $"Conectado a {_hostLabel} · {_fps} fps{size}{route}";
             return;
         }
         var host = _hostStarted ? "Host Linux escuchando en " + ConfigStore.Config.ListenPort + " · " : "";
@@ -437,24 +448,30 @@ public sealed class MainWindow : Window
                 await Task.Delay(150);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-            var (stream, fingerprint) = await _relay.ConnectAsync(id, cts.Token);
-            KnownHosts.RequireUnchanged(id, fingerprint);
-
-            RemoteGuest guest;
-            try
+            var passwordAnswered = false;
+            string? cachedPassword = null;
+            Func<Task<string?>> passwordProvider = async () =>
             {
-                guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint,
-                    () => AskPromptAsync("Contraseña", "Contraseña del equipo remoto:", true),
-                    () => AskPromptAsync("Código 2FA", "Introduzca el código de 6 dígitos:", false),
-                    cts.Token);
-            }
-            catch
+                if (!passwordAnswered)
+                {
+                    cachedPassword = await AskPromptAsync("Contraseña", "Contraseña del equipo remoto:", true);
+                    passwordAnswered = true;
+                }
+                return cachedPassword;
+            };
+            var codeAnswered = false;
+            string? cachedCode = null;
+            Func<Task<string?>> twoFactorProvider = async () =>
             {
-                stream.Dispose();
-                throw;
-            }
+                if (!codeAnswered)
+                {
+                    cachedCode = await AskPromptAsync("Código 2FA", "Introduzca el código de 6 dígitos:", false);
+                    codeAnswered = true;
+                }
+                return cachedCode;
+            };
 
-            KnownHosts.Set("id:" + id, fingerprint);
+            RemoteGuest guest = await ConnectGuestAsync(id, passwordProvider, twoFactorProvider, cts.Token);
             _guest = guest;
             _guest.FrameData += OnFrameData;
             _guest.Disconnected += OnGuestDisconnected;
@@ -465,6 +482,14 @@ public sealed class MainWindow : Window
             _guest.AudioBlockReceived += OnAudioBlock;
             _guest.MonitorsReceived += () => Dispatcher.UIThread.Post(UpdateStatus);
             _hostLabel = string.IsNullOrWhiteSpace(guest.HostName) ? FormatId(guest.HostId) : guest.HostName;
+            _chatStack.Children.Clear();
+            foreach (var item in ConfigStore.LoadChatHistory()
+                         .Where(x => x.PeerId == guest.HostId)
+                         .TakeLast(200))
+            {
+                var prefix = item.Direction == "out" ? "Yo: " : _hostLabel + ": ";
+                AddChat(prefix + item.Text);
+            }
             _frameWidth = 0;
             _frameHeight = 0;
             _frames = 0;
@@ -487,6 +512,140 @@ public sealed class MainWindow : Window
             _connectButton.IsEnabled = true;
             SetStatus("No se pudo conectar: " + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Conecta al ID remoto: candidato P2P (UDP fiable, luego TCP directo) y, si falla,
+    /// relay. La huella siempre se fija (TLS obligatorio).
+    /// </summary>
+    private async Task<RemoteGuest> ConnectGuestAsync(string id,
+        Func<Task<string?>> password, Func<Task<string?>> twoFactor, CancellationToken ct)
+    {
+        if (ConfigStore.Config.AllowDirect && _relay is not null)
+        {
+            P2pCandidate? candidate = null;
+            try { candidate = await _relay.GetCandidateAsync(id, ct); }
+            catch (Exception ex) { Log.Write("P2P Linux candidato: " + ex.Message); }
+
+            if (candidate is not null)
+            {
+                var endpoints = BuildUdpEndpoints(candidate);
+                if (endpoints.Count > 0)
+                {
+                    using var udpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    var hostReached = 0;
+                    void OnChallenge()
+                    {
+                        if (Interlocked.Exchange(ref hostReached, 1) == 0)
+                            udpCts.CancelAfter(TimeSpan.FromSeconds(150));
+                    }
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(2), udpCts.Token);
+                            if (Volatile.Read(ref hostReached) == 0) udpCts.Cancel();
+                        }
+                        catch (OperationCanceledException) { }
+                    }, CancellationToken.None);
+                    try
+                    {
+                        var udp = await ReliableUdpStream.ConnectAsync(endpoints, udpCts.Token);
+                        try
+                        {
+                            var guest = await RemoteGuest.ConnectStreamAsync(udp, candidate.Fingerprint,
+                                password, twoFactor, udpCts.Token, OnChallenge);
+                            KnownHosts.Set("id:" + id, candidate.Fingerprint);
+                            guest.Route = "P2P UDP";
+                            Log.Write($"Linux: P2P UDP directo a {string.Join(", ", endpoints)}");
+                            SetStatus("Conectado por P2P UDP.");
+                            return guest;
+                        }
+                        catch
+                        {
+                            udp.Dispose();
+                            throw;
+                        }
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                    catch (Exception ex) { Log.Write("Linux P2P UDP falló: " + ex.Message); }
+                }
+
+                if (candidate.Port > 0)
+                {
+                    using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    var hostReached = 0;
+                    void OnChallenge()
+                    {
+                        if (Interlocked.Exchange(ref hostReached, 1) == 0)
+                            directCts.CancelAfter(TimeSpan.FromSeconds(150));
+                    }
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(6), directCts.Token);
+                            if (Volatile.Read(ref hostReached) == 0) directCts.Cancel();
+                        }
+                        catch (OperationCanceledException) { }
+                    }, CancellationToken.None);
+                    try
+                    {
+                        var guest = await RemoteGuest.ConnectDirectAsync(candidate.PublicHost, candidate.Port,
+                            candidate.Fingerprint, password, twoFactor, directCts.Token, OnChallenge);
+                        KnownHosts.Set("id:" + id, candidate.Fingerprint);
+                        guest.Route = "P2P TCP";
+                        Log.Write($"Linux: P2P TCP directo a {candidate.PublicHost}:{candidate.Port}");
+                        SetStatus("Conectado por P2P TCP.");
+                        return guest;
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                    catch (Exception ex) { Log.Write("Linux P2P TCP falló: " + ex.Message); }
+                }
+            }
+        }
+
+        var (stream, fingerprint) = await _relay!.ConnectAsync(id, ct);
+        KnownHosts.RequireUnchanged(id, fingerprint);
+        try
+        {
+            var guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint,
+                password, twoFactor, ct);
+            KnownHosts.Set("id:" + id, fingerprint);
+            guest.Route = "Relay";
+            return guest;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private static List<IPEndPoint> BuildUdpEndpoints(P2pCandidate candidate)
+    {
+        var endpoints = new List<IPEndPoint>();
+        void Add(string host, int port)
+        {
+            if (string.IsNullOrWhiteSpace(host) || port is <= 0 or > 65535) return;
+            try
+            {
+                IPAddress? ip = IPAddress.TryParse(host, out var parsed)
+                    ? parsed
+                    : Dns.GetHostAddresses(host).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                if (ip is null) return;
+                var endpoint = new IPEndPoint(ip, port);
+                if (!endpoints.Any(e => e.Equals(endpoint))) endpoints.Add(endpoint);
+            }
+            catch
+            {
+                // host no resoluble
+            }
+        }
+
+        Add(candidate.UdpHost, candidate.UdpPort);
+        Add(candidate.UdpLanHost, candidate.UdpLanPort);
+        return endpoints;
     }
 
     private async Task<string?> AskPromptAsync(string title, string label, bool password)
@@ -553,6 +712,7 @@ public sealed class MainWindow : Window
         _connectButton.IsEnabled = true;
         _hint.IsVisible = true;
         _image.Source = null;
+        _chatStack.Children.Clear();
         _bitmap?.Dispose();
         _bitmap = null;
         _frameWidth = 0;
@@ -701,8 +861,12 @@ public sealed class MainWindow : Window
         _chatScroll.ScrollToEnd();
     }
 
-    private void OnChatReceived(string text) =>
+    private void OnChatReceived(string text)
+    {
+        var guest = _guest;
+        if (guest is not null) ConfigStore.AddChatMessage(guest.HostId, "in", text);
         Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+    }
 
     private async Task SendChatAsync()
     {
@@ -710,6 +874,7 @@ public sealed class MainWindow : Window
         var text = (_chatInput.Text ?? "").Trim();
         if (text.Length == 0) return;
         _chatInput.Text = "";
+        ConfigStore.AddChatMessage(_guest.HostId, "out", text);
         AddChat("Yo: " + text);
         await _guest.SendChat(text);
     }

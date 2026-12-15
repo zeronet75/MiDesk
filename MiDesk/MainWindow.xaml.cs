@@ -40,6 +40,19 @@ public partial class MainWindow : Window
         App.Relay.StatusChanged += () => Dispatcher.BeginInvoke(new Action(UpdateStatus));
         App.Relay.InvitationReceived += OnInvitationReceived;
         App.Discovery.PeerSeen += _ => Dispatcher.BeginInvoke(new Action(LoadDiscovered));
+
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+    }
+
+    private TaskCompletionSource<bool>? _reconnectWake;
+
+    private void OnNetworkChanged(object? sender, EventArgs e) => _reconnectWake?.TrySetResult(true);
+
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Resume) _reconnectWake?.TrySetResult(true);
     }
 
     /// <summary>
@@ -212,7 +225,11 @@ public partial class MainWindow : Window
 
         FavoritesList.Items.Clear();
         foreach (var c in _contacts.Where(c => c.Favorite))
+        {
             AddRow(FavoritesList, c.Display, $"{FormatId(c.Id)}   {c.Alias}", c, true);
+            if (FavoritesList.Items[^1] is ListBoxItem favoriteItem)
+                favoriteItem.ContextMenu = FavoriteMenu(c);
+        }
         if (FavoritesList.Items.Count == 0)
             AddRow(FavoritesList, "Sin favoritos", "Añada contactos desde la libreta de direcciones.", new object());
     }
@@ -299,8 +316,26 @@ public partial class MainWindow : Window
         };
 
         menu.Items.Add(rename);
+        menu.Items.Add(new MenuItem { Header = LocalizationService.T("Invitar a este equipo"), Command = new RelayCommand(() => _ = InviteAsync(r.Id)) });
         menu.Items.Add(remove);
         return menu;
+    }
+
+    private ContextMenu FavoriteMenu(Contact c)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = LocalizationService.T("Conectar"), Command = new RelayCommand(() => _ = ConnectAsync(c.Id)) });
+        menu.Items.Add(new MenuItem { Header = LocalizationService.T("Invitar a este equipo"), Command = new RelayCommand(() => _ = InviteAsync(c.Id)) });
+        return menu;
+    }
+
+    private sealed class RelayCommand : ICommand
+    {
+        private readonly Action _run;
+        public RelayCommand(Action run) => _run = run;
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => _run();
     }
 
     private void LoadDiscovered()
@@ -458,10 +493,16 @@ public partial class MainWindow : Window
     {
         var key = address.Trim();
         var saved = _passwords.TryGetValue(key, out var p) ? p : null;
+        var delaysSeconds = new[] { 2, 4, 8, 16, 30, 30 };
 
-        for (var attempt = 1; attempt <= 5; attempt++)
+        for (var attempt = 0; attempt < delaysSeconds.Length; attempt++)
         {
-            await Task.Delay(TimeSpan.FromSeconds(3));
+            _reconnectWake = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var jitter = TimeSpan.FromMilliseconds(Random.Shared.Next(0, 1000));
+            var delay = Task.Delay(TimeSpan.FromSeconds(delaysSeconds[attempt]) + jitter);
+            await Task.WhenAny(delay, _reconnectWake.Task);
+            _reconnectWake = null;
+
             try
             {
                 await ConnectAsync(key, quiet: true, password: saved);
@@ -469,7 +510,7 @@ public partial class MainWindow : Window
             }
             catch
             {
-                // se reintenta
+                // se reintenta con la siguiente espera
             }
         }
 
@@ -490,6 +531,7 @@ public partial class MainWindow : Window
             var destination = $"{host}:{port}";
             var fingerprint = KnownHosts.Get(destination) ?? AskFingerprint(host, port);
             var guest = await RemoteGuest.ConnectDirectAsync(host, port, fingerprint, password, twoFactor, ct);
+            guest.Route = "Directo";
             KnownHosts.Set(destination, fingerprint);
             return guest;
         }
@@ -501,6 +543,7 @@ public partial class MainWindow : Window
             var destination = $"{address}:{port}";
             var fingerprint = KnownHosts.Get(destination) ?? AskFingerprint(address, port);
             var guest = await RemoteGuest.ConnectDirectAsync(address, port, fingerprint, password, twoFactor, ct);
+            guest.Route = "Directo";
             KnownHosts.Set(destination, fingerprint);
             return guest;
         }
@@ -524,6 +567,7 @@ public partial class MainWindow : Window
                       "El equipo respondió sin huella de certificado. Actualice MiDesk en ambos equipos.");
             KnownHosts.RequireUnchanged(id, fingerprint);
             var guest = await RemoteGuest.ConnectDirectAsync(peer.Address, peer.Port, fingerprint, password, twoFactor, ct);
+            guest.Route = "LAN";
             KnownHosts.Set($"{peer.Address}:{peer.Port}", fingerprint);
             KnownHosts.Set("id:" + id, fingerprint);
             return guest;
@@ -569,6 +613,7 @@ public partial class MainWindow : Window
                         var direct = await ConnectUdpDirectAsync(udpEndpoints, candidate.Fingerprint,
                             password, twoFactor, OnUdpChallenge, udpCts.Token);
                         KnownHosts.Set("id:" + id, candidate.Fingerprint);
+                        direct.Route = "P2P UDP";
                         Log.Write($"P2P UDP directo a {string.Join(", ", udpEndpoints)}");
                         return direct;
                     }
@@ -610,6 +655,7 @@ public partial class MainWindow : Window
                         var direct = await RemoteGuest.ConnectDirectAsync(candidate.PublicHost, candidate.Port,
                             candidate.Fingerprint, password, twoFactor, directCts.Token, OnChallenge);
                         KnownHosts.Set("id:" + id, candidate.Fingerprint);
+                        direct.Route = "P2P TCP";
                         Log.Write($"P2P directo a {candidate.PublicHost}:{candidate.Port}");
                         return direct;
                     }
@@ -631,6 +677,9 @@ public partial class MainWindow : Window
             var (stream, fingerprint) = await App.Relay.ConnectAsync(id, ct);
             KnownHosts.RequireUnchanged(id, fingerprint);
             var guest = await RemoteGuest.ConnectStreamAsync(stream, fingerprint, password, twoFactor, ct);
+            guest.Route = string.IsNullOrWhiteSpace(App.Relay.LastRelayEndpoint)
+                ? "Relay"
+                : "Relay " + App.Relay.LastRelayEndpoint;
             KnownHosts.Set("id:" + id, fingerprint);
             return guest;
         }
@@ -934,6 +983,16 @@ public partial class MainWindow : Window
         InvitationsEmpty.Visibility = invitations.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var invitation in invitations)
             InvitationsList.Items.Add(BuildInvitationItem(invitation));
+        if (SentInvitationsList is not null)
+        {
+            SentInvitationsList.Items.Clear();
+            foreach (var sent in ConfigStore.LoadSentInvitations())
+            {
+                var detail = string.IsNullOrWhiteSpace(sent.Text) ? "" : " · " + sent.Text;
+                SentInvitationsList.Items.Add(
+                    $"{FormatId(sent.ToId)} · {sent.SentAt:g}{detail}");
+            }
+        }
     }
 
     private ListBoxItem BuildInvitationItem(Invitation invitation)
@@ -1044,9 +1103,11 @@ public partial class MainWindow : Window
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
-    private async void Invite_Click(object sender, RoutedEventArgs e)
+    private async void Invite_Click(object sender, RoutedEventArgs e) => await InviteAsync();
+
+    public async Task InviteAsync(string? presetId = null)
     {
-        var dialog = new InviteWindow { Owner = this };
+        var dialog = new InviteWindow(presetId) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         if (dialog.CopyConnectionInfo)
         {
@@ -1055,13 +1116,23 @@ public partial class MainWindow : Window
         }
 
         var cfg = ConfigStore.Config;
-        Ui.Status(StatusBar, "Enviando invitación…");
+        Ui.Status(StatusBar, "Enviando invitación.");
         try
         {
             var sent = await App.Relay.SendInvitationAsync(cfg.Id, dialog.TargetId, cfg.Alias,
                 dialog.Message, CancellationToken.None);
             if (sent)
             {
+                var sentList = ConfigStore.LoadSentInvitations();
+                sentList.Insert(0, new SentInvitation
+                {
+                    ToId = dialog.TargetId,
+                    Text = dialog.Message,
+                    SentAt = DateTime.Now
+                });
+                if (sentList.Count > 100) sentList = sentList.Take(100).ToList();
+                ConfigStore.SaveSentInvitations(sentList);
+                LoadInvitations();
                 Ui.Status(StatusBar, "Invitación enviada.");
                 Ui.Alert(this, $"Invitación enviada a {FormatId(dialog.TargetId)}.", "MiDesk",
                     MessageBoxButton.OK, MessageBoxImage.Information);

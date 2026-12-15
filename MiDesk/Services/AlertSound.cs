@@ -21,6 +21,9 @@ public static class AlertSound
     private static readonly byte[] LostWave = BuildWave(
         (440, 140), (0, 90), (440, 140), (0, 90), (294, 260));
 
+    private static readonly byte[] ChatWave = BuildWave(
+        (1175, 90), (0, 45), (1175, 110));
+
     [DllImport("winmm.dll", EntryPoint = "PlaySoundW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PlaySound(IntPtr pszSound, IntPtr hmod, uint fdwSound);
@@ -33,6 +36,9 @@ public static class AlertSound
 
     /// <summary>Se ha perdido la conexión: dos pitidos graves y uno final más bajo.</summary>
     public static void ConnectionLost() => Play(LostWave);
+
+    /// <summary>Ha llegado un mensaje de chat.</summary>
+    public static void ChatMessage() => Play(ChatWave);
 
     private static void Play(byte[] wave)
     {

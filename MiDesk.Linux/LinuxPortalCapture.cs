@@ -46,6 +46,10 @@ public sealed class LinuxPortalCapture : ILinuxCapture
         psi.ArgumentList.Add(Width.ToString());
         psi.ArgumentList.Add(Height.ToString());
         psi.ArgumentList.Add(Math.Clamp(fps, 1, 30).ToString());
+        var tokenPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "MiDesk", "portal-token");
+        psi.ArgumentList.Add(tokenPath);
         _process = Process.Start(psi)
             ?? throw new InvalidOperationException("No se pudo iniciar portal_capture.py.");
         _output = _process.StandardOutput.BaseStream;

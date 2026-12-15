@@ -95,6 +95,61 @@ public sealed class RemoteHost : IAsyncDisposable
     private Task? _acceptTask;
     private string _lastAppliedClip = "";
 
+    // Protección contra fuerza bruta: tras 5 fallos en 5 minutos se bloquea 1 minuto.
+    private const int MaxAuthFailures = 5;
+    private static readonly TimeSpan AuthFailureWindow = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan AuthBlockDuration = TimeSpan.FromMinutes(1);
+    private readonly object _authGate = new();
+    private readonly Dictionary<string, (int Failures, DateTime First, DateTime BlockedUntil)> _authFailures = new();
+
+    private static string AuthKey(string label, string id)
+    {
+        var raw = label.StartsWith("udp:", StringComparison.OrdinalIgnoreCase) ? label[4..] : label;
+        var host = raw.Split(':')[0];
+        if (IPAddress.TryParse(host, out var address)) return address.ToString();
+        return "id:" + IdentityService.NormalizeId(id);
+    }
+
+    private bool IsAuthBlocked(string key)
+    {
+        lock (_authGate)
+        {
+            if (!_authFailures.TryGetValue(key, out var state)) return false;
+            var now = DateTime.UtcNow;
+            if (state.BlockedUntil > now) return true;
+            if (now - state.First > AuthFailureWindow || state.BlockedUntil != default)
+            {
+                _authFailures.Remove(key);
+                return false;
+            }
+            return false;
+        }
+    }
+
+    private TimeSpan RegisterAuthFailure(string key)
+    {
+        lock (_authGate)
+        {
+            var now = DateTime.UtcNow;
+            if (!_authFailures.TryGetValue(key, out var state) || now - state.First > AuthFailureWindow)
+                state = (0, now, default);
+            state.Failures++;
+            if (state.Failures >= MaxAuthFailures)
+            {
+                state.BlockedUntil = now + AuthBlockDuration;
+                Log.Write($"Acceso: bloqueo temporal para {key} tras {state.Failures} intentos fallidos.");
+            }
+            _authFailures[key] = state;
+            var delayMs = Math.Min(3000, 200 * state.Failures);
+            return TimeSpan.FromMilliseconds(delayMs);
+        }
+    }
+
+    private void ResetAuthFailures(string key)
+    {
+        lock (_authGate) _authFailures.Remove(key);
+    }
+
     public event Action? UdpInfoChanged;
     public int UdpLocalPort { get; private set; }
     public int UdpPublicPort { get; private set; }
@@ -242,6 +297,15 @@ public sealed class RemoteHost : IAsyncDisposable
             return;
         }
 
+        var authKey = AuthKey(label, hi.Id);
+        if (IsAuthBlocked(authKey))
+        {
+            Log.Write($"Acceso: intento bloqueado desde {authKey}.");
+            await Protocol.SendAsync(stream, "rejected",
+                new RejectInfo { Reason = "demasiados intentos fallidos; espere un minuto" }, ct: cts.Token);
+            return;
+        }
+
         await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
         {
             Salt = _config.PasswordSalt,
@@ -266,6 +330,9 @@ public sealed class RemoteHost : IAsyncDisposable
 
         if (!ok)
         {
+            var delay = RegisterAuthFailure(authKey);
+            Log.Write($"Acceso: contraseña incorrecta desde {authKey}.");
+            try { await Task.Delay(delay, cts.Token); } catch { }
             await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
             return;
         }
@@ -273,10 +340,14 @@ public sealed class RemoteHost : IAsyncDisposable
         if (_config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret)
             && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow))
         {
+            var delay = RegisterAuthFailure(authKey);
+            Log.Write($"Acceso: código 2FA incorrecto desde {authKey}.");
+            try { await Task.Delay(delay, cts.Token); } catch { }
             await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "código 2FA incorrecto" }, ct: cts.Token);
             return;
         }
 
+        ResetAuthFailures(authKey);
         cts.CancelAfter(Timeout.Infinite);
 
             var session = new HostSession(stream, sendLock)
@@ -286,10 +357,12 @@ public sealed class RemoteHost : IAsyncDisposable
             };
 
             Permissions perms;
-            var auto = _config.Unattended && _config.AccessMode == "always"
-                       && IdentityService.HasPassword(_config);
+            var trusted = ConfigStore.IsTrustedId(_config, hi.Id);
+            var auto = (_config.Unattended && _config.AccessMode == "always"
+                       && IdentityService.HasPassword(_config)) || trusted;
             if (auto)
             {
+                if (trusted) Log.Write($"Acceso automático para ID de confianza {hi.Id}.");
                 perms = _config.DefaultPermissions.Clone();
             }
             else
@@ -422,6 +495,7 @@ public sealed class RemoteHost : IAsyncDisposable
 
             FileStream? incoming = null;
             string? incomingName = null;
+            string? incomingPath = null;
             var incomingClipboard = false;
             var incomingPrint = false;
 
@@ -499,10 +573,11 @@ public sealed class RemoteHost : IAsyncDisposable
                                             "Downloads", "MiDesk")
                                         : _config.DownloadDirectory;
                                     Directory.CreateDirectory(dir);
-                                    incomingName = Path.GetFileName(start.Name);
+                                    incomingPath = FileNames.UniquePath(dir, start.Name);
+                                    incomingName = Path.GetFileName(incomingPath);
                                     incomingClipboard = start.Clipboard;
                                     incomingPrint = start.Print;
-                                    incoming = new FileStream(Path.Combine(dir, incomingName),
+                                    incoming = new FileStream(incomingPath,
                                         FileMode.Create, FileAccess.Write, FileShare.None);
                                 }
                                 catch (Exception ex)
@@ -523,18 +598,32 @@ public sealed class RemoteHost : IAsyncDisposable
                                 }
                             }
                             break;
+                        case "file_cancel":
+                            if (incoming is not null)
+                            {
+                                var partial = incomingPath;
+                                incoming.Dispose();
+                                incoming = null;
+                                try { if (partial is not null && File.Exists(partial)) File.Delete(partial); } catch { }
+                                incomingClipboard = false;
+                                incomingPrint = false;
+                                incomingName = null;
+                                incomingPath = null;
+                            }
+                            break;
                         case "file_end":
                             if (incoming is not null)
                             {
-                                var name = incomingName;
-                                var path = Path.Combine(
+                                var path = incomingPath ?? Path.Combine(
                                     string.IsNullOrWhiteSpace(_config.DownloadDirectory)
                                         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MiDesk")
                                         : _config.DownloadDirectory,
-                                    name ?? "archivo");
+                                    incomingName ?? "archivo");
                                 await incoming.FlushAsync(sessionCts.Token);
                                 incoming.Dispose();
                                 incoming = null;
+                                incomingPath = null;
+                                incomingName = null;
                                 session.RaiseChat($"[Archivo recibido: {path}]");
                                 session.RaiseFiles(path, incomingClipboard);
                                 FilesReceived?.Invoke(path, incomingClipboard);
@@ -570,7 +659,7 @@ public sealed class RemoteHost : IAsyncDisposable
                                 });
 
                                 await using var file = File.OpenRead(request.Path);
-                                var buffer = new byte[4 * 1024 * 1024];
+                                var buffer = new byte[512 * 1024];
                                 long offset = 0;
                                 int read;
                                 while ((read = await file.ReadAsync(buffer, sessionCts.Token)) > 0)
@@ -858,6 +947,10 @@ public sealed class RemoteHost : IAsyncDisposable
                 sessionCts.Cancel();
                 try { await capture; } catch { }
                 try { incoming?.Dispose(); } catch { }
+                if (incoming is not null && incomingPath is not null)
+                {
+                    try { if (File.Exists(incomingPath)) File.Delete(incomingPath); } catch { }
+                }
                 try { audio?.Dispose(); } catch { }
                 try { micPlayer?.Dispose(); } catch { }
                 micPlayer = null;

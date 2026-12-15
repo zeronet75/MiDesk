@@ -81,6 +81,7 @@ public partial class AddressBookWindow : Window
         MacBox.Text = c.Mac;
         TagsBox.Text = c.Tags;
         FavoriteBox.IsChecked = c.Favorite;
+        TrustedBox.IsChecked = c.Trusted;
     }
 
     private void New_Click(object sender, RoutedEventArgs e)
@@ -95,6 +96,7 @@ public partial class AddressBookWindow : Window
         MacBox.Text = "";
         TagsBox.Text = "";
         FavoriteBox.IsChecked = false;
+        TrustedBox.IsChecked = false;
         NameBox.Focus();
     }
 
@@ -120,9 +122,23 @@ public partial class AddressBookWindow : Window
         _selected.Mac = MacBox.Text.Trim();
         _selected.Tags = TagsBox.Text.Trim();
         _selected.Favorite = FavoriteBox.IsChecked == true;
+        _selected.Trusted = TrustedBox.IsChecked == true;
 
         ConfigStore.SaveContacts(_all);
+        if (_selected.Trusted) ConfigStore.SetTrusted(_selected.Id, true);
         ReloadList();
+    }
+
+    private void Invite_Click(object sender, RoutedEventArgs e)
+    {
+        var id = new string(IdBox.Text.Where(char.IsDigit).ToArray());
+        if (id.Length is < 6 or > 12)
+        {
+            Ui.Alert(this, "Introduzca un ID válido.", "MiDesk");
+            return;
+        }
+        Close();
+        _ = MainWindow.Instance?.InviteAsync(id);
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e)

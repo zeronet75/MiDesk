@@ -1,8 +1,33 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-14. Build: 0/0. Tests: 122/122.
+Fecha: 2026-12-14. Build: 0/0. Tests: 127/127.
 
 ## Pendiente
+
+### Mejoras implementadas y verificadas (2026-12-14)
+
+- Ventana de sesión adaptada al área de trabajo; indicador de ruta en la barra de estado
+  (`LAN`, `P2P UDP`, `P2P TCP`, `Relay <endpoint>`).
+- Transferencias: progreso con porcentaje/velocidad, cancelación limpia (borra el parcial
+  en origen y destino sin cortar la sesión) y sin sobrescritura (`nombre (1).ext`).
+- Chat persistente por sesión (`chat-history.json`), copiar mensajes y aviso sonoro/globo
+  si la ventana de chat está cerrada o la sesión no tiene foco.
+- Invitaciones desde contactos/recientes y libreta, historial de invitaciones enviadas.
+- Seguridad: espera progresiva y bloqueo temporal tras 5 intentos fallidos de contraseña/2FA;
+  IDs de confianza (Ajustes, libreta o casilla al aceptar una solicitud) sin ventana de
+  aceptación (la contraseña/2FA siguen aplicándose si están configurados).
+- Portal Wayland: guarda y reutiliza `restore_token` (`~/.config/MiDesk/portal-token`).
+- P2P UDP también en el cliente Linux (transporte fiable y anuncio `UDPINFO`).
+- Caché del IGD UPnP (`upnp-igd.txt`) validado contra la puerta de enlace.
+- Arrastrar y soltar archivos en la sesión y pegar imágenes del portapapeles.
+- Reconexión automática con backoff exponencial + jitter y reintento inmediato al cambiar
+  la red o reanudar el equipo.
+- Calidad adaptativa automática desde el menú Calidad y Ajustes.
+- Buscador en el menú Acciones.
+- Verificado en sesión real portátil→PC: ruta LAN en la barra, chat persistente tras
+  reconectar, transferencia de 8 MB con progreso y sin sobrescritura, cancelación de 60 MB
+  sin dejar parcial ni caer la sesión. Tests nuevos: confianza automática, bloqueo tras
+  5 fallos y cancelación de archivos.
 
 ### Proyectos grandes
 

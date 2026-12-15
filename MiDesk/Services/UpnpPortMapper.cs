@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Xml.Linq;
 
@@ -34,7 +35,11 @@ public static class UpnpPortMapper
                 try
                 {
                     var mapping = await TryMapLocationAsync(location, localPort, localIp, ct);
-                    if (mapping is not null) return mapping;
+                    if (mapping is not null)
+                    {
+                        SaveLocation(location);
+                        return mapping;
+                    }
                     break;
                 }
                 catch (Exception ex)
@@ -141,7 +146,74 @@ public static class UpnpPortMapper
             Log.Write("UPnP SSDP: " + ex.Message);
         }
 
+        // La Livebox responde al SSDP de forma intermitente: si conocemos una URL
+        // válida del IGD (y sigue siendo la puerta de enlace), se prueba primero.
+        var cached = LoadLocation();
+        if (cached is not null && Uri.TryCreate(cached, UriKind.Absolute, out var cachedUri) &&
+            IsLocalGateway(cachedUri) &&
+            !locations.Contains(cached, StringComparer.OrdinalIgnoreCase))
+        {
+            locations.Insert(0, cached);
+        }
+
         return locations;
+    }
+
+    private static string CachePath => Path.Combine(ConfigStore.DataDir, "upnp-igd.txt");
+
+    private static string? LoadLocation()
+    {
+        try
+        {
+            if (!File.Exists(CachePath)) return null;
+            var text = File.ReadAllText(CachePath).Trim();
+            return Uri.TryCreate(text, UriKind.Absolute, out var uri) &&
+                   (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+                ? text
+                : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void SaveLocation(string location)
+    {
+        try
+        {
+            var current = LoadLocation();
+            if (string.Equals(current, location, StringComparison.OrdinalIgnoreCase)) return;
+            Directory.CreateDirectory(ConfigStore.DataDir);
+            File.WriteAllText(CachePath, location);
+            Log.Write("UPnP: IGD recordado en caché (" + location + ").");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("UPnP caché: " + ex.Message);
+        }
+    }
+
+    private static bool IsLocalGateway(Uri location)
+    {
+        try
+        {
+            if (!IPAddress.TryParse(location.Host, out var address)) return false;
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                foreach (var gateway in nic.GetIPProperties().GatewayAddresses)
+                {
+                    if (gateway.Address.Equals(address)) return true;
+                }
+            }
+        }
+        catch
+        {
+            // sin interfaces disponibles
+        }
+
+        return false;
     }
 
     internal static UpnpService? FindService(XDocument document, Uri location)

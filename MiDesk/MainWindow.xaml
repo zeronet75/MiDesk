@@ -175,11 +175,19 @@
                                Text="Invitaciones recibidas de otros equipos. Pulse «Aceptar y conectar» para iniciar la sesión." />
                 </StackPanel>
                 <Grid>
-                    <ListBox x:Name="InvitationsList" Style="{StaticResource ListB}"
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ListBox x:Name="InvitationsList" Grid.Row="0" Style="{StaticResource ListB}"
                              ItemContainerStyle="{StaticResource ListBI}" />
-                    <TextBlock x:Name="InvitationsEmpty" Text="No tiene invitaciones pendientes."
+                    <TextBlock x:Name="InvitationsEmpty" Grid.Row="0" Text="No tiene invitaciones pendientes."
                                Style="{StaticResource Hint}" HorizontalAlignment="Center"
                                VerticalAlignment="Center" />
+                    <TextBlock Grid.Row="1" Text="Invitaciones enviadas" Style="{StaticResource H2}" Margin="0,10,0,4" />
+                    <ListBox x:Name="SentInvitationsList" Grid.Row="2" Style="{StaticResource ListB}"
+                             ItemContainerStyle="{StaticResource ListBI}" MaxHeight="130" />
                 </Grid>
             </DockPanel>
         </Grid>

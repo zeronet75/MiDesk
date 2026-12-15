@@ -65,6 +65,9 @@ public sealed class RelayPool : IAsyncDisposable
     /// <summary>Endpoint del relay principal (para la barra de estado).</summary>
     public string Endpoint => _clients.FirstOrDefault(c => c.Enabled)?.Endpoint ?? "(sin relay)";
 
+    /// <summary>Último relay usado para emparejar una sesión (para mostrar la ruta).</summary>
+    public string LastRelayEndpoint { get; private set; } = "";
+
     /// <summary>Puerto directo publicado; se aplica a todos los relays.</summary>
     public int AdvertisedPort
     {
@@ -200,7 +203,9 @@ public sealed class RelayPool : IAsyncDisposable
             attempt.CancelAfter(PerRelayTimeout);
             try
             {
-                return await c.ConnectAsync(id, attempt.Token);
+                var result = await c.ConnectAsync(id, attempt.Token);
+                LastRelayEndpoint = c.Endpoint;
+                return result;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {

@@ -32,6 +32,16 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
   - micrófono del invitado reproducido en el host.
 - Recepción de archivos, chat y portapapeles.
 
+### Novedades
+
+- **P2P UDP** en el cliente Linux: el host anuncia `UDPINFO` al relay y el invitado intenta
+  UDP fiable, luego TCP directo y, si falla, el relay.
+- **Portal Wayland**: guarda el `restore_token` del ScreenCast en
+  `~/.config/MiDesk/portal-token` para reutilizar el permiso de captura en lanzamientos
+  posteriores (el portal decide si vuelve a pedir confirmación).
+- **Chat persistente**, **IDs de confianza**, **bloqueo tras intentos fallidos** y archivos
+  recibidos sin sobrescritura (`nombre (1).ext`).
+
 Requiere `python3-gi`, `gstreamer1.0-pipewire`, `gstreamer1.0-tools` y `gstreamer1.0-plugins-base`
 para el modo host en Wayland, y `pipewire-bin` para audio (vienen en Zorin/Ubuntu estándar).
 

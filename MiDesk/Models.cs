@@ -70,6 +70,11 @@ public sealed class AppConfig
 
     public bool OpenAddressBookOnStart { get; set; } = true;
     public bool NotifyInvitations { get; set; } = true;
+    public bool NotifyChat { get; set; } = true;
+    /// <summary>IDs numéricos autorizados a conectar sin ventana de aceptación (separados por comas).</summary>
+    public string TrustedIds { get; set; } = "";
+    /// <summary>Ajusta calidad/FPS automáticamente según los fps recibidos.</summary>
+    public bool AdaptiveQuality { get; set; }
     public bool StartWithWindows { get; set; } = false;
     public bool LockAtEnd { get; set; } = false;
     public string AccessMode { get; set; } = "always"; // always | visible | never
@@ -180,6 +185,7 @@ public sealed class Contact
     public string Mac { get; set; } = "";
     public bool Favorite { get; set; }
     public string Tags { get; set; } = "";
+    public bool Trusted { get; set; }
     public DateTime LastSeen { get; set; }
 
     [JsonIgnore]
@@ -233,4 +239,19 @@ public sealed class NewsItem
     public string Text { get; set; } = "";
     public string Date { get; set; } = "";
     public string Url { get; set; } = "";
+}
+
+public sealed class ChatMessageRecord
+{
+    public string PeerId { get; set; } = "";
+    public string Direction { get; set; } = "";
+    public string Text { get; set; } = "";
+    public DateTime When { get; set; } = DateTime.Now;
+}
+
+public sealed class SentInvitation
+{
+    public string ToId { get; set; } = "";
+    public string Text { get; set; } = "";
+    public DateTime SentAt { get; set; } = DateTime.Now;
 }

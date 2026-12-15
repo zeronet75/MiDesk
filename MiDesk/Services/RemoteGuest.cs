@@ -2,6 +2,16 @@ using System.Net.Sockets;
 
 namespace MiDesk.Services;
 
+public sealed class FileProgressInfo
+{
+    public string Name { get; set; } = "";
+    public bool Incoming { get; set; }
+    public long Transferred { get; set; }
+    public long Total { get; set; }
+    public bool Done { get; set; }
+    public bool Cancelled { get; set; }
+}
+
 public sealed class RemoteGuest : IAsyncDisposable
 {
     private Stream? _stream;
@@ -33,6 +43,10 @@ public sealed class RemoteGuest : IAsyncDisposable
     public event Action<AudioPacket, byte[]>? AudioBlockReceived;
     public event Action<SystemActionResult>? SystemActionResultReceived;
     public event Action<string>? FileReceived;
+    public event Action<FileProgressInfo>? FileProgress;
+
+    /// <summary>Tipo de ruta usada por la sesión: LAN, P2P UDP, P2P TCP o Relay.</summary>
+    public string Route { get; set; } = "";
 
     public static async Task<RemoteGuest> ConnectDirectAsync(string host, int port, string fingerprint,
         Func<Task<string?>> passwordProvider, Func<Task<string?>>? twoFactorProvider, CancellationToken ct,
@@ -72,6 +86,17 @@ public sealed class RemoteGuest : IAsyncDisposable
     private TcpClient? _tcp;
     private FileStream? _incoming;
     private string? _incomingPath;
+    private string _incomingName = "";
+    private long _incomingTotal;
+    private long _incomingTransferred;
+    private readonly SemaphoreSlim _fileGate = new(1, 1);
+    private CancellationTokenSource? _activeFileCts;
+
+    /// <summary>Cancela la transferencia de archivo saliente en curso.</summary>
+    public void CancelFileTransfer()
+    {
+        try { _activeFileCts?.Cancel(); } catch { }
+    }
 
     public async Task AttachAsync(Stream stream, Func<Task<string?>> passwordProvider,
         Func<Task<string?>>? twoFactorProvider, CancellationToken ct, Action? onChallenge = null)
@@ -250,8 +275,15 @@ public sealed class RemoteGuest : IAsyncDisposable
                         Directory.CreateDirectory(directory);
 
                         _incoming?.Dispose();
-                        _incomingPath = Path.Combine(directory, Path.GetFileName(start.Name));
+                        _incomingPath = FileNames.UniquePath(directory, start.Name);
+                        _incomingName = start.Name;
+                        _incomingTotal = start.Size;
+                        _incomingTransferred = 0;
                         _incoming = new FileStream(_incomingPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                        FileProgress?.Invoke(new FileProgressInfo
+                        {
+                            Name = _incomingName, Incoming = true, Transferred = 0, Total = _incomingTotal
+                        });
                         break;
                     }
                     case "file_chunk":
@@ -261,6 +293,12 @@ public sealed class RemoteGuest : IAsyncDisposable
                         {
                             _incoming.Position = chunk.Offset;
                             await _incoming.WriteAsync(env.Binary, ct);
+                            _incomingTransferred = chunk.Offset + env.Binary.Length;
+                            FileProgress?.Invoke(new FileProgressInfo
+                            {
+                                Name = _incomingName, Incoming = true,
+                                Transferred = _incomingTransferred, Total = _incomingTotal
+                            });
                         }
                         break;
                     }
@@ -268,10 +306,31 @@ public sealed class RemoteGuest : IAsyncDisposable
                     {
                         if (_incoming is null) break;
                         var path = _incomingPath;
+                        var name = _incomingName;
+                        var total = _incomingTotal;
                         await _incoming.FlushAsync(ct);
                         _incoming.Dispose();
                         _incoming = null;
+                        FileProgress?.Invoke(new FileProgressInfo
+                        {
+                            Name = name, Incoming = true, Transferred = total, Total = total, Done = true
+                        });
                         if (path is not null) FileReceived?.Invoke(path);
+                        break;
+                    }
+                    case "file_cancel":
+                    {
+                        if (_incoming is null) break;
+                        var path = _incomingPath;
+                        var name = _incomingName;
+                        var total = _incomingTotal;
+                        _incoming.Dispose();
+                        _incoming = null;
+                        try { if (path is not null && File.Exists(path)) File.Delete(path); } catch { }
+                        FileProgress?.Invoke(new FileProgressInfo
+                        {
+                            Name = name, Incoming = true, Transferred = 0, Total = total, Cancelled = true
+                        });
                         break;
                     }
                     case "bye":
@@ -281,7 +340,16 @@ public sealed class RemoteGuest : IAsyncDisposable
             }
         }
         catch (Exception ex) { Log.Write("Invitado: " + ex.Message); }
-        finally { RaiseClosed(); }
+        finally
+        {
+            if (_incoming is not null)
+            {
+                try { _incoming.Dispose(); } catch { }
+                _incoming = null;
+                try { if (_incomingPath is not null && File.Exists(_incomingPath)) File.Delete(_incomingPath); } catch { }
+            }
+            RaiseClosed();
+        }
     }
 
     private void RaiseClosed()
@@ -358,30 +426,82 @@ public sealed class RemoteGuest : IAsyncDisposable
 
     public Task SendFileRequest(string path) => SendAsync("file_get", new FileRequestDto { Path = path });
 
-    public async Task SendFile(string path, bool clipboard = false, bool print = false)
+    private async Task SendFileRawAsync(string type, object? payload, byte[]? binary)
+    {
+        var s = _stream ?? throw new IOException("Sin conexión con el equipo remoto.");
+        var sendToken = _cts?.Token ?? default;
+        await _send.WaitAsync(sendToken);
+        try
+        {
+            // Nunca se cancela a mitad de un mensaje: dejaría el TLS del stream corrupto.
+            await Protocol.SendAsync(s, type, payload, binary, sendToken);
+        }
+        finally { _send.Release(); }
+    }
+
+    public async Task SendFile(string path, bool clipboard = false, bool print = false, CancellationToken ct = default)
     {
         var info = new FileInfo(path);
-        await SendRawAsync("file_start", new FileStartDto
+        await _fileGate.WaitAsync(ct);
+        using var fileCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _activeFileCts = fileCts;
+        var token = fileCts.Token;
+        try
         {
-            Name = info.Name,
-            Size = info.Length,
-            Clipboard = clipboard,
-            Print = print
-        }, null);
+            token.ThrowIfCancellationRequested();
+            await SendFileRawAsync("file_start", new FileStartDto
+            {
+                Name = info.Name,
+                Size = info.Length,
+                Clipboard = clipboard,
+                Print = print
+            }, null);
 
-        const int chunk = 4 * 1024 * 1024;
-        var buffer = new byte[chunk];
-        long offset = 0;
-        await using var fs = File.OpenRead(path);
-        int read;
-        while ((read = await fs.ReadAsync(buffer)) > 0)
-        {
-            var slice = new byte[read];
-            Buffer.BlockCopy(buffer, 0, slice, 0, read);
-            await SendRawAsync("file_chunk", new FileChunkDto { Offset = offset }, slice);
-            offset += read;
+            FileProgress?.Invoke(new FileProgressInfo
+            {
+                Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length
+            });
+
+            const int chunk = 512 * 1024;
+            var buffer = new byte[chunk];
+            long offset = 0;
+            await using var fs = File.OpenRead(path);
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var read = await fs.ReadAsync(buffer, token);
+                if (read <= 0) break;
+                token.ThrowIfCancellationRequested();
+                var slice = new byte[read];
+                Buffer.BlockCopy(buffer, 0, slice, 0, read);
+                await SendFileRawAsync("file_chunk", new FileChunkDto { Offset = offset }, slice);
+                offset += read;
+                FileProgress?.Invoke(new FileProgressInfo
+                {
+                    Name = info.Name, Incoming = false, Transferred = offset, Total = info.Length
+                });
+            }
+            token.ThrowIfCancellationRequested();
+            await SendFileRawAsync("file_end", new { }, null);
+            FileProgress?.Invoke(new FileProgressInfo
+            {
+                Name = info.Name, Incoming = false, Transferred = info.Length, Total = info.Length, Done = true
+            });
         }
-        await SendRawAsync("file_end", new { }, null);
+        catch (OperationCanceledException)
+        {
+            try { await SendRawAsync("file_cancel", new { }, null); } catch { }
+            FileProgress?.Invoke(new FileProgressInfo
+            {
+                Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length, Cancelled = true
+            });
+            throw;
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeFileCts, fileCts)) _activeFileCts = null;
+            _fileGate.Release();
+        }
     }
 
     public Task SelectMonitor(int index) => SendAsync("select_monitor", new MonitorDto { Index = index });
@@ -391,6 +511,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         try { await Bye(); } catch { }
+        try { _activeFileCts?.Cancel(); } catch { }
         try { _incoming?.Dispose(); } catch { }
         _incoming = null;
         _cts?.Cancel();

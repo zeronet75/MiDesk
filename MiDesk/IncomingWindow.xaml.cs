@@ -33,6 +33,24 @@ public partial class IncomingWindow : Window
 
         BuildPermissions();
 
+        foreach (var record in ConfigStore.LoadChatHistory()
+                     .Where(item => item.PeerId == _request.RemoteId)
+                     .TakeLast(50))
+        {
+            var prefix = record.Direction == "out" ? "Yo: " : RemoteText.Text + ": ";
+            ChatList.Items.Add(prefix + record.Text);
+        }
+
+        var chatMenu = new ContextMenu();
+        var copyChat = new MenuItem { Header = "Copiar mensaje" };
+        copyChat.Click += (_, _) =>
+        {
+            if (ChatList.SelectedItem is not string line) return;
+            try { Clipboard.SetText(line); } catch { }
+        };
+        chatMenu.Items.Add(copyChat);
+        ChatList.ContextMenu = chatMenu;
+
         request.Session.ChatReceived += OnChat;
         request.Session.FilesReceived += OnFilesReceived;
         request.Session.Closed += () => Dispatcher.BeginInvoke(() =>
@@ -76,6 +94,8 @@ public partial class IncomingWindow : Window
             perms.Set(key, _checks[key].IsChecked == true);
 
         _accepted = true;
+        if (TrustBox.IsChecked == true && _request.RemoteId.Length > 0)
+            ConfigStore.SetTrusted(_request.RemoteId, true);
         _request.Accept(perms);
 
         AcceptButton.Visibility = Visibility.Collapsed;
@@ -154,8 +174,14 @@ public partial class IncomingWindow : Window
 
     private void OnChat(string text) => Dispatcher.BeginInvoke(() =>
     {
+        ConfigStore.AddChatMessage(_request.RemoteId, "in", text);
         ChatList.Items.Add(RemoteText.Text + ": " + text);
         if (ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
+        if (ConfigStore.Config.NotifyChat && !IsActive)
+        {
+            AlertSound.ChatMessage();
+            App.Tray?.ShowBalloon("Mensaje de " + RemoteText.Text, text);
+        }
     });
 
     private void ChatSend_Click(object sender, RoutedEventArgs e) => SendChat();
@@ -174,6 +200,7 @@ public partial class IncomingWindow : Window
         var text = ChatInput.Text.Trim();
         if (text.Length == 0) return;
         _ = _request.Session.SendChatAsync(text);
+        ConfigStore.AddChatMessage(_request.RemoteId, "out", text);
         ChatList.Items.Add("Yo: " + text);
         ChatInput.Clear();
     }

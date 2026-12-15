@@ -17,6 +17,7 @@
     <Compile Include="..\MiDesk\Models.cs" Link="Models.cs" />
     <Compile Include="..\MiDesk\ProtocolModels.cs" Link="ProtocolModels.cs" />
     <Compile Include="..\MiDesk\Services\ConfigStore.cs" Link="ConfigStore.cs" />
+    <Compile Include="..\MiDesk\Services\FileNames.cs" Link="FileNames.cs" />
     <Compile Include="..\MiDesk\Services\DiscoveryService.cs" Link="DiscoveryService.cs" />
     <Compile Include="..\MiDesk\Services\IdentityService.cs" Link="IdentityService.cs" />
     <Compile Include="..\MiDesk\Services\KnownHosts.cs" Link="KnownHosts.cs" />
@@ -27,7 +28,10 @@
     <Compile Include="..\MiDesk\Services\ProxyService.cs" Link="ProxyService.cs" />
     <Compile Include="..\MiDesk\Services\RelayClient.cs" Link="RelayClient.cs" />
     <Compile Include="..\MiDesk\Services\RelayPool.cs" Link="RelayPool.cs" />
+    <Compile Include="..\MiDesk\Services\ReliableUdpStream.cs" Link="ReliableUdpStream.cs" />
     <Compile Include="..\MiDesk\Services\RemoteGuest.cs" Link="RemoteGuest.cs" />
+    <Compile Include="..\MiDesk\Services\StunClient.cs" Link="StunClient.cs" />
+    <Compile Include="..\MiDesk\Services\UdpP2pListener.cs" Link="UdpP2pListener.cs" />
     <Compile Include="..\MiDesk\Services\SecureTransport.cs" Link="SecureTransport.cs" />
     <Compile Include="..\MiDesk\Services\TotpService.cs" Link="TotpService.cs" />
   </ItemGroup>

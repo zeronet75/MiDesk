@@ -13,8 +13,62 @@ public sealed class LinuxHost : IAsyncDisposable
 {
     private readonly AppConfig _config;
     private TcpListener? _listener;
+    private UdpP2pListener? _udpListener;
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
+
+    private const int MaxAuthFailures = 5;
+    private static readonly TimeSpan AuthFailureWindow = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan AuthBlockDuration = TimeSpan.FromMinutes(1);
+    private readonly object _authGate = new();
+    private readonly Dictionary<string, (int Failures, DateTime First, DateTime BlockedUntil)> _authFailures = new();
+
+    private static string AuthKey(string label, string id)
+    {
+        var raw = label.StartsWith("udp:", StringComparison.OrdinalIgnoreCase) ? label[4..] : label;
+        var host = raw.Split(':')[0];
+        if (IPAddress.TryParse(host, out var address)) return address.ToString();
+        return "id:" + IdentityService.NormalizeId(id);
+    }
+
+    private bool IsAuthBlocked(string key)
+    {
+        lock (_authGate)
+        {
+            if (!_authFailures.TryGetValue(key, out var state)) return false;
+            var now = DateTime.UtcNow;
+            if (state.BlockedUntil > now) return true;
+            if (now - state.First > AuthFailureWindow || state.BlockedUntil != default)
+            {
+                _authFailures.Remove(key);
+                return false;
+            }
+            return false;
+        }
+    }
+
+    private TimeSpan RegisterAuthFailure(string key)
+    {
+        lock (_authGate)
+        {
+            var now = DateTime.UtcNow;
+            if (!_authFailures.TryGetValue(key, out var state) || now - state.First > AuthFailureWindow)
+                state = (0, now, default);
+            state.Failures++;
+            if (state.Failures >= MaxAuthFailures)
+            {
+                state.BlockedUntil = now + AuthBlockDuration;
+                Log.Write($"Host Linux: bloqueo temporal para {key} tras {state.Failures} intentos fallidos.");
+            }
+            _authFailures[key] = state;
+            return TimeSpan.FromMilliseconds(Math.Min(3000, 200 * state.Failures));
+        }
+    }
+
+    public event Action? UdpInfoChanged;
+    public int UdpLocalPort { get; private set; }
+    public int UdpPublicPort { get; private set; }
+    public string UdpPublicIp { get; private set; } = "";
 
     public Func<string, string, string, Task<bool>>? IncomingConsent { get; set; }
     public event Action<string>? ChatReceived;
@@ -40,9 +94,31 @@ public sealed class LinuxHost : IAsyncDisposable
                 $"No se pudo abrir el puerto {_config.ListenPort}: {ex.Message}", ex);
         }
         _acceptTask = Task.Run(() => AcceptLoopAsync(_cts.Token));
+        _ = Task.Run(() => StartUdpAsync(_cts.Token));
         Log.Write($"Host Linux escuchando en {_config.ListenPort}");
         Status?.Invoke($"Host escuchando en {_config.ListenPort}");
         await Task.CompletedTask;
+    }
+
+    private async Task StartUdpAsync(CancellationToken ct)
+    {
+        try
+        {
+            var listener = new UdpP2pListener(_config.ListenPort, (stream, label) =>
+                HandleStreamAsync(stream, label));
+            await listener.StartAsync(ct).ConfigureAwait(false);
+            _udpListener = listener;
+            UdpLocalPort = listener.LocalPort;
+            UdpPublicIp = listener.PublicIp;
+            UdpPublicPort = listener.PublicPort;
+            Log.Write($"Host Linux P2P UDP escuchando en {UdpLocalPort}.");
+            UdpInfoChanged?.Invoke();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Log.Write("Host Linux P2P UDP no disponible: " + ex.Message);
+        }
     }
 
     private async Task AcceptLoopAsync(CancellationToken ct)
@@ -106,6 +182,15 @@ public sealed class LinuxHost : IAsyncDisposable
                 return;
             }
 
+            var authKey = AuthKey(label, hi.Id);
+            if (IsAuthBlocked(authKey))
+            {
+                Log.Write($"Host Linux: intento bloqueado desde {authKey}.");
+                await Protocol.SendAsync(stream, "rejected",
+                    new RejectInfo { Reason = "demasiados intentos fallidos; espere un minuto" }, ct: cts.Token);
+                return;
+            }
+
             var needPassword = IdentityService.HasPassword(_config);
             var need2fa = _config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret);
             await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
@@ -130,18 +215,24 @@ public sealed class LinuxHost : IAsyncDisposable
             }
             if (!ok)
             {
+                var delay = RegisterAuthFailure(authKey);
+                try { await Task.Delay(delay, cts.Token); } catch { }
                 await Protocol.SendAsync(stream, "rejected",
                     new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
                 return;
             }
             if (need2fa && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow))
             {
+                var delay = RegisterAuthFailure(authKey);
+                try { await Task.Delay(delay, cts.Token); } catch { }
                 await Protocol.SendAsync(stream, "rejected",
                     new RejectInfo { Reason = "código 2FA incorrecto" }, ct: cts.Token);
                 return;
             }
+            lock (_authGate) _authFailures.Remove(authKey);
 
-            var auto = _config.Unattended && _config.AccessMode == "always" && needPassword;
+            var trusted = ConfigStore.IsTrustedId(_config, hi.Id);
+            var auto = (_config.Unattended && _config.AccessMode == "always" && needPassword) || trusted;
             if (!auto)
             {
                 var handler = IncomingConsent;
@@ -332,8 +423,19 @@ public sealed class LinuxHost : IAsyncDisposable
                             : _config.DownloadDirectory;
                         Directory.CreateDirectory(dir);
                         incoming?.Dispose();
-                        incomingPath = Path.Combine(dir, Path.GetFileName(start.Name));
+                        incomingPath = FileNames.UniquePath(dir, start.Name);
                         incoming = new FileStream(incomingPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                        break;
+                    }
+                    case "file_cancel":
+                    {
+                        if (incoming is not null)
+                        {
+                            incoming.Dispose();
+                            incoming = null;
+                            try { if (incomingPath is not null && File.Exists(incomingPath)) File.Delete(incomingPath); } catch { }
+                            incomingPath = null;
+                        }
                         break;
                     }
                     case "file_chunk":
@@ -399,7 +501,13 @@ public sealed class LinuxHost : IAsyncDisposable
         }
         finally
         {
+            var partial = incoming is not null && incomingPath is not null ? incomingPath : null;
             incoming?.Dispose();
+            incoming = null;
+            if (partial is not null)
+            {
+                try { if (File.Exists(partial)) File.Delete(partial); } catch { }
+            }
             micPlayer?.Dispose();
             audioCapture?.Dispose();
         }
@@ -449,6 +557,11 @@ public sealed class LinuxHost : IAsyncDisposable
         if (_acceptTask is not null)
         {
             try { await _acceptTask; } catch { }
+        }
+        if (_udpListener is not null)
+        {
+            try { await _udpListener.DisposeAsync(); } catch { }
+            _udpListener = null;
         }
         _cts?.Dispose();
         await Task.CompletedTask;

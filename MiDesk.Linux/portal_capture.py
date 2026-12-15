@@ -23,6 +23,9 @@ IFACE = "org.freedesktop.portal.ScreenCast"
 WIDTH = int(sys.argv[1]) if len(sys.argv) > 1 else 1920
 HEIGHT = int(sys.argv[2]) if len(sys.argv) > 2 else 1080
 FPS = int(sys.argv[3]) if len(sys.argv) > 3 else 15
+TOKEN_PATH = (sys.argv[4] if len(sys.argv) > 4
+              else os.environ.get("MIDESK_PORTAL_TOKEN",
+                                  os.path.expanduser("~/.config/MiDesk/portal-token")))
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 SENDER = bus.get_unique_name()[1:].replace(".", "_")
@@ -99,23 +102,51 @@ def main():
         session = session.unpack()
     log(f"session={session}")
 
-    log("SelectSources")
+    restore_token = ""
+    try:
+        if os.path.exists(TOKEN_PATH):
+            with open(TOKEN_PATH, "r", encoding="utf-8") as fh:
+                restore_token = fh.read().strip()
+    except Exception as exc:
+        log(f"no se pudo leer restore_token: {exc}")
+
+    log("SelectSources" + (" (con restore_token)" if restore_token else ""))
+    source_opts = {
+        "handle_token": GLib.Variant("s", token()),
+        "types": GLib.Variant("u", 1),      # monitor
+        "multiple": GLib.Variant("b", False),
+        "persist_mode": GLib.Variant("u", 2),
+    }
+    if restore_token:
+        source_opts["restore_token"] = GLib.Variant("s", restore_token)
     portal_request(
         IFACE, "SelectSources",
         lambda tok: GLib.Variant("(oa{sv})", (session, {
+            **source_opts,
             "handle_token": GLib.Variant("s", tok),
-            "types": GLib.Variant("u", 1),      # monitor
-            "multiple": GLib.Variant("b", False),
         })),
     )
 
-    log("Start (se mostrara el dialogo de compartir pantalla)")
+    log("Start (se mostrara el dialogo de compartir pantalla si hace falta)")
     res = portal_request(
         IFACE, "Start",
         lambda tok: GLib.Variant("(osa{sv})", (session, "", {
             "handle_token": GLib.Variant("s", tok),
         })),
     )
+    new_token = res.get("restore_token")
+    if isinstance(new_token, GLib.Variant):
+        new_token = new_token.unpack()
+    if new_token:
+        try:
+            parent = os.path.dirname(TOKEN_PATH)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(TOKEN_PATH, "w", encoding="utf-8") as fh:
+                fh.write(str(new_token))
+            log("restore_token guardado")
+        except Exception as exc:
+            log(f"no se pudo guardar restore_token: {exc}")
     streams = res.get("streams") or []
     if isinstance(streams, GLib.Variant):
         streams = streams.unpack()
