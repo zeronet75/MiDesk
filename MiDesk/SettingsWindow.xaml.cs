@@ -9,6 +9,10 @@ namespace MiDesk;
 public partial class SettingsWindow : Window
 {
     private readonly AppConfig _cfg = ConfigStore.Config;
+    private readonly CancellationTokenSource _closingCts = new();
+    private bool _closed;
+    private bool _rebuildingSidebar;
+    private string _wolMac = "";
     private static readonly char[] RelaySeparators = { ',', ';', '\n' };
 
     private static readonly string[] LangItems = { "Español", "English" };
@@ -27,34 +31,64 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        if (SearchPlaceholder is not null) SearchPlaceholder.Visibility = Visibility.Visible;
         BuildSidebar();
         Closing += (_, _) => ConfigStore.Save();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            try { _closingCts.Cancel(); } catch { }
+        };
     }
+
+    private bool IsAlive => !_closed && IsLoaded && IsVisible;
 
     private void BuildSidebar()
     {
-        AddHeader("Aplicación");
-        AddPage("Interfaz de usuario", "ui");
-        AddPage("Conexión", "conn");
-        AddPage("Wake-On-LAN", "wol");
-        AddPage("Grabación de pantalla", "screenrec");
+        var selectedKey = (Sidebar.SelectedItem as ListBoxItem)?.Tag as string;
+        _rebuildingSidebar = true;
+        Sidebar.Items.Clear();
 
-        AddHeader("Seguridad");
-        AddPage("Acceso", "access");
-        AddPage("Permisos", "perms");
-        AddPage("Privacidad", "privacy");
+        AddSection("Aplicación",
+            ("Interfaz de usuario", "ui"),
+            ("Conexión", "conn"),
+            ("Wake-On-LAN", "wol"),
+            ("Grabación de pantalla", "screenrec"));
 
-        AddHeader("Sesión");
-        AddPage("Presentación", "display");
-        AddPage("Sonido", "sound");
-        AddPage("Grabación", "record");
-        AddPage("Impresora", "printer");
+        AddSection("Seguridad",
+            ("Acceso", "access"),
+            ("Permisos", "perms"),
+            ("Privacidad", "privacy"));
 
-        AddHeader("Cuenta");
-        AddPage("Cuenta y licencia", "account");
+        AddSection("Sesión",
+            ("Presentación", "display"),
+            ("Sonido", "sound"),
+            ("Grabación", "record"),
+            ("Impresora", "printer"));
 
-        if (Sidebar.Items.Count > 0)
-            Sidebar.SelectedIndex = 1;
+        AddSection("Cuenta",
+            ("Cuenta y licencia", "account"));
+
+        var pages = Sidebar.Items.OfType<ListBoxItem>().Where(i => i.Tag is string).ToList();
+        var target = pages.FirstOrDefault(i => (string)i.Tag == selectedKey) ?? pages.FirstOrDefault();
+        Sidebar.SelectedItem = target;
+        _rebuildingSidebar = false;
+        if (target?.Tag is string selected) RenderPage(selected);
+        else ContentPanel.Children.Clear();
+    }
+
+    private void AddSection(string header, params (string Text, string Key)[] pages)
+    {
+        var filter = SearchBox?.Text?.Trim() ?? "";
+        var matching = pages.Where(page =>
+            filter.Length == 0 ||
+            LocalizationService.T(page.Text).Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+            page.Text.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+            page.Key.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matching.Length == 0) return;
+
+        AddHeader(header);
+        foreach (var (text, key) in matching) AddPage(text, key);
     }
 
     private void AddHeader(string text)
@@ -64,7 +98,7 @@ public partial class SettingsWindow : Window
             IsEnabled = false,
             Content = new TextBlock
             {
-                Text = text,
+                Text = LocalizationService.T(text),
                 FontSize = 11,
                 Foreground = (System.Windows.Media.Brush)FindResource("Muted"),
                 Margin = new Thickness(0, 10, 0, 2)
@@ -74,12 +108,29 @@ public partial class SettingsWindow : Window
 
     private void AddPage(string text, string key)
     {
-        Sidebar.Items.Add(new ListBoxItem { Content = text, Tag = key });
+        Sidebar.Items.Add(new ListBoxItem { Content = LocalizationService.T(text), Tag = key });
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (SearchBox is null) return;
+        if (SearchPlaceholder is not null)
+            SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        if (!IsInitialized) return;
+        BuildSidebar();
     }
 
     private void Sidebar_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_rebuildingSidebar) return;
         if (Sidebar.SelectedItem is not ListBoxItem item || item.Tag is not string key) return;
+        RenderPage(key);
+    }
+
+    private void RenderPage(string key)
+    {
         ContentPanel.Children.Clear();
         switch (key)
         {
@@ -111,7 +162,8 @@ public partial class SettingsWindow : Window
             {
                 _cfg.Language = v == "English" ? "en" : "es";
                 LocalizationService.SetLanguage(_cfg.Language);
-                Rebuild();
+                App.Tray?.RefreshMenu();
+                BuildSidebar();
             });
         Combo("Tema", ThemeItems,
             () => _cfg.Theme switch
@@ -138,7 +190,8 @@ public partial class SettingsWindow : Window
             () => _cfg.NotifyInvitations, v => _cfg.NotifyInvitations = v);
         Check("Avisar de mensajes de chat nuevos (sonido y globo si la sesión no tiene foco)",
             () => _cfg.NotifyChat, v => _cfg.NotifyChat = v);
-        Check("Cerrar automáticamente la ventana Aceptar al terminar las conexiones", () => false, _ => { });
+        Check("Cerrar automáticamente la ventana Aceptar al terminar las conexiones",
+            () => _cfg.CloseIncomingOnDisconnect, v => _cfg.CloseIncomingOnDisconnect = v);
 
         Section("Lista de capturas de pantalla");
         Text("Ruta", () => _cfg.ScreenshotPath, v => _cfg.ScreenshotPath = v);
@@ -148,7 +201,7 @@ public partial class SettingsWindow : Window
             if (dlg.ShowDialog() == WinForms.DialogResult.OK)
             {
                 _cfg.ScreenshotPath = dlg.SelectedPath;
-                Rebuild();
+                if (!_closed) Rebuild();
             }
         });
     }
@@ -222,7 +275,7 @@ public partial class SettingsWindow : Window
         Text("Puerto proxy", () => _cfg.ProxyPort.ToString(),
             v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _cfg.ProxyPort = p; });
         Text("Usuario proxy", () => _cfg.ProxyUser, v => _cfg.ProxyUser = v.Trim());
-        Text("Contraseña proxy", () => _cfg.ProxyPassword, v => _cfg.ProxyPassword = v);
+        Password("Contraseña proxy", () => _cfg.ProxyPassword, v => _cfg.ProxyPassword = v);
         Note("Se usa CONNECT con negociación automática: NTLMv2 si el proxy lo ofrece y Basic en caso contrario.");
 
         Section("P2P directo");
@@ -261,26 +314,34 @@ public partial class SettingsWindow : Window
 
     private async Task CheckVpsAsync()
     {
+        if (_closed) return;
+        var ct = _closingCts.Token;
         try
         {
-            var state = await CloudingVps.GetAsync(_cfg.VpsServerName, CancellationToken.None);
+            var state = await CloudingVps.GetAsync(_cfg.VpsServerName, ct);
+            if (!IsAlive) return;
             Ui.Alert(this, state is null
                     ? $"No encuentro el servidor «{_cfg.VpsServerName}» en la cuenta de Clouding."
                     : $"{state.Name}\n\nEstado: {state}\nIP: {state.Ip}",
                 "Clouding");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
-            Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (IsAlive) Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
     private async Task ArchiveVpsAsync()
     {
+        if (_closed) return;
         if (!CloudingVps.HasKey)
         {
-            Ui.Alert(this, "No hay clave API de Clouding en este equipo.", "Clouding",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (IsAlive)
+                Ui.Alert(this, "No hay clave API de Clouding en este equipo.", "Clouding",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (MessageBox.Show(this,
@@ -289,84 +350,111 @@ public partial class SettingsWindow : Window
                 "MiDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
+        var ct = _closingCts.Token;
         try
         {
-            var current = await CloudingVps.GetAsync(_cfg.VpsServerName, CancellationToken.None);
+            var current = await CloudingVps.GetAsync(_cfg.VpsServerName, ct);
             if (current?.Archived == true)
             {
                 if (HasVpsRelay()) SetVpsRelay(false);
-                Ui.Alert(this, "El VPS ya estaba archivado.", "Clouding");
+                if (IsAlive) Ui.Alert(this, "El VPS ya estaba archivado.", "Clouding");
                 return;
             }
 
-            await CloudingVps.ArchiveAsync(_cfg.VpsServerName, CancellationToken.None);
+            await CloudingVps.ArchiveAsync(_cfg.VpsServerName, ct);
             var state = await CloudingVps.WaitAsync(_cfg.VpsServerName, archived: true,
-                TimeSpan.FromMinutes(4), null, CancellationToken.None);
+                TimeSpan.FromMinutes(4), null, ct);
 
             if (state?.Archived == true)
             {
                 if (HasVpsRelay()) SetVpsRelay(false);
+                if (!IsAlive) return;
                 Ui.Alert(this, "VPS archivado. Solo se factura el disco y la IP se conserva.",
                     "Clouding");
                 Rebuild();
             }
-            else
+            else if (IsAlive)
             {
                 Ui.Alert(this, "No se pudo confirmar el archivado. Revisa el panel de Clouding.",
                     "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
-            Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (IsAlive) Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else Log.Write("Clouding (archivar): " + ex.Message);
         }
     }
 
     private async Task UnarchiveVpsAsync()
     {
+        if (_closed) return;
         if (!CloudingVps.HasKey)
         {
-            Ui.Alert(this, "No hay clave API de Clouding en este equipo.", "Clouding",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (IsAlive)
+                Ui.Alert(this, "No hay clave API de Clouding en este equipo.", "Clouding",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
+        var ct = _closingCts.Token;
         try
         {
-            var current = await CloudingVps.GetAsync(_cfg.VpsServerName, CancellationToken.None);
+            var current = await CloudingVps.GetAsync(_cfg.VpsServerName, ct);
             if (current is { Archived: true })
             {
-                await CloudingVps.UnarchiveAsync(_cfg.VpsServerName, CancellationToken.None);
+                await CloudingVps.UnarchiveAsync(_cfg.VpsServerName, ct);
                 var state = await CloudingVps.WaitAsync(_cfg.VpsServerName, archived: false,
-                    TimeSpan.FromMinutes(8), null, CancellationToken.None);
+                    TimeSpan.FromMinutes(8), null, ct);
                 if (state?.Active != true)
                 {
-                    Ui.Alert(this, "El VPS no llegó a estado activo. Revisa el panel de Clouding.",
-                        "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    if (IsAlive)
+                        Ui.Alert(this, "El VPS no llegó a estado activo. Revisa el panel de Clouding.",
+                            "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
             }
 
             SetVpsRelay(true);
+            if (!IsAlive) return;
             Rebuild();
             Ui.Alert(this, "VPS activo y añadido como relay de respaldo.", "Clouding");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
-            Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (IsAlive) Ui.Alert(this, ex.Message, "Clouding", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else Log.Write("Clouding (desarchivar): " + ex.Message);
         }
     }
 
     private void BuildWol()
-    {        PageTitle("Wake-On-LAN");
+    {
+        PageTitle("Wake-On-LAN");
 
         Section("Activar otro equipo");
-        Text("Dirección MAC del equipo remoto", () => "", _ => { }, "AABBCCDDEEFF");
+        Text("Dirección MAC del equipo remoto", () => _wolMac, v => _wolMac = v.Trim(), "AABBCCDDEEFF");
         Note("Introduzca la MAC y pulse el botón para enviar el paquete mágico en la red local.");
         Button("Enviar Wake-On-LAN", () =>
         {
-            var mac = Prompt("Dirección MAC", "AABBCCDDEEFF");
-            if (string.IsNullOrWhiteSpace(mac)) return;
+            var mac = _wolMac.Trim();
+            if (mac.Length == 0)
+            {
+                mac = PromptWindow.Ask(this, LocalizationService.T("Dirección MAC"),
+                    LocalizationService.T("Introduzca la dirección MAC del equipo remoto:"),
+                    "AABBCCDDEEFF") ?? "";
+                mac = mac.Trim();
+            }
+            if (mac.Length == 0)
+            {
+                Ui.Alert(this, "Introduzca una dirección MAC.", "MiDesk");
+                return;
+            }
             try
             {
                 WakeOnLan.Send(mac);
@@ -377,10 +465,7 @@ public partial class SettingsWindow : Window
                 Ui.Alert(this, ex.Message, "MiDesk");
             }
         });
-
-        Section("Permitir que este equipo active a otros");
-        Check("Permitir que este dispositivo active a otros equipos", () => true, _ => { });
-        Note("El equipo debe tener Wake-On-LAN habilitado en la BIOS y en la tarjeta de red.");
+        Note("El equipo remoto debe tener Wake-On-LAN habilitado en la BIOS y en la tarjeta de red.");
     }
 
     private void BuildScreenRecording()
@@ -395,7 +480,7 @@ public partial class SettingsWindow : Window
             if (dlg.ShowDialog() == WinForms.DialogResult.OK)
             {
                 _cfg.RecordingPath = dlg.SelectedPath;
-                Rebuild();
+                if (!_closed) Rebuild();
             }
         });
 
@@ -416,7 +501,7 @@ public partial class SettingsWindow : Window
         {
             var w = new PasswordWindow(PasswordWindow.Mode.Set) { Owner = this };
             w.ShowDialog();
-            Rebuild();
+            if (!_closed) Rebuild();
         });
         Check("Permitir el acceso no vigilado (sin confirmación)",
             () => _cfg.Unattended, v => _cfg.Unattended = v);
@@ -432,7 +517,7 @@ public partial class SettingsWindow : Window
                 if (value && string.IsNullOrEmpty(_cfg.TwoFactorSecret))
                     _cfg.TwoFactorSecret = TotpService.NewSecret();
             });
-        TextReadOnly("Secreto (base32)", () => _cfg.TwoFactorSecret);
+        PasswordReadOnly("Secreto (base32)", () => _cfg.TwoFactorSecret);
         Button("Regenerar secreto", () =>
         {
             _cfg.TwoFactorSecret = TotpService.NewSecret();
@@ -440,10 +525,8 @@ public partial class SettingsWindow : Window
             Rebuild();
         });
         Button("Copiar secreto", () =>
-        {
-            try { System.Windows.Clipboard.SetText(_cfg.TwoFactorSecret); } catch { }
-            Ui.Alert(this, "Secreto copiado. Añádalo a su aplicación de autenticación.", "MiDesk");
-        });
+            CopyToClipboard(_cfg.TwoFactorSecret,
+                "Secreto copiado. Añádalo a su aplicación de autenticación."));
         Note("Añada el secreto a Google Authenticator, Authy u otra app TOTP. " +
              "El código se pedirá al conectar.");
 
@@ -494,7 +577,7 @@ public partial class SettingsWindow : Window
         Section("Modo privacidad");
         Check("Permitir habilitar el modo privacidad",
             () => _cfg.DefaultPermissions.Privacy, v => _cfg.DefaultPermissions.Privacy = v);
-        Note("El modo privacidad (ocultar la pantalla local) no está implementado en esta versión.");
+        Note("El modo privacidad cubre las pantallas locales con una capa negra que no se captura ni roba la entrada; el usuario local puede desactivarlo con el botón visible.");
     }
 
     private void BuildDisplay()
@@ -585,7 +668,7 @@ public partial class SettingsWindow : Window
                 _cfg.PrintWatchFolder = dlg.SelectedPath;
                 _cfg.PrintWatchEnabled = true;
                 ConfigStore.Save();
-                Rebuild();
+                if (!_closed) Rebuild();
             }
         });
 
@@ -680,17 +763,11 @@ public partial class SettingsWindow : Window
         TextReadOnly("ID de MiDesk", () => _cfg.Id);
         Text("Alias", () => _cfg.Alias, v => _cfg.Alias = v.Trim());
         Button("Copiar ID", () =>
-        {
-            try { System.Windows.Clipboard.SetText(_cfg.Id); } catch { }
-            Ui.Alert(this, "ID copiado al portapapeles.", "MiDesk");
-        });
+            CopyToClipboard(_cfg.Id, "ID copiado al portapapeles."));
 
         TextReadOnly("Huella TLS (SHA-256)", () => SecureTransport.LocalFingerprint);
         Button("Copiar huella TLS", () =>
-        {
-            try { System.Windows.Clipboard.SetText(SecureTransport.LocalFingerprint); } catch { }
-            Ui.Alert(this, "Huella copiada al portapapeles.", "MiDesk");
-        });
+            CopyToClipboard(SecureTransport.LocalFingerprint, "Huella copiada al portapapeles."));
         Note("Esta huella identifica el certificado de este equipo. El invitado la exige al conectar; " +
              "si cambia, debe volver a confiar en el equipo.");
 
@@ -784,6 +861,65 @@ public partial class SettingsWindow : Window
         ContentPanel.Children.Add(panel);
     }
 
+    private void Password(string label, Func<string> get, Action<string> set)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.T(label),
+            Style = (Style)FindResource("Hint"),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
+        var box = CreatePasswordBox();
+        box.Password = get();
+        box.PasswordChanged += (_, _) => set(box.Password);
+        panel.Children.Add(box);
+        ContentPanel.Children.Add(panel);
+    }
+
+    private void PasswordReadOnly(string label, Func<string> get)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.T(label),
+            Style = (Style)FindResource("Hint"),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
+        var box = CreatePasswordBox();
+        box.Password = get();
+        box.IsHitTestVisible = false;
+        box.Focusable = false;
+        panel.Children.Add(box);
+        ContentPanel.Children.Add(panel);
+    }
+
+    private PasswordBox CreatePasswordBox() => new()
+    {
+        Background = (Brush)FindResource("Panel2"),
+        Foreground = (Brush)FindResource("Text"),
+        BorderBrush = (Brush)FindResource("Border"),
+        BorderThickness = new Thickness(1),
+        Padding = new Thickness(8, 6, 8, 6),
+        Height = 30
+    };
+
+    private void CopyToClipboard(string text, string successMessage)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            if (IsAlive) Ui.Alert(this, successMessage, "MiDesk");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Portapapeles: " + ex.Message);
+            if (IsAlive)
+                Ui.Alert(this, LocalizationService.Format("No se pudo copiar al portapapeles: {0}", ex.Message),
+                    "MiDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void Combo(string label, string[] items, Func<string> get, Action<string> set)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
@@ -869,38 +1005,9 @@ public partial class SettingsWindow : Window
 
     private void Rebuild()
     {
-        var key = (Sidebar.SelectedItem as ListBoxItem)?.Tag as string;
+        if (_closed) return;
+        var key = (Sidebar.SelectedItem as ListBoxItem)?.Tag as string ?? "ui";
         ContentPanel.Children.Clear();
-        if (key is not null) Sidebar_SelectionChanged(Sidebar, null!);
-    }
-
-    private static string? Prompt(string title, string hint)
-    {
-        var w = new Window
-        {
-            Title = title,
-            Width = 400,
-            Height = 170,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = (System.Windows.Media.Brush)Application.Current.FindResource("Bg"),
-            ResizeMode = ResizeMode.NoResize
-        };
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = title, Margin = new Thickness(0, 0, 0, 8) });
-        var tb = new TextBox { Text = hint, Style = (Style)Application.Current.FindResource("Tb") };
-        panel.Children.Add(tb);
-        var ok = new Button
-        {
-            Content = "Aceptar",
-            Style = (Style)Application.Current.FindResource("AccentBtn"),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 12, 0, 0)
-        };
-        string? result = null;
-        ok.Click += (_, _) => { result = tb.Text; w.Close(); };
-        panel.Children.Add(ok);
-        w.Content = panel;
-        w.ShowDialog();
-        return result;
+        RenderPage(key);
     }
 }

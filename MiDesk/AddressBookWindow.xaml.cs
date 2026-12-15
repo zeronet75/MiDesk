@@ -109,6 +109,10 @@ public partial class AddressBookWindow : Window
             return;
         }
 
+        var isNew = _selected is null;
+        var previousId = isNew ? "" : _selected!.Id;
+        var previouslyTrusted = !isNew && _selected!.Trusted;
+
         if (_selected is null)
         {
             _selected = new Contact();
@@ -125,6 +129,11 @@ public partial class AddressBookWindow : Window
         _selected.Trusted = TrustedBox.IsChecked == true;
 
         ConfigStore.SaveContacts(_all);
+        foreach (var revokedId in AddressBookTrust.RevokedIds(previousId, previouslyTrusted,
+                     _selected.Id, _selected.Trusted))
+        {
+            ConfigStore.SetTrusted(revokedId, false);
+        }
         if (_selected.Trusted) ConfigStore.SetTrusted(_selected.Id, true);
         ReloadList();
     }
@@ -146,9 +155,11 @@ public partial class AddressBookWindow : Window
         if (_selected is null) return;
         if (Ui.Alert(this, Ui.Format("¿Eliminar «{0}»?", _selected.Display), "MiDesk",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var deletedId = _selected.Id;
         _all.Remove(_selected);
         _selected = null;
         ConfigStore.SaveContacts(_all);
+        if (!string.IsNullOrWhiteSpace(deletedId)) ConfigStore.SetTrusted(deletedId, false);
         ReloadList();
         New_Click(sender, e);
     }
@@ -261,5 +272,24 @@ public partial class AddressBookWindow : Window
         }
         Close();
         _ = MainWindow.Instance?.ConnectAsync(id);
+    }
+}
+
+/// <summary>Calcula qué IDs pierden la confianza al guardar o eliminar un contacto.</summary>
+internal static class AddressBookTrust
+{
+    public static IReadOnlyList<string> RevokedIds(string? previousId, bool previouslyTrusted,
+        string? newId, bool nowTrusted)
+    {
+        var revoked = new List<string>();
+        var oldNormalized = IdentityService.NormalizeId(previousId ?? "");
+        var newNormalized = IdentityService.NormalizeId(newId ?? "");
+
+        if (previouslyTrusted && oldNormalized.Length > 0 && oldNormalized != newNormalized)
+            revoked.Add(previousId!);
+        if (!nowTrusted && newNormalized.Length > 0)
+            revoked.Add(newId!);
+
+        return revoked;
     }
 }

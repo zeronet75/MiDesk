@@ -69,6 +69,7 @@ public sealed class AppConfig
     public string ScreenshotPath { get; set; } = "";
 
     public bool OpenAddressBookOnStart { get; set; } = true;
+    public bool CloseIncomingOnDisconnect { get; set; } = true;
     public bool NotifyInvitations { get; set; } = true;
     public bool NotifyChat { get; set; } = true;
     /// <summary>IDs numéricos autorizados a conectar sin ventana de aceptación (separados por comas).</summary>

@@ -17,6 +17,7 @@ public partial class RecordingsWindow : Window
     private void Refresh()
     {
         FilesList.Items.Clear();
+        var failed = false;
         try
         {
             Directory.CreateDirectory(_directory);
@@ -31,20 +32,31 @@ public partial class RecordingsWindow : Window
         }
         catch (Exception ex)
         {
-            Ui.Status(StatusText, "No se pudieron listar las grabaciones: " + ex.Message);
+            failed = true;
+            Ui.Status(StatusText, LocalizationService.T("No se pudieron listar las grabaciones:") + " " + ex.Message);
         }
 
+        if (failed) return;
         Ui.Status(StatusText, FilesList.Items.Count == 0
-            ? "No hay grabaciones en " + _directory
-            : $"{FilesList.Items.Count} grabación(es) en {_directory}");
+            ? LocalizationService.Format("No hay grabaciones en {0}", _directory)
+            : LocalizationService.Format("{0} grabación(es) en {1}", FilesList.Items.Count, _directory));
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
-        Directory.CreateDirectory(_directory);
-        System.Diagnostics.Process.Start("explorer.exe", $"\"{_directory}\"");
+        try
+        {
+            Directory.CreateDirectory(_directory);
+            var start = new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+            start.ArgumentList.Add(_directory);
+            System.Diagnostics.Process.Start(start);
+        }
+        catch (Exception ex)
+        {
+            Ui.Status(StatusText, LocalizationService.Format("No se pudo abrir la carpeta: {0}", ex.Message));
+        }
     }
 
     private void FilesList_SelectionChanged(object sender, SelectionChangedEventArgs e)

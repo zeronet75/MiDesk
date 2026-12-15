@@ -148,9 +148,15 @@ public static class WireGuardService
             p.StandardInput.Write(stdin);
             p.StandardInput.Close();
         }
-        var output = p.StandardOutput.ReadToEnd();
-        var error = p.StandardError.ReadToEnd();
-        p.WaitForExit(10000);
+        var outputTask = p.StandardOutput.ReadToEndAsync();
+        var errorTask = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(10000))
+        {
+            try { p.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException("wg.exe no terminó a tiempo.");
+        }
+        var output = outputTask.GetAwaiter().GetResult();
+        var error = errorTask.GetAwaiter().GetResult();
         if (p.ExitCode != 0)
             throw new InvalidOperationException(string.IsNullOrWhiteSpace(error) ? "wg falló" : error.Trim());
         return output;
@@ -168,7 +174,10 @@ public static class WireGuardService
         {
             using var p = Process.Start(psi)!;
             if (!p.WaitForExit(60000))
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
                 throw new TimeoutException("El asistente de WireGuard no terminó a tiempo.");
+            }
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {

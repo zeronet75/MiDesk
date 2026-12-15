@@ -9,6 +9,7 @@ public partial class ShellWindow : Window
 {
     private readonly RemoteGuest _guest;
     private bool _started;
+    private bool _closed;
 
     public ShellWindow(RemoteGuest guest)
     {
@@ -18,9 +19,15 @@ public partial class ShellWindow : Window
         Loaded += (_, _) => StartShell();
         Closed += (_, _) =>
         {
+            _closed = true;
             _guest.ShellOutput -= OnOutput;
-            _ = _guest.SendShellStop();
+            _ = StopShellAsync();
         };
+    }
+
+    private async Task StopShellAsync()
+    {
+        try { await _guest.SendShellStop(); } catch { }
     }
 
     private string SelectedShell =>
@@ -30,16 +37,18 @@ public partial class ShellWindow : Window
 
     private void StartShell()
     {
+        if (_closed) return;
         _started = true;
         OutputBox.Clear();
         Ui.Status(StatusText, "Shell: " + SelectedShell);
-        _ = _guest.SendShellStart(SelectedShell);
+        try { _ = _guest.SendShellStart(SelectedShell); } catch { }
         InputBox.Focus();
     }
 
     private void Restart_Click(object sender, RoutedEventArgs e)
     {
-        _ = _guest.SendShellStop();
+        if (_closed) return;
+        try { _ = _guest.SendShellStop(); } catch { }
         StartShell();
     }
 
@@ -48,11 +57,20 @@ public partial class ShellWindow : Window
         if (_started) Restart_Click(sender, e);
     }
 
-    private void OnOutput(string text) => Dispatcher.BeginInvoke(() =>
+    private void OnOutput(string text)
     {
-        OutputBox.AppendText(text);
-        OutputBox.ScrollToEnd();
-    });
+        if (_closed) return;
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                OutputBox.AppendText(text);
+                OutputBox.ScrollToEnd();
+            }));
+        }
+        catch { }
+    }
 
     private void Send_Click(object sender, RoutedEventArgs e) => Send();
 
@@ -67,9 +85,10 @@ public partial class ShellWindow : Window
 
     private void Send()
     {
+        if (_closed) return;
         var text = InputBox.Text;
         if (text.Length == 0) return;
-        _ = _guest.SendShellInput(text + "\r\n");
+        try { _ = _guest.SendShellInput(text + "\r\n"); } catch { }
         InputBox.Clear();
     }
 }

@@ -19,6 +19,11 @@ public partial class MainWindow : Window
     private List<RecentSession> _recents = new();
     private ScreenRecorder? _screenRecorder;
     private bool _exiting;
+    private bool _addressBookOpenedOnStart;
+    private readonly SemaphoreSlim _connectGate = new(1, 1);
+    private readonly Dictionary<string, TaskCompletionSource<bool>> _reconnectWakes =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _reconnectWakeLock = new();
 
     public MainWindow()
     {
@@ -37,22 +42,93 @@ public partial class MainWindow : Window
         UpdateStatus();
 
         App.Host.Incoming += Host_Incoming;
-        App.Relay.StatusChanged += () => Dispatcher.BeginInvoke(new Action(UpdateStatus));
+        App.Relay.StatusChanged += OnRelayStatusChanged;
         App.Relay.InvitationReceived += OnInvitationReceived;
-        App.Discovery.PeerSeen += _ => Dispatcher.BeginInvoke(new Action(LoadDiscovered));
+        App.Discovery.PeerSeen += OnPeerSeen;
 
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        Loaded += (_, _) =>
+        {
+            if (_addressBookOpenedOnStart) return;
+            _addressBookOpenedOnStart = true;
+            if (!ShouldOpenAddressBookOnStart(ConfigStore.Config.OpenAddressBookOnStart,
+                    Environment.GetCommandLineArgs())) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_exiting) return;
+                var book = new AddressBookWindow { Owner = this };
+                book.Closed += (_, _) => LoadFavorites();
+                book.Show();
+            }));
+        };
     }
 
-    private TaskCompletionSource<bool>? _reconnectWake;
+    internal static bool ShouldOpenAddressBookOnStart(bool enabled, IReadOnlyList<string>? args)
+    {
+        if (!enabled) return false;
+        if (args is null) return true;
+        foreach (var arg in args)
+        {
+            if (string.Equals(arg, "--tray", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(arg, "--selftest", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
 
-    private void OnNetworkChanged(object? sender, EventArgs e) => _reconnectWake?.TrySetResult(true);
+    private void OnRelayStatusChanged() =>
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_exiting) UpdateStatus();
+        }));
+
+    private void OnPeerSeen(PeerInfo _)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_exiting) LoadDiscovered();
+            }));
+        }
+        catch { }
+    }
+
+    private void WakeReconnects()
+    {
+        List<TaskCompletionSource<bool>> wakes;
+        lock (_reconnectWakeLock)
+        {
+            wakes = _reconnectWakes.Values.ToList();
+            _reconnectWakes.Clear();
+        }
+        foreach (var wake in wakes) wake.TrySetResult(true);
+    }
+
+    private TaskCompletionSource<bool> ArmReconnectWake(string key)
+    {
+        var wake = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_reconnectWakeLock) _reconnectWakes[key] = wake;
+        return wake;
+    }
+
+    private void DisarmReconnectWake(string key, TaskCompletionSource<bool> wake)
+    {
+        lock (_reconnectWakeLock)
+        {
+            if (_reconnectWakes.TryGetValue(key, out var current) && ReferenceEquals(current, wake))
+                _reconnectWakes.Remove(key);
+        }
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e) => WakeReconnects();
 
     private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
-        if (e.Mode == Microsoft.Win32.PowerModes.Resume) _reconnectWake?.TrySetResult(true);
+        if (e.Mode == Microsoft.Win32.PowerModes.Resume) WakeReconnects();
     }
 
     /// <summary>
@@ -193,12 +269,21 @@ public partial class MainWindow : Window
             var url = item.Url;
             border.MouseLeftButtonUp += (_, _) =>
             {
+                if (!IsAllowedNewsUrl(url))
+                {
+                    Log.Write("Noticias: enlace no permitido: " + url);
+                    return;
+                }
                 try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
                 catch (Exception ex) { Log.Write("Noticias (enlace): " + ex.Message); }
             };
         }
         return border;
     }
+
+    internal static bool IsAllowedNewsUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     private void AddRow(ListBox box, string title, string subtitle, object tag, bool favorite = false)
     {
@@ -379,7 +464,7 @@ public partial class MainWindow : Window
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void Maximize_Click(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-    private void Close_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     private void AddressBox_TextChanged(object sender, TextChangedEventArgs e) =>
         AddressPlaceholder.Visibility = string.IsNullOrEmpty(AddressBox.Text) ? Visibility.Visible : Visibility.Collapsed;
@@ -425,16 +510,13 @@ public partial class MainWindow : Window
         return Task.FromResult(code);
     }
 
-    private bool _connecting;
-
-    public async Task ConnectAsync(string address, bool quiet = false, string? password = null)
+    public async Task<bool> ConnectAsync(string address, bool quiet = false, string? password = null)
     {
-        if (string.IsNullOrWhiteSpace(address)) return;
-        if (_connecting) return;
-        _connecting = true;
-        Ui.Status(StatusBar, "Conectando…");
+        if (string.IsNullOrWhiteSpace(address)) return false;
+        await _connectGate.WaitAsync();
         try
         {
+            Ui.Status(StatusBar, "Conectando…");
             _lastPassword = null;
 
             // Las respuestas se piden una sola vez por intento de conexión: el sondeo P2P
@@ -475,15 +557,18 @@ public partial class MainWindow : Window
             var win = new SessionWindow(guest, address.Trim(), guest.HostName);
             win.ReconnectRequested += target => _ = ReconnectAsync(target);
             win.Show();
+            return true;
         }
         catch (Exception ex)
         {
             if (quiet) throw;
-            Ui.Alert(this, ex.Message, "No se pudo conectar", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!_exiting)
+                Ui.Alert(this, ex.Message, "No se pudo conectar", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
         }
         finally
         {
-            _connecting = false;
+            _connectGate.Release();
             UpdateStatus();
         }
     }
@@ -497,25 +582,33 @@ public partial class MainWindow : Window
 
         for (var attempt = 0; attempt < delaysSeconds.Length; attempt++)
         {
-            _reconnectWake = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var jitter = TimeSpan.FromMilliseconds(Random.Shared.Next(0, 1000));
-            var delay = Task.Delay(TimeSpan.FromSeconds(delaysSeconds[attempt]) + jitter);
-            await Task.WhenAny(delay, _reconnectWake.Task);
-            _reconnectWake = null;
-
+            var wake = ArmReconnectWake(key);
             try
             {
-                await ConnectAsync(key, quiet: true, password: saved);
-                return;
+                var jitter = TimeSpan.FromMilliseconds(Random.Shared.Next(0, 1000));
+                var delay = Task.Delay(TimeSpan.FromSeconds(delaysSeconds[attempt]) + jitter);
+                await Task.WhenAny(delay, wake.Task);
+            }
+            finally
+            {
+                DisarmReconnectWake(key, wake);
+            }
+
+            if (_exiting) return;
+            try
+            {
+                if (await ConnectAsync(key, quiet: true, password: saved)) return;
             }
             catch
             {
                 // se reintenta con la siguiente espera
             }
+            if (_exiting) return;
         }
 
-        Ui.Alert(this, "No se pudo restablecer la sesión con " + address + ".", "MiDesk",
-            MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!_exiting)
+            Ui.Alert(this, "No se pudo restablecer la sesión con " + address + ".", "MiDesk",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private async Task<RemoteGuest> ConnectTransportAsync(string address,
@@ -585,6 +678,7 @@ public partial class MainWindow : Window
             }
 
             if (ConfigStore.Config.AllowDirect && candidate is not null &&
+                SecureTransport.IsValidFingerprint(candidate.Fingerprint) &&
                 (candidate.Port > 0 || candidate.UdpPort > 0 || candidate.UdpLanPort > 0))
             {
                 // 1) Intento P2P por UDP (hole punching / LAN). 2 s para saber si el host
@@ -592,6 +686,7 @@ public partial class MainWindow : Window
                 var udpEndpoints = BuildUdpEndpoints(candidate);
                 if (udpEndpoints.Count > 0)
                 {
+                    KnownHosts.RequireUnchanged(id, candidate.Fingerprint);
                     using var udpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     var udpHostReached = 0;
                     void OnUdpChallenge()
@@ -634,6 +729,7 @@ public partial class MainWindow : Window
                 // 2) Intento P2P por TCP directo (puerto publicado / LAN).
                 if (candidate.Port > 0)
                 {
+                    KnownHosts.RequireUnchanged(id, candidate.Fingerprint);
                     using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     var hostReached = 0;
                     void OnChallenge()
@@ -802,7 +898,18 @@ public partial class MainWindow : Window
             _ = ConnectAsync(p.Id);
     }
 
-    private void RefreshDiscovery_Click(object sender, RoutedEventArgs e) => LoadDiscovered();
+    private async void RefreshDiscovery_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await App.Discovery.DiscoverAsync(TimeSpan.FromSeconds(1.2));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Descubrimiento: " + ex.Message);
+        }
+        if (!_exiting) LoadDiscovered();
+    }
 
     private void ShowAllRecents_Click(object sender, RoutedEventArgs e) => TabRecent.IsChecked = true;
 
@@ -881,9 +988,9 @@ public partial class MainWindow : Window
         try
         {
             _screenRecorder = new ScreenRecorder(path, monitor, ConfigStore.Config.Fps,
-                message => Dispatcher.BeginInvoke(() => Ui.Status(StatusBar, message),
+                message => Dispatcher.BeginInvoke(new Action(() => Ui.Status(StatusBar, message))),
                 ConfigStore.Config.RecordScreenAudio, ConfigStore.Config.RecordScreenMicrophone,
-                ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice));
+                ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice);
             RecordingBadge.Visibility = Visibility.Visible;
             Ui.Status(StatusBar, "Grabando pantalla…");
         }
@@ -895,6 +1002,15 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        if (ReferenceEquals(Instance, this)) Instance = null;
+        App.Host.Incoming -= Host_Incoming;
+        App.Relay.StatusChanged -= OnRelayStatusChanged;
+        App.Relay.InvitationReceived -= OnInvitationReceived;
+        App.Discovery.PeerSeen -= OnPeerSeen;
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        WakeReconnects();
         _screenRecorder?.Dispose();
         _screenRecorder = null;
         base.OnClosed(e);
@@ -973,8 +1089,16 @@ public partial class MainWindow : Window
 
     private void CopyId_Click(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(ConfigStore.Config.Id); } catch { }
-        Ui.Status(StatusBar, "ID copiado al portapapeles");
+        try
+        {
+            Clipboard.SetText(ConfigStore.Config.Id);
+            Ui.Status(StatusBar, "ID copiado al portapapeles");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Portapapeles: " + ex.Message);
+            Ui.Status(StatusBar, LocalizationService.Format("No se pudo copiar al portapapeles: {0}", ex.Message));
+        }
     }
 
     private void LoadInvitations()
@@ -1100,8 +1224,23 @@ public partial class MainWindow : Window
                    $"{LocalizationService.T("Red local:")} {NetUtil.LocalIPv4()}:{cfg.ListenPort}\n" +
                    $"Relay: {relay}\n" +
                    $"{LocalizationService.T("Huella TLS:")} {SecureTransport.LocalFingerprint}";
-        try { Clipboard.SetText(text); } catch { }
-        Ui.Alert(this, text + "\n\n" + LocalizationService.T("(Texto copiado al portapapeles)"), "Invitar",
+        var copied = false;
+        var copyError = "";
+        try
+        {
+            Clipboard.SetText(text);
+            copied = true;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Portapapeles: " + ex.Message);
+            copyError = ex.Message;
+        }
+
+        var suffix = copied
+            ? LocalizationService.T("(Texto copiado al portapapeles)")
+            : LocalizationService.Format("No se pudo copiar al portapapeles: {0}", copyError);
+        Ui.Alert(this, text + "\n\n" + suffix, "Invitar",
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 

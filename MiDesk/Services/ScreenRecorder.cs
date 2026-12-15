@@ -35,41 +35,67 @@ public sealed class ScreenRecorder : IDisposable
         _monitor = monitor;
         _fps = Math.Clamp(fps, 1, 30);
 
-        if (withSystemAudio || withMicrophone)
+        AudioEngine? audio = null;
+        Mp4Recorder? recorder = null;
+        System.Threading.Timer? timer = null;
+        System.Threading.Timer? audioTimer = null;
+        try
         {
-            _audio = new AudioEngine();
-            _audio.Status += message => status?.Invoke(message);
-            _audio.LoopbackBlock += OnLoopback;
-            _audio.MicrophoneBlock += OnMicrophone;
-
-            if (withSystemAudio) _audio.StartLoopback(renderDevice);
-            if (withMicrophone) _audio.StartMicrophone(captureDevice);
-
-            // Si no hay dispositivo disponible, no se crea una pista de audio vacía.
-            if (!_audio.LoopbackActive && !_audio.MicrophoneActive)
+            if (withSystemAudio || withMicrophone)
             {
-                _audio.Dispose();
-                _audio = null;
+                audio = new AudioEngine();
+                audio.Status += message => status?.Invoke(message);
+                audio.LoopbackBlock += OnLoopback;
+                audio.MicrophoneBlock += OnMicrophone;
+
+                if (withSystemAudio) audio.StartLoopback(renderDevice);
+                if (withMicrophone) audio.StartMicrophone(captureDevice);
+
+                // Si no hay dispositivo disponible, no se crea una pista de audio vacía.
+                if (!audio.LoopbackActive && !audio.MicrophoneActive)
+                {
+                    audio.Dispose();
+                    audio = null;
+                }
             }
+
+            recorder = Mp4Recorder.TryCreate(path, monitor.Width, monitor.Height, _fps, audio is not null, status)
+                        ?? throw new InvalidOperationException("No se pudo iniciar la grabación.");
+
+            if (audio is not null) recorder.AddAudio(new byte[AudioBlock.BlockBytes]);
+
+            // Los relojes se crean antes que los temporizadores y el primer tick se
+            // programa cuando todos los campos ya están asignados.
+            var captureClock = System.Diagnostics.Stopwatch.StartNew();
+            System.Diagnostics.Stopwatch? audioClock = null;
+            if (audio is not null) audioClock = System.Diagnostics.Stopwatch.StartNew();
+
+            var period = Math.Max(40, 1000 / _fps);
+            timer = new System.Threading.Timer(_ => Capture(), null, Timeout.Infinite, Timeout.Infinite);
+            if (audio is not null)
+            {
+                audioTimer = new System.Threading.Timer(_ => PumpSilence(), null,
+                    Timeout.Infinite, Timeout.Infinite);
+            }
+
+            _audio = audio;
+            _audioClock = audioClock;
+            _audioTimer = audioTimer;
+            _recorder = recorder;
+            _captureClock = captureClock;
+            _timer = timer;
+
+            timer.Change(0, period);
+            audioTimer?.Change(20, 20);
         }
-
-        _recorder = Mp4Recorder.TryCreate(path, monitor.Width, monitor.Height, fps, _audio is not null, status)
-                    ?? throw new InvalidOperationException("No se pudo iniciar la grabación.");
-
-        if (_audio is not null) _recorder.AddAudio(new byte[AudioBlock.BlockBytes]);
-
-        var period = Math.Max(40, 1000 / _fps);
-        _timer = new System.Threading.Timer(_ => Capture(), null, 0, period);
-
-        if (_audio is not null)
+        catch
         {
-            _audioClock = System.Diagnostics.Stopwatch.StartNew();
-            _audioTimer = new System.Threading.Timer(_ => PumpSilence(), null, 20, 20);
+            try { timer?.Dispose(); } catch { }
+            try { audioTimer?.Dispose(); } catch { }
+            try { audio?.Dispose(); } catch { }
+            try { recorder?.Dispose(); } catch { }
+            throw;
         }
-
-        // Vídeo y audio deben contar desde el mismo instante; si el vídeo arranca
-        // antes de terminar de inicializar el audio, el MP4 queda desalineado.
-        _captureClock = System.Diagnostics.Stopwatch.StartNew();
     }
 
     /// <summary>

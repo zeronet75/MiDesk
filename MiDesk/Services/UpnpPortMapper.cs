@@ -322,13 +322,13 @@ public sealed class UpnpMapping : IPortMapping
                 "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
                 $"<u:DeletePortMapping xmlns:u=\"{_service.ServiceType}\">" +
-                "<NewRemoteHost></NewRemoteHost><NewExternalPort>{_port}</NewExternalPort>" +
+                $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{_port}</NewExternalPort>" +
                 "<NewProtocol>TCP</NewProtocol></u:DeletePortMapping></s:Body></s:Envelope>",
                 Encoding.UTF8, "text/xml");
             content.Headers.TryAddWithoutValidation("SOAPACTION",
                 $"\"{_service.ServiceType}#DeletePortMapping\"");
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-            await http.PostAsync(_service.ControlUri, content);
+            await http.PostAsync(_service.ControlUri, content).ConfigureAwait(false);
         }
         catch { }
     }

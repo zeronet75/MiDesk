@@ -65,7 +65,7 @@ public static class NatPmpPortMapper
 
     internal static (int Result, int ExternalPort, int Lifetime)? ParseMapResponse(byte[] response)
     {
-        if (response.Length < 16 || response[1] != 0x82) return null;
+        if (response.Length < 16 || response[0] != 0 || response[1] != 0x82) return null;
         var result = (response[2] << 8) | response[3];
         var externalPort = (response[10] << 8) | response[11];
         var lifetime = (response[12] << 24) | (response[13] << 16) | (response[14] << 8) | response[15];
@@ -75,7 +75,8 @@ public static class NatPmpPortMapper
     private static async Task<(int ExternalPort, int Lifetime)?> MapAsync(IPAddress gateway,
         int port, int lifetime, CancellationToken ct)
     {
-        var response = await RequestAsync(gateway, BuildMapRequest(port, port, lifetime), 16, ct);
+        var response = await RequestAsync(gateway, BuildMapRequest(port, port, lifetime), 16, ct)
+            .ConfigureAwait(false);
         if (response is null) return null;
         var parsed = ParseMapResponse(response);
         if (parsed is null || parsed.Value.Result != 0 || parsed.Value.ExternalPort <= 0) return null;
@@ -83,7 +84,27 @@ public static class NatPmpPortMapper
     }
 
     internal static Task<(int ExternalPort, int Lifetime)?> RenewAsync(IPAddress gateway, int port,
-        CancellationToken ct) => MapAsync(gateway, port, 7200, ct);
+        CancellationToken ct) => RenewAsync(gateway, port, port, ct);
+
+    internal static async Task<(int ExternalPort, int Lifetime)?> RenewAsync(IPAddress gateway,
+        int internalPort, int externalPort, CancellationToken ct,
+        Func<IPAddress, byte[], int, CancellationToken, Task<byte[]?>>? transport = null)
+    {
+        var send = transport ?? RequestAsync;
+        var response = await send(gateway, BuildMapRequest(internalPort, externalPort, 7200), 16, ct)
+            .ConfigureAwait(false);
+        if (response is null) return null;
+
+        var parsed = ParseMapResponse(response);
+        if (parsed is null || parsed.Value.Result != 0 ||
+            parsed.Value.ExternalPort <= 0 || parsed.Value.Lifetime <= 0)
+            return null;
+
+        // Al renovar se pidió el puerto externo real: si el router responde otro,
+        // el mapeo ya no es el que se está anunciando.
+        if (externalPort > 0 && parsed.Value.ExternalPort != externalPort) return null;
+        return (parsed.Value.ExternalPort, parsed.Value.Lifetime);
+    }
 
     private static async Task<byte[]?> RequestAsync(IPAddress gateway, byte[] request, int expected,
         CancellationToken ct)
@@ -139,7 +160,8 @@ public sealed class NatPmpMapping : IPortMapping
         if (Volatile.Read(ref _disposed) != 0) return;
         try
         {
-            var renewed = await NatPmpPortMapper.RenewAsync(_gateway, _internalPort, CancellationToken.None);
+            var renewed = await NatPmpPortMapper.RenewAsync(_gateway, _internalPort, ExternalPort,
+                CancellationToken.None).ConfigureAwait(false);
             if (renewed is null)
                 Log.Write("NAT-PMP: no se pudo renovar el mapeo.");
         }
@@ -157,7 +179,7 @@ public sealed class NatPmpMapping : IPortMapping
         {
             using var udp = new UdpClient(AddressFamily.InterNetwork);
             var request = NatPmpPortMapper.BuildMapRequest(_internalPort, ExternalPort, 0);
-            await udp.SendAsync(request, new IPEndPoint(_gateway, 5351));
+            await udp.SendAsync(request, new IPEndPoint(_gateway, 5351)).ConfigureAwait(false);
         }
         catch { }
     }

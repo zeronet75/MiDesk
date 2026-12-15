@@ -10,6 +10,8 @@ namespace MiDesk.Services;
 /// </summary>
 public static class ThemeService
 {
+    private static readonly object Gate = new();
+    private static volatile string? _configuredTheme;
     private static bool _watchingSystem;
 
     public static string DictionaryPath(string? theme, bool systemUsesLight) =>
@@ -35,6 +37,21 @@ public static class ThemeService
 
     public static void Apply(string? theme)
     {
+        _configuredTheme = theme;
+
+        var app = Application.Current;
+        if (app is null) return;
+        if (!app.Dispatcher.CheckAccess())
+        {
+            app.Dispatcher.BeginInvoke(new Action(() => ApplyOnUi(theme)));
+            return;
+        }
+        ApplyOnUi(theme);
+    }
+
+    private static void ApplyOnUi(string? theme)
+    {
+        _configuredTheme = theme;
         var resources = Application.Current?.Resources;
         if (resources is null) return;
 
@@ -50,10 +67,50 @@ public static class ThemeService
 
         Log.Write($"Tema aplicado: {path} (tema='{theme}', diccionarios={merged.Count})");
 
-        if (theme == "sistema" && !_watchingSystem)
+        if (theme == "sistema") EnsureSystemWatcher();
+        else DetachSystemWatcher();
+    }
+
+    private static void EnsureSystemWatcher()
+    {
+        lock (Gate)
         {
+            if (_watchingSystem) return;
             _watchingSystem = true;
-            SystemEvents.UserPreferenceChanged += (_, _) => Apply("sistema");
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        }
+    }
+
+    private static void DetachSystemWatcher()
+    {
+        lock (Gate)
+        {
+            if (!_watchingSystem) return;
+            _watchingSystem = false;
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        }
+    }
+
+    private static void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (_configuredTheme != "sistema") return;
+        var app = Application.Current;
+        if (app is null) return;
+        if (app.Dispatcher.CheckAccess())
+        {
+            ApplyOnUi("sistema");
+            return;
+        }
+        try
+        {
+            app.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_configuredTheme == "sistema") ApplyOnUi("sistema");
+            }));
+        }
+        catch
+        {
+            // La aplicación puede estar cerrándose.
         }
     }
 }

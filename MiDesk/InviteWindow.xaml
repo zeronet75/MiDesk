@@ -23,8 +23,8 @@
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button Style="{StaticResource Btn}" Content="Copiar datos de conexión" Click="Copy_Click" Margin="0,0,8,0" />
-            <Button Style="{StaticResource Btn}" Content="Cancelar" Click="Cancel_Click" Margin="0,0,8,0" />
-            <Button Style="{StaticResource AccentBtn}" Content="Enviar invitación" Click="Send_Click" />
+            <Button Style="{StaticResource Btn}" Content="Cancelar" Click="Cancel_Click" Margin="0,0,8,0" IsCancel="True" />
+            <Button Style="{StaticResource AccentBtn}" Content="Enviar invitación" Click="Send_Click" IsDefault="True" />
         </StackPanel>
     </StackPanel>
 </Window>

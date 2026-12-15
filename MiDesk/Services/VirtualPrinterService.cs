@@ -34,6 +34,19 @@ public static class VirtualPrinterService
     public static string ResolvePort(string? folder) =>
         Path.Combine(ResolveFolder(folder), JobFileName);
 
+    internal static string ValidateFolder(string? folder)
+    {
+        var fullFolder = ResolveFolder(folder);
+        if (!Path.IsPathRooted(fullFolder) ||
+            fullFolder.StartsWith(@"\\", StringComparison.Ordinal) ||
+            fullFolder.StartsWith("//", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "La carpeta de la impresora virtual debe ser una ruta local (por ejemplo C:\\...).");
+        }
+        return fullFolder;
+    }
+
     /// <summary>True si existe la cola de impresión creada por MiDesk.</summary>
     public static bool IsInstalled
     {
@@ -73,14 +86,7 @@ public static class VirtualPrinterService
     /// <summary>Instala o actualiza la impresora virtual apuntando a la carpeta indicada.</summary>
     public static void Install(string? folder)
     {
-        var fullFolder = ResolveFolder(folder);
-        if (!Path.IsPathRooted(fullFolder) ||
-            fullFolder.StartsWith(@"\\", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                "La carpeta de la impresora virtual debe ser una ruta local (por ejemplo C:\\...).");
-        }
-
+        var fullFolder = ValidateFolder(folder);
         Directory.CreateDirectory(fullFolder);
         var port = ResolvePort(fullFolder);
         RunElevated("install", port);
@@ -98,14 +104,14 @@ public static class VirtualPrinterService
     private static void RunElevated(string action, string port)
     {
         var id = Guid.NewGuid().ToString("N");
-        var scriptPath = Path.Combine(Path.GetTempPath(), $"midesk-printer-{id}.ps1");
         var logPath = Path.Combine(Path.GetTempPath(), $"midesk-printer-{id}.log");
         try
         {
-            File.WriteAllText(scriptPath, Script, new UTF8Encoding(false));
-            var args =
-                $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\" " +
-                $"-Action {action} -PrinterName \"{PrinterName}\" -PortName \"{port}\" -LogPath \"{logPath}\"";
+            // -EncodedCommand evita dejar un .ps1 en %TEMP% que pueda sustituirse
+            // entre el UAC y la ejecución elevada.
+            var script = BuildScript(action, PrinterName, port, logPath);
+            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+            var args = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}";
             var psi = new ProcessStartInfo("powershell.exe", args)
             {
                 UseShellExecute = true,
@@ -117,7 +123,10 @@ public static class VirtualPrinterService
                 using var process = Process.Start(psi)
                     ?? throw new InvalidOperationException("No se pudo iniciar el asistente de instalación.");
                 if (!process.WaitForExit(60000))
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
                     throw new TimeoutException("La instalación de la impresora no terminó a tiempo.");
+                }
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
@@ -139,18 +148,24 @@ public static class VirtualPrinterService
         }
         finally
         {
-            try { File.Delete(scriptPath); } catch { }
             try { File.Delete(logPath); } catch { }
         }
     }
 
+    private static string EscapePowerShell(string value) =>
+        value.Replace("'", "''", StringComparison.Ordinal);
+
+    internal static string BuildScript(string action, string printerName, string portName, string logPath)
+    {
+        var header = new StringBuilder();
+        header.Append("$Action = '").Append(EscapePowerShell(action)).Append("'\n");
+        header.Append("$PrinterName = '").Append(EscapePowerShell(printerName)).Append("'\n");
+        header.Append("$PortName = '").Append(EscapePowerShell(portName)).Append("'\n");
+        header.Append("$LogPath = '").Append(EscapePowerShell(logPath)).Append("'\n");
+        return header.ToString() + Script;
+    }
+
     private const string Script = """
-        param(
-            [string]$Action,
-            [string]$PrinterName,
-            [string]$PortName,
-            [string]$LogPath
-        )
         function W($s) { Add-Content -LiteralPath $LogPath -Value $s -Encoding UTF8 }
         $ErrorActionPreference = 'Stop'
         try {

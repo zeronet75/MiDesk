@@ -16,9 +16,17 @@ public static class StartupService
         if (key is null) return;
 
         if (enabled)
-            key.SetValue(ValueName, BuildCommand(exePath ?? Environment.ProcessPath ?? "MiDesk.exe"));
+        {
+            var command = BuildCommand(exePath ?? Environment.ProcessPath ?? "MiDesk.exe");
+            if (key.GetValue(ValueName) is string current &&
+                string.Equals(current, command, StringComparison.Ordinal))
+                return;
+            key.SetValue(ValueName, command);
+        }
         else
+        {
             key.DeleteValue(ValueName, throwOnMissingValue: false);
+        }
     }
 
     public static bool IsEnabled()

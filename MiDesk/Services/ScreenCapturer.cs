@@ -56,12 +56,46 @@ public static class ScreenCapturer
     }
 
     private static readonly DxgiCapturer Dxgi = new();
+    private static readonly object LastFrameGate = new();
+    private static readonly Dictionary<string, BitmapSource> LastFrames = new(StringComparer.OrdinalIgnoreCase);
+
+    private static volatile bool _forceGdi;
+
+    /// <summary>
+    /// Fuerza la ruta GDI (respetando SetWindowDisplayAffinity) mientras el modo
+    /// privacidad está activo; DXGI Desktop Duplication ignora la exclusión de captura.
+    /// </summary>
+    public static bool ForceGdi { get => _forceGdi; set => _forceGdi = value; }
 
     /// <summary>DXGI Desktop Duplication con GDI como respaldo.</summary>
     public static BitmapSource Capture(MonitorInfo monitor, bool drawCursor = true, int waitMs = 50)
     {
-        var frame = Dxgi.TryCapture(monitor, drawCursor, waitMs);
-        return frame ?? CaptureGdi(monitor, drawCursor);
+        if (!ForceGdi)
+        {
+            var frame = Dxgi.TryCapture(monitor, drawCursor, waitMs);
+            if (frame is not null)
+            {
+                RememberFrame(monitor.Name, frame);
+                return frame;
+            }
+        }
+        return CaptureGdi(monitor, drawCursor);
+    }
+
+    private static void RememberFrame(string monitorName, BitmapSource frame)
+    {
+        lock (LastFrameGate) LastFrames[monitorName] = frame;
+    }
+
+    private static BitmapSource GdiFailed(MonitorInfo monitor, string operation)
+    {
+        Log.Write($"Captura GDI de {monitor.Name}: {operation} falló.");
+        lock (LastFrameGate)
+        {
+            if (LastFrames.TryGetValue(monitor.Name, out var last)) return last;
+        }
+        throw new InvalidOperationException(
+            $"No se pudo capturar {monitor.Name} con GDI ({operation}).");
     }
 
     private static BitmapSource CaptureGdi(MonitorInfo m, bool drawCursor)
@@ -72,17 +106,30 @@ public static class ScreenCapturer
         // DC específico del monitor (funciona con coordenadas negativas y varios monitores)
         var screenDc = CreateDC("DISPLAY", m.Name, null, IntPtr.Zero);
         var ownDc = screenDc != IntPtr.Zero;
-        if (!ownDc) screenDc = GetDC(IntPtr.Zero);
-        var srcX = ownDc ? 0 : m.X;
-        var srcY = ownDc ? 0 : m.Y;
-
-        var memDc = CreateCompatibleDC(screenDc);
-        var hBitmap = CreateCompatibleBitmap(screenDc, w, h);
-        var old = SelectObject(memDc, hBitmap);
+        IntPtr memDc = IntPtr.Zero;
+        IntPtr hBitmap = IntPtr.Zero;
+        IntPtr old = IntPtr.Zero;
         try
         {
-            BitBlt(memDc, 0, 0, w, h, screenDc, srcX, srcY, SRCCOPY | CAPTUREBLT);
-            SelectObject(memDc, old);
+            if (!ownDc) screenDc = GetDC(IntPtr.Zero);
+            if (screenDc == IntPtr.Zero) return GdiFailed(m, "CreateDC/GetDC");
+
+            var srcX = ownDc ? 0 : m.X;
+            var srcY = ownDc ? 0 : m.Y;
+
+            memDc = CreateCompatibleDC(screenDc);
+            hBitmap = CreateCompatibleBitmap(screenDc, w, h);
+            if (memDc == IntPtr.Zero || hBitmap == IntPtr.Zero)
+                return GdiFailed(m, "CreateCompatibleDC/CreateCompatibleBitmap");
+
+            old = SelectObject(memDc, hBitmap);
+            var copied = BitBlt(memDc, 0, 0, w, h, screenDc, srcX, srcY, SRCCOPY | CAPTUREBLT);
+            if (old != IntPtr.Zero)
+            {
+                SelectObject(memDc, old);
+                old = IntPtr.Zero;
+            }
+            if (!copied) return GdiFailed(m, "BitBlt");
 
             var bmi = new BITMAPINFO();
             bmi.bmiHeader.biSize = Marshal.SizeOf<BITMAPINFOHEADER>();
@@ -93,20 +140,26 @@ public static class ScreenCapturer
             bmi.bmiHeader.biCompression = 0;
 
             var data = new byte[w * h * 4];
-            _ = GetDIBits(memDc, hBitmap, 0, (uint)h, data, ref bmi, 0);
+            var lines = GetDIBits(memDc, hBitmap, 0, (uint)h, data, ref bmi, 0);
+            if (lines == 0) return GdiFailed(m, "GetDIBits");
 
             if (drawCursor) CursorRenderer.Draw(data, w, h, m.X, m.Y);
 
             var src = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, data, w * 4);
             src.Freeze();
+            RememberFrame(m.Name, src);
             return src;
         }
         finally
         {
-            DeleteObject(hBitmap);
-            DeleteDC(memDc);
-            if (ownDc) DeleteDC(screenDc);
-            else _ = ReleaseDC(IntPtr.Zero, screenDc);
+            if (old != IntPtr.Zero && memDc != IntPtr.Zero) _ = SelectObject(memDc, old);
+            if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+            if (memDc != IntPtr.Zero) DeleteDC(memDc);
+            if (screenDc != IntPtr.Zero)
+            {
+                if (ownDc) DeleteDC(screenDc);
+                else _ = ReleaseDC(IntPtr.Zero, screenDc);
+            }
         }
     }
 

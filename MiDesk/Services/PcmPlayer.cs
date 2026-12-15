@@ -30,9 +30,20 @@ public sealed class PcmPlayer : IDisposable
             DiscardOnBufferOverflow = true,
             BufferDuration = TimeSpan.FromMilliseconds(400)
         };
-        _output = new WaveOutEvent();
-        _output.Init(_buffer);
-        _output.Play();
+
+        var output = new WaveOutEvent();
+        try
+        {
+            output.Init(_buffer);
+            output.Play();
+            _output = output;
+        }
+        catch
+        {
+            try { output.Stop(); } catch { }
+            try { output.Dispose(); } catch { }
+            throw;
+        }
     }
 
     public void Add(byte[] pcm)

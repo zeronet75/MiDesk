@@ -30,4 +30,12 @@ public sealed class Mp4Timeline
     public long VideoEnd100ns => _frames * 10_000_000L / Fps;
     public long AudioEnd100ns => _audioSamples * 10_000_000L / 48000;
     public double DriftMs => Math.Abs(VideoEnd100ns - AudioEnd100ns) / 10_000.0;
+
+    internal long VideoFrames => _frames;
+    internal long AudioSamples => _audioSamples;
+
+    internal void SkipVideoTo(long frameIndex)
+    {
+        if (frameIndex > _frames) _frames = frameIndex;
+    }
 }

@@ -15,6 +15,7 @@ public sealed class AudioEngine : IDisposable
 {
     private readonly MMDeviceEnumerator _enumerator = new();
     private readonly NotificationClient _notifications;
+    private readonly object _gate = new();
 
     private WasapiLoopbackCapture? _loopback;
     private WasapiCapture? _microphone;
@@ -24,13 +25,22 @@ public sealed class AudioEngine : IDisposable
     private MMDevice? _micDevice;
     private string? _loopDeviceId;
     private string? _micDeviceId;
+    private bool _loopbackExplicit;
+    private bool _micExplicit;
 
     public event Action<AudioBlock>? LoopbackBlock;
     public event Action<AudioBlock>? MicrophoneBlock;
     public event Action<string>? Status;
 
-    public bool LoopbackActive => _loopback is not null;
-    public bool MicrophoneActive => _microphone is not null;
+    public bool LoopbackActive
+    {
+        get { lock (_gate) return _loopback is not null; }
+    }
+
+    public bool MicrophoneActive
+    {
+        get { lock (_gate) return _microphone is not null; }
+    }
 
     public AudioEngine()
     {
@@ -51,37 +61,45 @@ public sealed class AudioEngine : IDisposable
     private List<AudioDevice> GetDevices(DataFlow flow)
     {
         var devices = new List<AudioDevice>();
-        try
+        lock (_gate)
         {
-            string? defaultId = null;
             try
             {
-                using var defaultDevice = _enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
-                defaultId = defaultDevice.ID;
-            }
-            catch
-            {
-                // sin dispositivo predeterminado
-            }
-
-            foreach (var device in _enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active))
-            {
-                using (device)
+                string? defaultId = null;
+                try
                 {
-                    devices.Add(new AudioDevice(device.ID, device.FriendlyName, device.ID == defaultId));
+                    using var defaultDevice = _enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
+                    defaultId = defaultDevice.ID;
+                }
+                catch
+                {
+                    // sin dispositivo predeterminado
+                }
+
+                foreach (var device in _enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active))
+                {
+                    using (device)
+                    {
+                        devices.Add(new AudioDevice(device.ID, device.FriendlyName, device.ID == defaultId));
+                    }
                 }
             }
-        }
-        catch (Exception ex)
-        {
-            Status?.Invoke("No se pudieron enumerar los dispositivos de audio: " + ex.Message);
+            catch (Exception ex)
+            {
+                Status?.Invoke("No se pudieron enumerar los dispositivos de audio: " + ex.Message);
+            }
         }
         return devices;
     }
 
     public void StartLoopback(string? deviceId = null)
     {
-        StopLoopback();
+        lock (_gate) StartLoopbackLocked(deviceId, !string.IsNullOrWhiteSpace(deviceId));
+    }
+
+    private void StartLoopbackLocked(string? deviceId, bool explicitChoice)
+    {
+        StopLoopbackLocked();
 
         try
         {
@@ -96,6 +114,7 @@ public sealed class AudioEngine : IDisposable
             }
 
             _loopDeviceId = _loopDevice.ID;
+            _loopbackExplicit = explicitChoice;
             _loopback = new WasapiLoopbackCapture(_loopDevice);
             var format = _loopback.WaveFormat;
             _loopNormalizer = new PcmNormalizer(format.SampleRate, format.Channels,
@@ -109,11 +128,16 @@ public sealed class AudioEngine : IDisposable
         catch (Exception ex)
         {
             Status?.Invoke("No se pudo iniciar el audio del sistema: " + ex.Message);
-            StopLoopback();
+            StopLoopbackLocked();
         }
     }
 
     public void StopLoopback()
+    {
+        lock (_gate) StopLoopbackLocked();
+    }
+
+    private void StopLoopbackLocked()
     {
         if (_loopback is not null)
         {
@@ -126,13 +150,19 @@ public sealed class AudioEngine : IDisposable
 
         _loopNormalizer = null;
         _loopDeviceId = null;
+        _loopbackExplicit = false;
         try { _loopDevice?.Dispose(); } catch { }
         _loopDevice = null;
     }
 
     public void StartMicrophone(string? deviceId = null)
     {
-        StopMicrophone();
+        lock (_gate) StartMicrophoneLocked(deviceId, !string.IsNullOrWhiteSpace(deviceId));
+    }
+
+    private void StartMicrophoneLocked(string? deviceId, bool explicitChoice)
+    {
+        StopMicrophoneLocked();
 
         try
         {
@@ -147,6 +177,7 @@ public sealed class AudioEngine : IDisposable
             }
 
             _micDeviceId = _micDevice.ID;
+            _micExplicit = explicitChoice;
             _microphone = new WasapiCapture(_micDevice);
             var format = _microphone.WaveFormat;
             _micNormalizer = new PcmNormalizer(format.SampleRate, format.Channels,
@@ -160,11 +191,16 @@ public sealed class AudioEngine : IDisposable
         catch (Exception ex)
         {
             Status?.Invoke("No se pudo iniciar el micrófono: " + ex.Message);
-            StopMicrophone();
+            StopMicrophoneLocked();
         }
     }
 
     public void StopMicrophone()
+    {
+        lock (_gate) StopMicrophoneLocked();
+    }
+
+    private void StopMicrophoneLocked()
     {
         if (_microphone is not null)
         {
@@ -177,6 +213,7 @@ public sealed class AudioEngine : IDisposable
 
         _micNormalizer = null;
         _micDeviceId = null;
+        _micExplicit = false;
         try { _micDevice?.Dispose(); } catch { }
         _micDevice = null;
     }
@@ -185,8 +222,9 @@ public sealed class AudioEngine : IDisposable
     {
         try
         {
-            if (_loopNormalizer is null) return;
-            foreach (var block in _loopNormalizer.Process(e.Buffer, e.BytesRecorded))
+            var normalizer = _loopNormalizer;
+            if (normalizer is null) return;
+            foreach (var block in normalizer.Process(e.Buffer, e.BytesRecorded))
                 LoopbackBlock?.Invoke(block);
         }
         catch (Exception ex)
@@ -199,8 +237,9 @@ public sealed class AudioEngine : IDisposable
     {
         try
         {
-            if (_micNormalizer is null) return;
-            foreach (var block in _micNormalizer.Process(e.Buffer, e.BytesRecorded))
+            var normalizer = _micNormalizer;
+            if (normalizer is null) return;
+            foreach (var block in normalizer.Process(e.Buffer, e.BytesRecorded))
                 MicrophoneBlock?.Invoke(block);
         }
         catch (Exception ex)
@@ -221,33 +260,52 @@ public sealed class AudioEngine : IDisposable
             Status?.Invoke("Micrófono detenido: " + e.Exception.Message);
     }
 
+    internal static bool ShouldFollowDefault(bool active, bool explicitChoice) =>
+        active && !explicitChoice;
+
     internal void OnDeviceLost(string deviceId)
     {
-        if (string.Equals(deviceId, _loopDeviceId, StringComparison.OrdinalIgnoreCase))
+        string? loopMessage = null;
+        string? micMessage = null;
+        lock (_gate)
         {
-            StopLoopback();
-            Status?.Invoke("El dispositivo de audio se ha desconectado.");
+            if (string.Equals(deviceId, _loopDeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                StopLoopbackLocked();
+                loopMessage = "El dispositivo de audio se ha desconectado.";
+            }
+
+            if (string.Equals(deviceId, _micDeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                StopMicrophoneLocked();
+                micMessage = "El micrófono se ha desconectado.";
+            }
         }
 
-        if (string.Equals(deviceId, _micDeviceId, StringComparison.OrdinalIgnoreCase))
-        {
-            StopMicrophone();
-            Status?.Invoke("El micrófono se ha desconectado.");
-        }
+        if (loopMessage is not null) Status?.Invoke(loopMessage);
+        if (micMessage is not null) Status?.Invoke(micMessage);
     }
 
     internal void OnDefaultChanged(DataFlow flow, string deviceId)
     {
-        if (flow == DataFlow.Render && _loopback is not null)
-            StartLoopback(deviceId);
-        else if (flow == DataFlow.Capture && _microphone is not null)
-            StartMicrophone(deviceId);
+        lock (_gate)
+        {
+            if (flow == DataFlow.Render && ShouldFollowDefault(_loopback is not null, _loopbackExplicit))
+                StartLoopbackLocked(deviceId, false);
+            else if (flow == DataFlow.Capture && ShouldFollowDefault(_microphone is not null, _micExplicit))
+                StartMicrophoneLocked(deviceId, false);
+        }
     }
 
     public void Dispose()
     {
-        StopLoopback();
-        StopMicrophone();
+        lock (_gate)
+        {
+            StopLoopbackLocked();
+            StopMicrophoneLocked();
+        }
+
+        // Fuera del lock: podrían estar entrando callbacks COM que también lo piden.
         try { _enumerator.UnregisterEndpointNotificationCallback(_notifications); } catch { }
         try { _enumerator.Dispose(); } catch { }
     }

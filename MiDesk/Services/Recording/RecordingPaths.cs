@@ -10,10 +10,15 @@ public static class RecordingPaths
         var safe = new string((prefix ?? "").Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim();
         if (string.IsNullOrEmpty(safe)) safe = "midesk";
 
-        var basePath = Path.Combine(directory, $"{safe}_{kind}_{DateTime.Now:yyyyMMdd_HHmmss}");
-        var path = basePath + ".mp4";
-        var index = 1;
-        while (File.Exists(path)) path = $"{basePath}_{index++}.mp4";
+        // Milisegundos + sufijo aleatorio: dos llamadas seguidas (o concurrentes)
+        // nunca comparten nombre aunque ocurran en el mismo segundo.
+        var path = "";
+        do
+        {
+            var suffix = Guid.NewGuid().ToString("N")[..8];
+            path = Path.Combine(directory, $"{safe}_{kind}_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{suffix}.mp4");
+        }
+        while (File.Exists(path));
         return path;
     }
 }

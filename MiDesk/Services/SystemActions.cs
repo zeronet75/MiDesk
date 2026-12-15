@@ -13,6 +13,13 @@ public static class SystemActions
     [DllImport("sas.dll")]
     private static extern void SendSAS([MarshalAs(UnmanagedType.Bool)] bool asUser);
 
+    // SendSAS(true) es lo correcto cuando la llamada parte de un proceso de usuario
+    // (no de un servicio de sistema).
+    internal const bool SasAsUser = true;
+
+    internal static bool IsKnownAction(string action) =>
+        action is "lock" or "logoff" or "restart" or "switch_user" or "elevate" or "sas";
+
     public static (bool Ok, string Message) Execute(string action)
     {
         try
@@ -43,8 +50,8 @@ public static class SystemActions
                     return (true, "Solicitud de elevación enviada. Acepte el aviso UAC en el equipo remoto.");
 
                 case "sas":
-                    SendSAS(false);
-                    return (true, "Ctrl+Alt+Del enviado.");
+                    SendSAS(SasAsUser);
+                    return (true, "Ctrl+Alt+Del enviado (requiere uiAccess en el proceso).");
 
                 default:
                     return (false, "Acción no reconocida.");

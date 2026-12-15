@@ -9,9 +9,14 @@ public partial class IncomingWindow : Window
 {
     private readonly IncomingRequest _request;
     private readonly Dictionary<string, CheckBox> _checks = new();
+    private readonly Action<string> _chatHandler;
+    private readonly Action<string, bool> _filesHandler;
+    private readonly Action _sessionClosedHandler;
     private bool _accepted;
     private bool _localClose;
+    private bool _sessionEnded;
     private bool _sessionEndNotified;
+    private bool _closed;
     private ScreenRecorder? _recorder;
 
     /// <summary>ID del equipo que solicita la conexión (para no duplicar avisos).</summary>
@@ -26,10 +31,10 @@ public partial class IncomingWindow : Window
         _request = request;
 
         RemoteText.Text = string.IsNullOrWhiteSpace(request.RemoteAlias)
-            ? "Equipo " + MainWindow.FormatId(request.RemoteId)
+            ? LocalizationService.Format("Equipo {0}", MainWindow.FormatId(request.RemoteId))
             : request.RemoteAlias;
-        IdText.Text = "ID: " + MainWindow.FormatId(request.RemoteId);
-        AddressText.Text = "Desde: " + request.RemoteAddress;
+        IdText.Text = LocalizationService.Format("ID: {0}", MainWindow.FormatId(request.RemoteId));
+        AddressText.Text = LocalizationService.Format("Desde: {0}", request.RemoteAddress);
 
         BuildPermissions();
 
@@ -46,27 +51,55 @@ public partial class IncomingWindow : Window
         copyChat.Click += (_, _) =>
         {
             if (ChatList.SelectedItem is not string line) return;
-            try { Clipboard.SetText(line); } catch { }
+            try
+            {
+                Clipboard.SetText(line);
+            }
+            catch (Exception ex)
+            {
+                StatusMessage(LocalizationService.Format("No se pudo copiar al portapapeles: {0}", ex.Message));
+            }
         };
         chatMenu.Items.Add(copyChat);
         ChatList.ContextMenu = chatMenu;
 
-        request.Session.ChatReceived += OnChat;
-        request.Session.FilesReceived += OnFilesReceived;
-        request.Session.Closed += () => Dispatcher.BeginInvoke(() =>
+        _chatHandler = OnChat;
+        _filesHandler = OnFilesReceived;
+        _sessionClosedHandler = () =>
         {
-            if (_accepted) NotifySessionEnd();
-        });
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_closed) return;
+                    if (_accepted) NotifySessionEnd();
+                }));
+            }
+            catch { }
+        };
+        request.Session.ChatReceived += _chatHandler;
+        request.Session.FilesReceived += _filesHandler;
+        request.Session.Closed += _sessionClosedHandler;
 
         Closed += (_, _) =>
         {
-            if (_recorder is not null)
+            _closed = true;
+            request.Session.ChatReceived -= _chatHandler;
+            request.Session.FilesReceived -= _filesHandler;
+            request.Session.Closed -= _sessionClosedHandler;
+
+            DisposeRecorder();
+
+            if (!_accepted)
             {
-                RecordingRegistry.Remove(_recorder);
-                try { _recorder.Dispose(); } catch { }
-                _recorder = null;
+                _request.Reject();
             }
-            if (!_accepted) _request.Reject();
+            else if (!_sessionEnded && !_localClose)
+            {
+                // Cerrar la ventana con la X aceptada no debe dejar la sesión activa sin interfaz.
+                _localClose = true;
+                _request.Session.Close();
+            }
         };
     }
 
@@ -77,7 +110,7 @@ public partial class IncomingWindow : Window
         {
             var check = new CheckBox
             {
-                Content = label,
+                Content = LocalizationService.T(label),
                 Style = (Style)FindResource("Chk"),
                 IsChecked = defaults.Get(key),
                 Margin = new Thickness(0, 0, 0, 7)
@@ -101,8 +134,8 @@ public partial class IncomingWindow : Window
         AcceptButton.Visibility = Visibility.Collapsed;
         RejectButton.Visibility = Visibility.Collapsed;
         CloseButton.Visibility = Visibility.Visible;
-        Title = "Sesión activa";
-        RemoteText.Text = "Sesión activa con " + RemoteText.Text;
+        Title = LocalizationService.T("Sesión activa");
+        RemoteText.Text = LocalizationService.Format("Sesión activa con {0}", RemoteText.Text);
         StatusMessage("Sesión aceptada. Puede chatear con el usuario remoto.");
 
         if (ConfigStore.Config.RecordIncoming)
@@ -115,7 +148,10 @@ public partial class IncomingWindow : Window
                     var path = RecordingPaths.Build(ConfigStore.Config.RecordingPath,
                         ConfigStore.Config.RecordingNamePrefix, "entrante");
                     _recorder = new ScreenRecorder(path, monitors[0], ConfigStore.Config.Fps,
-                        message => Dispatcher.BeginInvoke(() => StatusMessage(message)),
+                        message => Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (!_closed) StatusMessage(message);
+                        })),
                         ConfigStore.Config.RecordScreenAudio, ConfigStore.Config.RecordScreenMicrophone,
                         ConfigStore.Config.AudioRenderDevice, ConfigStore.Config.AudioCaptureDevice);
                     RecordingRegistry.Add(_recorder);
@@ -139,50 +175,95 @@ public partial class IncomingWindow : Window
     {
         if (_sessionEndNotified) return;
         _sessionEndNotified = true;
+        _sessionEnded = true;
 
         if (_localClose || _request.Session.RemoteSaidBye) AlertSound.SessionEnded();
         else AlertSound.ConnectionLost();
 
-        if (!IsVisible) return;
+        if (_recorder is not null)
+        {
+            DisposeRecorder();
+            RecordingBadge.Visibility = Visibility.Collapsed;
+        }
+
+        if (!IsVisible || _closed) return;
         Ui.Toast(LocalizationService.T("Conexión remota finalizada"));
-        Close();
+        if (ConfigStore.Config.CloseIncomingOnDisconnect)
+        {
+            Close();
+            return;
+        }
+
+        StatusMessage("Conexión remota finalizada");
+        RecordingBadge.Visibility = Visibility.Collapsed;
+        AcceptButton.Visibility = Visibility.Collapsed;
+        RejectButton.Visibility = Visibility.Collapsed;
+        CloseButton.Content = LocalizationService.T("Cerrar");
+        CloseButton.Visibility = Visibility.Visible;
     }
 
     private void CloseSession_Click(object sender, RoutedEventArgs e)
     {
-        _localClose = true;
-        _request.Session.Close();
+        if (!_sessionEnded)
+        {
+            _localClose = true;
+            _request.Session.Close();
+        }
         Close();
+    }
+
+    private void DisposeRecorder()
+    {
+        if (_recorder is null) return;
+        RecordingRegistry.Remove(_recorder);
+        try { _recorder.Dispose(); } catch { }
+        _recorder = null;
     }
 
     private void StatusMessage(string text) =>
         ChatList.Items.Add("• " + LocalizationService.T(text));
 
-    private void OnFilesReceived(string path, bool toClipboard) => Dispatcher.BeginInvoke(() =>
+    private void OnFilesReceived(string path, bool toClipboard)
     {
-        if (!toClipboard || !_request.Session.Permissions.ClipboardFiles) return;
         try
         {
-            Clipboard.SetFileDropList(new System.Collections.Specialized.StringCollection { path });
-            StatusMessage("Archivo recibido y copiado al portapapeles.");
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                if (!toClipboard || !_request.Session.Permissions.ClipboardFiles) return;
+                try
+                {
+                    Clipboard.SetFileDropList(new System.Collections.Specialized.StringCollection { path });
+                    StatusMessage("Archivo recibido y copiado al portapapeles.");
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage("No se pudo copiar el archivo al portapapeles: " + ex.Message);
+                }
+            }));
         }
-        catch (Exception ex)
-        {
-            StatusMessage("No se pudo copiar el archivo al portapapeles: " + ex.Message);
-        }
-    });
+        catch { }
+    }
 
-    private void OnChat(string text) => Dispatcher.BeginInvoke(() =>
+    private void OnChat(string text)
     {
-        ConfigStore.AddChatMessage(_request.RemoteId, "in", text);
-        ChatList.Items.Add(RemoteText.Text + ": " + text);
-        if (ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
-        if (ConfigStore.Config.NotifyChat && !IsActive)
+        try
         {
-            AlertSound.ChatMessage();
-            App.Tray?.ShowBalloon("Mensaje de " + RemoteText.Text, text);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                ConfigStore.AddChatMessage(_request.RemoteId, "in", text);
+                ChatList.Items.Add(RemoteText.Text + ": " + text);
+                if (ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
+                if (ConfigStore.Config.NotifyChat && !IsActive)
+                {
+                    AlertSound.ChatMessage();
+                    App.Tray?.ShowBalloon("Mensaje de " + RemoteText.Text, text);
+                }
+            }));
         }
-    });
+        catch { }
+    }
 
     private void ChatSend_Click(object sender, RoutedEventArgs e) => SendChat();
 

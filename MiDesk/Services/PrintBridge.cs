@@ -40,8 +40,13 @@ public sealed class PrintBridge : IDisposable
         var extension = Path.GetExtension(path);
         if (!Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) return false;
 
-        var sent = Path.DirectorySeparatorChar + SentFolderName + Path.DirectorySeparatorChar;
-        return !path.Contains(sent, StringComparison.OrdinalIgnoreCase);
+        // Solo la carpeta contenedora inmediata cuenta: que un ancestro se llame
+        // «Enviados» (p. ej. C:\Enviados\tiradas\doc.pdf) no excluye el archivo.
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(directory)) return true;
+        var parent = Path.GetFileName(directory.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return !string.Equals(parent, SentFolderName, StringComparison.OrdinalIgnoreCase);
     }
 
     public void Start()
@@ -96,8 +101,10 @@ public sealed class PrintBridge : IDisposable
                         if (stable >= 2 && CanRead(path))
                         {
                             await _send(path);
-                            MoveToSent(path);
-                            _pending.TryRemove(path, out _);
+                            if (MoveToSent(path))
+                                _pending.TryRemove(path, out _);
+                            else
+                                _pending[path] = (info.Length, info.LastWriteTimeUtc, 0);
                         }
                         else
                         {
@@ -133,21 +140,30 @@ public sealed class PrintBridge : IDisposable
         }
     }
 
-    private void MoveToSent(string path)
+    internal bool MoveToSent(string path)
     {
         try
         {
-            var target = Path.Combine(_folder, SentFolderName, Path.GetFileName(path));
-            if (File.Exists(target))
+            var sentFolder = Path.Combine(_folder, SentFolderName);
+            Directory.CreateDirectory(sentFolder);
+
+            var name = Path.GetFileName(path);
+            var target = Path.Combine(sentFolder, name);
+            while (File.Exists(target))
             {
-                target = Path.Combine(_folder, SentFolderName,
-                    $"{Path.GetFileNameWithoutExtension(path)}_{DateTime.Now:HHmmss}{Path.GetExtension(path)}");
+                var suffix = Guid.NewGuid().ToString("N")[..8];
+                target = Path.Combine(sentFolder,
+                    $"{Path.GetFileNameWithoutExtension(path)}_" +
+                    $"{DateTime.Now:yyyyMMdd_HHmmss_fff}_{suffix}{Path.GetExtension(path)}");
             }
+
             File.Move(path, target);
+            return true;
         }
         catch
         {
             // si no se puede mover, se deja donde está; el usuario lo verá
+            return false;
         }
     }
 

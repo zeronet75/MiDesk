@@ -8,6 +8,7 @@ namespace MiDesk;
 public sealed class TrayService : IDisposable
 {
     private readonly WinForms.NotifyIcon _icon;
+    private WinForms.ContextMenuStrip? _menu;
 
     public event Action? OpenRequested;
     public event Action? SettingsRequested;
@@ -23,6 +24,13 @@ public sealed class TrayService : IDisposable
             Visible = true
         };
 
+        RefreshMenu();
+        _icon.DoubleClick += (_, _) => OpenRequested?.Invoke();
+    }
+
+    /// <summary>Reconstruye el menú con el idioma activo (se llama al cambiar de idioma).</summary>
+    public void RefreshMenu()
+    {
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add(LocalizationService.T("Abrir MiDesk"), null, (_, _) => OpenRequested?.Invoke());
         menu.Items.Add(LocalizationService.T("Configuración"), null, (_, _) => SettingsRequested?.Invoke());
@@ -30,8 +38,10 @@ public sealed class TrayService : IDisposable
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(LocalizationService.T("Salir"), null, (_, _) => ExitRequested?.Invoke());
 
+        var previous = _menu;
+        _menu = menu;
         _icon.ContextMenuStrip = menu;
-        _icon.DoubleClick += (_, _) => OpenRequested?.Invoke();
+        try { previous?.Dispose(); } catch { }
     }
 
     public void ShowBalloon(string title, string text)
@@ -68,6 +78,9 @@ public sealed class TrayService : IDisposable
     public void Dispose()
     {
         _icon.Visible = false;
+        _icon.ContextMenuStrip = null;
+        try { _menu?.Dispose(); } catch { }
+        _menu = null;
         _icon.Dispose();
     }
 }

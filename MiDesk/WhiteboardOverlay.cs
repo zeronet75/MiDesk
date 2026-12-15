@@ -14,6 +14,7 @@ public sealed class WhiteboardOverlay : IDisposable
     private const int GwlExStyle = -20;
     private const int WsExLayered = 0x00080000;
     private const int WsExTransparent = 0x00000020;
+    private const int WsExNoActivate = 0x08000000;
 
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int index, int value);
@@ -25,26 +26,40 @@ public sealed class WhiteboardOverlay : IDisposable
     {
         if (_window is not null) return;
 
-        _canvas = new Canvas();
-        _window = new Window
+        var canvas = new Canvas();
+        var window = new Window
         {
             WindowStyle = WindowStyle.None,
             AllowsTransparency = true,
             Background = Brushes.Transparent,
             Topmost = true,
+            ShowActivated = false,
             ShowInTaskbar = false,
+            Focusable = false,
             IsHitTestVisible = false,
             Left = SystemParameters.VirtualScreenLeft,
             Top = SystemParameters.VirtualScreenTop,
             Width = SystemParameters.VirtualScreenWidth,
             Height = SystemParameters.VirtualScreenHeight,
-            Content = _canvas
+            Content = canvas
         };
-        _window.Show();
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_window, window))
+            {
+                _window = null;
+                _canvas = null;
+            }
+        };
+        _window = window;
+        _canvas = canvas;
+        window.Show();
 
-        var handle = new WindowInteropHelper(_window).Handle;
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero) return;
         var style = GetWindowLong(handle, GwlExStyle);
-        _ = SetWindowLong(handle, GwlExStyle, style | WsExLayered | WsExTransparent);
+        _ = SetWindowLong(handle, GwlExStyle,
+            style | WsExLayered | WsExTransparent | WsExNoActivate);
     }
 
     public void AddStroke(WhiteboardStroke stroke)
@@ -76,9 +91,11 @@ public sealed class WhiteboardOverlay : IDisposable
 
     public void Hide()
     {
-        try { _window?.Close(); } catch { }
+        var window = _window;
         _window = null;
         _canvas = null;
+        if (window is null) return;
+        try { window.Close(); } catch { }
     }
 
     public void Dispose() => Hide();

@@ -440,7 +440,51 @@ public static class LocalizationService
         ["Cargando noticias…"] = "Loading news…",
         ["Abrir enlace"] = "Open link",
         ["Invitación enviada."] = "Invitation sent.",
-        ["Enviando invitación…"] = "Sending invitation…"
+        ["Enviando invitación…"] = "Sending invitation…",
+
+        // Correcciones de UI: permisos, categorías y estados
+        ["Ajustes"] = "Settings",
+        ["Cuenta"] = "Account",
+        ["Sesión activa"] = "Active session",
+        ["Sesión activa con {0}"] = "Active session with {0}",
+        ["Conexión remota finalizada"] = "Remote connection ended",
+        ["Equipo {0}"] = "Computer {0}",
+        ["ID: {0}"] = "ID: {0}",
+        ["Desde: {0}"] = "From: {0}",
+        ["Confiar siempre en este equipo (no volver a preguntar)"] =
+            "Always trust this computer (do not ask again)",
+        ["No se pudo copiar al portapapeles: {0}"] = "Could not copy to the clipboard: {0}",
+        ["No se pudo abrir la carpeta: {0}"] = "Could not open the folder: {0}",
+        ["No hay grabaciones en {0}"] = "No recordings in {0}",
+        ["{0} grabación(es) en {1}"] = "{0} recording(s) in {1}",
+        ["Modo privacidad activo"] = "Privacy mode active",
+        ["La pantalla está oculta mientras el usuario remoto controla este equipo."] =
+            "The screen is hidden while the remote user controls this computer.",
+        ["El modo privacidad cubre las pantallas locales con una capa negra que no se captura ni roba la entrada; el usuario local puede desactivarlo con el botón visible."] =
+            "Privacy mode covers the local screens with a black layer that is neither captured nor grabs input; the local user can disable it with the visible button.",
+        ["Dirección MAC"] = "MAC address",
+        ["Introduzca la dirección MAC del equipo remoto:"] =
+            "Enter the remote computer's MAC address:",
+        ["Introduzca una dirección MAC."] = "Enter a MAC address.",
+        ["Permitir ver la pantalla"] = "Allow viewing the screen",
+        ["Permitir escuchar el sonido"] = "Allow listening to sound",
+        ["Permitir usar el teclado y el ratón"] = "Allow using the keyboard and mouse",
+        ["Permitir usar el portapapeles"] = "Allow using the clipboard",
+        ["Permitir portapapeles de archivos"] = "Allow file clipboard",
+        ["Autorizado para usar el gestor de archivos"] = "Allowed to use the file manager",
+        ["Autorizado para bloquear teclado y ratón"] = "Allowed to block keyboard and mouse",
+        ["Autorizado para grabar la sesión"] = "Allowed to record the session",
+        ["Permitir dibujar en la pantalla"] = "Allow drawing on the screen",
+        ["Permitir crear túneles TCP"] = "Allow creating TCP tunnels",
+        ["Permitir crear túneles VPN"] = "Allow creating VPN tunnels",
+        ["Permitir acceso a Remote Shell"] = "Allow Remote Shell access",
+        ["Permitir habilitar modo privacidad"] = "Allow enabling privacy mode",
+        ["Permitir reiniciar el equipo"] = "Allow restarting the computer",
+        ["Permitir solicitar información del sistema"] = "Allow requesting system information",
+        ["Permitir Ctrl+Alt+Del"] = "Allow Ctrl+Alt+Del",
+        ["Autorizado para bloquear el puesto al finalizar"] =
+            "Allowed to lock the workstation at the end",
+        ["Imprimir archivo desde mi computadora"] = "Print file from my computer"
     };
 
     private static readonly KeyValuePair<string, string>[] Prefixes = Map

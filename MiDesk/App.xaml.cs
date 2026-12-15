@@ -52,6 +52,7 @@ public partial class App : Application
         Host.HostVisible = () => MainWindow is { IsVisible: true };
         Host.PrivacyRequested += enabled => Dispatcher.Invoke(() =>
         {
+            ScreenCapturer.ForceGdi = enabled;
             if (enabled) Privacy.Show();
             else Privacy.Hide();
         });
@@ -59,6 +60,7 @@ public partial class App : Application
         Host.WhiteboardCleared += () => Dispatcher.Invoke(() => Whiteboard.Clear());
         Host.SessionClosed += () => Dispatcher.Invoke(() =>
         {
+            ScreenCapturer.ForceGdi = false;
             Privacy.Hide();
             Whiteboard.Hide();
         });
@@ -142,15 +144,38 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        ScreenCapturer.ForceGdi = false;
         // Cierra cualquier MP4 abierto para que no quede a 0 bytes.
         try { RecordingRegistry.DisposeAll(); } catch { }
         try { Tray?.Dispose(); } catch { }
-        try { PortMapping?.DisposeAsync().AsTask().Wait(1000); } catch { }
+
+        // Las limpiezas asíncronas se ejecutan fuera del hilo UI: si su continuación
+        // intentara volver al Dispatcher (bloqueado en Wait), se autobloquearía.
+        var mapping = PortMapping;
+        PortMapping = null;
+        if (mapping is not null) WaitCleanup(() => mapping.DisposeAsync().AsTask(), 2500);
+
         try { Whiteboard.Dispose(); } catch { }
         try { Privacy.Dispose(); } catch { }
-        try { Relay?.DisposeAsync().AsTask().Wait(800); } catch { }
-        try { Host?.DisposeAsync().AsTask().Wait(800); } catch { }
+
+        var relay = Relay;
+        if (relay is not null) WaitCleanup(() => relay.DisposeAsync().AsTask(), 800);
+        var host = Host;
+        if (host is not null) WaitCleanup(() => host.DisposeAsync().AsTask(), 800);
+
         _mutex?.Dispose();
         base.OnExit(e);
+    }
+
+    private static void WaitCleanup(Func<Task> action, int timeoutMs)
+    {
+        try
+        {
+            Task.Run(action).Wait(timeoutMs);
+        }
+        catch
+        {
+            // el cierre nunca debe bloquear ni tumbar la aplicación
+        }
     }
 }

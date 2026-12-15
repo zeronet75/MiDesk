@@ -44,6 +44,7 @@ public partial class SessionWindow : Window
     private double _fileSpeed;
     private long _adaptiveLastChange;
     private int _filePanelVersion;
+    private bool _closed;
 
     public SessionWindow(RemoteGuest guest, string address, string hostName)
     {
@@ -66,8 +67,7 @@ public partial class SessionWindow : Window
         _guest.AudioBlockReceived += OnAudioBlock;
         _guest.FrameData += OnFrameData;
         _guest.SystemActionResultReceived += OnSystemActionResult;
-        _guest.FileReceived += path => Dispatcher.BeginInvoke(() =>
-            Ui.Status(StatusText, "Archivo recibido: " + path));
+        _guest.FileReceived += OnFileReceived;
 
         RemoteName.Text = string.IsNullOrWhiteSpace(hostName) ? address : hostName;
         RemoteId.Text = MainWindow.FormatId(guest.HostId);
@@ -77,7 +77,7 @@ public partial class SessionWindow : Window
         _guest.ChatReceived += OnChat;
         _guest.ClipboardReceived += OnClipboard;
         _guest.FileProgress += OnFileProgress;
-        _guest.MonitorsReceived += () => Dispatcher.BeginInvoke(UpdateStatus);
+        _guest.MonitorsReceived += OnMonitorsReceived;
 
         // Historial de chat persistente de esta sesión.
         var history = ConfigStore.LoadChatHistory()
@@ -134,10 +134,51 @@ public partial class SessionWindow : Window
             // Cierre del usuario (X, Alt+F4 o el botón): es voluntario, no una caída.
             // El cierre provocado por una desconexión se marca antes de llamar a Close().
             if (!_closingDueToDisconnect) _userClosing = true;
+            CloseChildWindows();
         };
-        Closed += OnClosed;
+        Closed += (_, _) => _ = CleanupAsync();
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
+    }
+
+    private void CloseChildWindows()
+    {
+        try
+        {
+            foreach (var child in OwnedWindows.Cast<Window>().ToArray())
+            {
+                try { child.Close(); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Cierre de ventanas hijas: " + ex.Message);
+        }
+    }
+
+    private void OnFileReceived(string path)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                Ui.Status(StatusText, "Archivo recibido: " + path);
+            }));
+        }
+        catch { }
+    }
+
+    private void OnMonitorsReceived()
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_closed) UpdateStatus();
+            }));
+        }
+        catch { }
     }
 
     // ---------- Vídeo ----------
@@ -211,7 +252,7 @@ public partial class SessionWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            if (_userClosing) return;
+            if (_closed || _userClosing) return;
 
             if (_guest.RemoteSaidBye) AlertSound.SessionEnded();
             else AlertSound.ConnectionLost();
@@ -237,18 +278,8 @@ public partial class SessionWindow : Window
     private (double X, double Y)? MapPoint(Point p)
     {
         if (RemoteImage.Source is not BitmapSource src) return null;
-        var w = RemoteImage.ActualWidth;
-        var h = RemoteImage.ActualHeight;
-        if (w <= 0 || h <= 0) return null;
-        var scale = Math.Min(w / src.PixelWidth, h / src.PixelHeight);
-        var dw = src.PixelWidth * scale;
-        var dh = src.PixelHeight * scale;
-        var ox = (w - dw) / 2;
-        var oy = (h - dh) / 2;
-        var x = (p.X - ox) / dw;
-        var y = (p.Y - oy) / dh;
-        if (x < 0 || x > 1 || y < 0 || y > 1) return null;
-        return (x, y);
+        return ImageMapping.MapPoint(RemoteImage.Stretch, RemoteImage.ActualWidth, RemoteImage.ActualHeight,
+            src.PixelWidth, src.PixelHeight, p.X, p.Y);
     }
 
     private void RemoteImage_MouseMove(object sender, MouseEventArgs e)
@@ -405,18 +436,23 @@ public partial class SessionWindow : Window
     private void OnClipboard(string text)
     {
         Log.Write($"Portapapeles: recibidos del host {text.Length} caracteres.");
-        Dispatcher.BeginInvoke(() =>
+        try
         {
-            try
+            Dispatcher.BeginInvoke(new Action(() =>
             {
-                _lastClip = text;
-                Clipboard.SetText(text);
-            }
-            catch (Exception ex)
-            {
-                Log.Write("Portapapeles: no se pudo aplicar el del host: " + ex.Message);
-            }
-        });
+                if (_closed) return;
+                try
+                {
+                    _lastClip = text;
+                    Clipboard.SetText(text);
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Portapapeles: no se pudo aplicar el del host: " + ex.Message);
+                }
+            }));
+        }
+        catch { }
     }
 
     // ---------- Chat ----------
@@ -447,19 +483,24 @@ public partial class SessionWindow : Window
     private void OnChat(string text)
     {
         ConfigStore.AddChatMessage(_guest.HostId, "in", text);
-        Dispatcher.BeginInvoke(() =>
+        try
         {
-            AddChat(RemoteName.Text + ": " + text);
-            if (ChatPanel.Visibility != Visibility.Visible || !IsActive)
+            Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (ConfigStore.Config.NotifyChat)
+                if (_closed) return;
+                AddChat(RemoteName.Text + ": " + text);
+                if (ChatPanel.Visibility != Visibility.Visible || !IsActive)
                 {
-                    AlertSound.ChatMessage();
-                    if (!IsActive || WindowState == WindowState.Minimized)
-                        App.Tray?.ShowBalloon("Mensaje de " + RemoteName.Text, text);
+                    if (ConfigStore.Config.NotifyChat)
+                    {
+                        AlertSound.ChatMessage();
+                        if (!IsActive || WindowState == WindowState.Minimized)
+                            App.Tray?.ShowBalloon("Mensaje de " + RemoteName.Text, text);
+                    }
                 }
-            }
-        });
+            }));
+        }
+        catch { }
     }
 
     private void AddChat(string line, bool scroll = true)
@@ -471,7 +512,15 @@ public partial class SessionWindow : Window
     private void CopySelectedChat()
     {
         if (ChatList.SelectedItem is not string line) return;
-        try { Clipboard.SetText(line); } catch { }
+        try
+        {
+            Clipboard.SetText(line);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Portapapeles: " + ex.Message);
+            Ui.Status(StatusText, LocalizationService.Format("No se pudo copiar al portapapeles: {0}", ex.Message));
+        }
     }
 
     // ---------- Archivos ----------
@@ -504,23 +553,25 @@ public partial class SessionWindow : Window
         _fileQueueRunning = true;
         try
         {
-            while (_fileQueue.Count > 0)
+            while (_fileQueue.Count > 0 && !_closed)
             {
                 var path = _fileQueue.Dequeue();
                 if (!File.Exists(path)) continue;
                 try
                 {
                     await _guest.SendFile(path);
-                    AddChat($"[Archivo enviado: {Path.GetFileName(path)}]");
+                    if (!_closed) AddChat($"[Archivo enviado: {Path.GetFileName(path)}]");
                 }
                 catch (OperationCanceledException)
                 {
-                    await Dispatcher.BeginInvoke(() => Ui.Status(StatusText, "Transferencia cancelada."));
+                    if (!_closed)
+                        await Dispatcher.BeginInvoke(() => Ui.Status(StatusText, "Transferencia cancelada."));
                 }
                 catch (Exception ex)
                 {
                     Log.Write("Envío de archivo: " + ex.Message);
-                    await Dispatcher.BeginInvoke(() => Ui.Alert(this, ex.Message, "MiDesk"));
+                    if (!_closed)
+                        await Dispatcher.BeginInvoke(() => Ui.Alert(this, ex.Message, "MiDesk"));
                 }
             }
         }
@@ -536,7 +587,20 @@ public partial class SessionWindow : Window
         _guest.CancelFileTransfer();
     }
 
-    private void OnFileProgress(FileProgressInfo info) => Dispatcher.BeginInvoke(() =>
+    private void OnFileProgress(FileProgressInfo info)
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                ApplyFileProgress(info);
+            }));
+        }
+        catch { }
+    }
+
+    private void ApplyFileProgress(FileProgressInfo info)
     {
         if (info.Done)
         {
@@ -581,7 +645,7 @@ public partial class SessionWindow : Window
         FileCancelButton.Visibility = info.Incoming ? Visibility.Collapsed : Visibility.Visible;
         _filePanelVersion++;
         FilePanel.Visibility = Visibility.Visible;
-    });
+    }
 
     private static string FormatBytes(long bytes)
     {
@@ -596,11 +660,16 @@ public partial class SessionWindow : Window
         var version = ++_filePanelVersion;
         _ = Task.Run(async () =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(2.5));
-            await Dispatcher.BeginInvoke(() =>
+            try
             {
-                if (version == _filePanelVersion) FilePanel.Visibility = Visibility.Collapsed;
-            });
+                await Task.Delay(TimeSpan.FromSeconds(2.5));
+                await Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!_closed && version == _filePanelVersion)
+                        FilePanel.Visibility = Visibility.Collapsed;
+                }));
+            }
+            catch { }
         });
     }
 
@@ -631,7 +700,7 @@ public partial class SessionWindow : Window
             if (image is null) return;
             var dir = Path.Combine(Path.GetTempPath(), "MiDesk");
             Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, $"portapapeles_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+            var path = Path.Combine(dir, UniqueFileName("portapapeles") + ".png");
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
             using (var fs = File.Create(path)) encoder.Save(fs);
@@ -651,12 +720,19 @@ public partial class SessionWindow : Window
         if (_currentFrame is null) return;
         var dir = ConfigStore.Config.ScreenshotPath;
         Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, $"midesk_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        var path = Path.Combine(dir, UniqueFileName("midesk") + ".png");
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(_currentFrame));
         using var fs = File.Create(path);
         enc.Save(fs);
         Ui.Alert(this, LocalizationService.T("Captura guardada en:\n") + path, "MiDesk");
+    }
+
+    private static string UniqueFileName(string prefix)
+    {
+        var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+        var id = Guid.NewGuid().ToString("N")[..8];
+        return $"{prefix}_{stamp}_{id}";
     }
 
     // ---------- Menús ----------
@@ -784,15 +860,8 @@ public partial class SessionWindow : Window
         Ui.Status(StatusText, $"Calidad: {quality} % · {fps} fps" + (adaptive ? " · adaptativa" : ""));
     }
 
-    private void Input_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
-        ("Captura del ratón (CTRL+SHIFT+ALT+SPACE)", () => NotAvailable("Captura del ratón")),
-        ("Modo táctil", () => NotAvailable("Modo táctil")),
-        ("Modo con panel táctil", () => NotAvailable("Panel táctil")));
-
     private void Keyboard_Click(object sender, RoutedEventArgs e) => ShowMenu((FrameworkElement)sender,
-        ("Ctrl + Alt + Del", () => _ = _guest.SendSystemAction("sas")),
-        ("Mostrar teclado", () => NotAvailable("Teclado especial")),
-        ("Teclado del chat", () => NotAvailable("Teclado del chat")));
+        ("Ctrl + Alt + Del", () => _ = _guest.SendSystemAction("sas")));
 
     private void OpenShell()
     {
@@ -800,12 +869,20 @@ public partial class SessionWindow : Window
         window.Show();
     }
 
-    private void OnAudioFormat(AudioFormatMsg format) => Dispatcher.BeginInvoke(() =>
+    private void OnAudioFormat(AudioFormatMsg format)
     {
-        _player?.Dispose();
-        _player = PcmPlayer.TryCreate(message => Ui.Status(StatusText, message));
-        Ui.Status(StatusText, $"Audio remoto: {format.Rate} Hz · {format.Bits} bits · {format.Channels} canales");
-    });
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                _player?.Dispose();
+                _player = PcmPlayer.TryCreate(message => Ui.Status(StatusText, message));
+                Ui.Status(StatusText, $"Audio remoto: {format.Rate} Hz · {format.Bits} bits · {format.Channels} canales");
+            }));
+        }
+        catch { }
+    }
 
     private void OnAudioBlock(AudioPacket packet, byte[] pcm)
     {
@@ -823,12 +900,17 @@ public partial class SessionWindow : Window
         try { image = ScreenCapturer.DecodeJpeg(jpeg); }
         catch { return; }
 
-        Dispatcher.BeginInvoke(() =>
+        try
         {
-            _currentFrame = image;
-            RemoteImage.Source = image;
-            Interlocked.Increment(ref _frames);
-        });
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                _currentFrame = image;
+                RemoteImage.Source = image;
+                Interlocked.Increment(ref _frames);
+            }));
+        }
+        catch { }
 
         if (!_recordingSession) return;
 
@@ -847,7 +929,11 @@ public partial class SessionWindow : Window
                 var withAudio = _player is not null || ConfigStore.Config.TransmitSound || ConfigStore.Config.Microphone;
                 _sessionRecorder = Mp4Recorder.TryCreate(_sessionRecordingPath, width, height,
                     ConfigStore.Config.Fps, withAudio,
-                    message => Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message)));
+                    message =>
+                    {
+                        if (!_closed)
+                            Dispatcher.BeginInvoke(new Action(() => Ui.Status(StatusText, message)));
+                    });
 
                 if (_sessionRecorder is null)
                 {
@@ -948,20 +1034,17 @@ public partial class SessionWindow : Window
         _ = _guest.SendWhiteboardStroke(stroke);
 
         if (RemoteImage.Source is not BitmapSource source) return;
-        var width = RemoteImage.ActualWidth;
-        var height = RemoteImage.ActualHeight;
-        var scale = Math.Min(width / source.PixelWidth, height / source.PixelHeight);
-        var drawWidth = source.PixelWidth * scale;
-        var drawHeight = source.PixelHeight * scale;
-        var offsetX = (width - drawWidth) / 2;
-        var offsetY = (height - drawHeight) / 2;
+        var layout = ImageMapping.ComputeLayout(RemoteImage.Stretch, RemoteImage.ActualWidth,
+            RemoteImage.ActualHeight, source.PixelWidth, source.PixelHeight);
+        if (layout.DrawWidth <= 0 || layout.DrawHeight <= 0) return;
 
         var polyline = new System.Windows.Shapes.Polyline
         {
             Stroke = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)),
             StrokeThickness = 2,
             Points = new PointCollection(_strokePoints.Select(point =>
-                new Point(offsetX + point.X * drawWidth, offsetY + point.Y * drawHeight)))
+                new Point(layout.OffsetX + point.X * layout.DrawWidth,
+                    layout.OffsetY + point.Y * layout.DrawHeight)))
         };
         WhiteboardCanvas.Children.Add(polyline);
         _strokePoints.Clear();
@@ -1030,12 +1113,20 @@ public partial class SessionWindow : Window
         _ = _guest.SendSystemAction(action);
     };
 
-    private void OnSystemActionResult(SystemActionResult result) => Dispatcher.BeginInvoke(() =>
+    private void OnSystemActionResult(SystemActionResult result)
     {
-        Ui.Status(StatusText, result.Message);
-        if (!result.Ok)
-            Ui.Alert(this, result.Message, "Acción no realizada", MessageBoxButton.OK, MessageBoxImage.Warning);
-    });
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                Ui.Status(StatusText, result.Message);
+                if (!result.Ok)
+                    Ui.Alert(this, result.Message, "Acción no realizada", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }));
+        }
+        catch { }
+    }
 
     private void StopRemoteAudio()
     {
@@ -1242,39 +1333,109 @@ public partial class SessionWindow : Window
         Close();
     }
 
-    private async void OnClosed(object? sender, EventArgs e)
+    private async Task CleanupAsync()
     {
-        if (_userClosing) AlertSound.SessionEnded();
-
-        _clipTimer.Stop();
-        _statusTimer.Stop();
-        _guest.FileProgress -= OnFileProgress;
-
-        if (_socks is not null)
+        if (_closed) return;
+        _closed = true;
+        try
         {
-            _socks.Status -= OnSocksStatus;
-            await _socks.DisposeAsync();
-            _socks = null;
+            if (_userClosing) AlertSound.SessionEnded();
+
+            CloseChildWindows();
+            _clipTimer.Stop();
+            _statusTimer.Stop();
+
+            _guest.AudioFormatReceived -= OnAudioFormat;
+            _guest.AudioBlockReceived -= OnAudioBlock;
+            _guest.FrameData -= OnFrameData;
+            _guest.SystemActionResultReceived -= OnSystemActionResult;
+            _guest.FileReceived -= OnFileReceived;
+            _guest.Disconnected -= OnDisconnected;
+            _guest.ChatReceived -= OnChat;
+            _guest.ClipboardReceived -= OnClipboard;
+            _guest.FileProgress -= OnFileProgress;
+            _guest.MonitorsReceived -= OnMonitorsReceived;
+
+            if (_socks is not null)
+            {
+                _socks.Status -= OnSocksStatus;
+                try { await _socks.DisposeAsync(); } catch { }
+                _socks = null;
+            }
+
+            try { _printBridge?.Dispose(); } catch { }
+            _printBridge = null;
+
+            // Avisa al host de que el cierre es voluntario (no una caída de red).
+            if (_userClosing)
+            {
+                try { await _guest.Bye(); } catch { }
+            }
+
+            _recordingSession = false;
+            CloseRecorder();
+
+            try { _ = _guest.SendAudioStop(); } catch { }
+            try { _ = _guest.SendMicStop(); } catch { }
+            try { _player?.Dispose(); } catch { }
+            _player = null;
+            try { _audioEngine.Dispose(); } catch { }
+
+            try { await _guest.DisposeAsync(); } catch { }
         }
-
-        _printBridge?.Dispose();
-        _printBridge = null;
-
-        // Avisa al host de que el cierre es voluntario (no una caída de red).
-        if (_userClosing)
+        catch (Exception ex)
         {
-            try { await _guest.Bye(); } catch { }
+            Log.Write("Cierre de sesión: " + ex.Message);
         }
+    }
+}
 
-        _recordingSession = false;
-        CloseRecorder();
+internal readonly record struct ImageLayout(
+    double OffsetX, double OffsetY, double DrawWidth, double DrawHeight);
 
-        _ = _guest.SendAudioStop();
-        _ = _guest.SendMicStop();
-        try { _player?.Dispose(); } catch { }
-        _player = null;
-        try { _audioEngine.Dispose(); } catch { }
+/// <summary>Calcula la posición y el tamaño dibujados de la imagen remota según su modo de vista.</summary>
+internal static class ImageMapping
+{
+    public static ImageLayout ComputeLayout(Stretch stretch, double viewWidth, double viewHeight,
+        double pixelWidth, double pixelHeight)
+    {
+        if (viewWidth <= 0 || viewHeight <= 0 || pixelWidth <= 0 || pixelHeight <= 0)
+            return new ImageLayout(0, 0, 0, 0);
 
-        try { await _guest.DisposeAsync(); } catch { }
+        switch (stretch)
+        {
+            case Stretch.Fill:
+                return new ImageLayout(0, 0, viewWidth, viewHeight);
+            case Stretch.None:
+                return new ImageLayout((viewWidth - pixelWidth) / 2,
+                    (viewHeight - pixelHeight) / 2, pixelWidth, pixelHeight);
+            case Stretch.UniformToFill:
+            {
+                var scale = Math.Max(viewWidth / pixelWidth, viewHeight / pixelHeight);
+                var drawWidth = pixelWidth * scale;
+                var drawHeight = pixelHeight * scale;
+                return new ImageLayout((viewWidth - drawWidth) / 2,
+                    (viewHeight - drawHeight) / 2, drawWidth, drawHeight);
+            }
+            default:
+            {
+                var scale = Math.Min(viewWidth / pixelWidth, viewHeight / pixelHeight);
+                var drawWidth = pixelWidth * scale;
+                var drawHeight = pixelHeight * scale;
+                return new ImageLayout((viewWidth - drawWidth) / 2,
+                    (viewHeight - drawHeight) / 2, drawWidth, drawHeight);
+            }
+        }
+    }
+
+    public static (double X, double Y)? MapPoint(Stretch stretch, double viewWidth, double viewHeight,
+        double pixelWidth, double pixelHeight, double x, double y)
+    {
+        var layout = ComputeLayout(stretch, viewWidth, viewHeight, pixelWidth, pixelHeight);
+        if (layout.DrawWidth <= 0 || layout.DrawHeight <= 0) return null;
+        var nx = (x - layout.OffsetX) / layout.DrawWidth;
+        var ny = (y - layout.OffsetY) / layout.DrawHeight;
+        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+        return (nx, ny);
     }
 }

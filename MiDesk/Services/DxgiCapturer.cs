@@ -69,7 +69,7 @@ public sealed class DxgiCapturer : IDisposable
                         if (!string.Equals(description.DeviceName, monitor.Name, StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        var output1 = output.QueryInterface<IDXGIOutput1>();
+                        using var output1 = output.QueryInterface<IDXGIOutput1>();
 
                         ID3D11Device? device = null;
                         ID3D11DeviceContext? context = null;
@@ -125,6 +125,30 @@ public sealed class DxgiCapturer : IDisposable
         _outputs.Clear();
     }
 
+    internal static bool TryMapFormat(Format format, out bool swapRedBlue)
+    {
+        switch (format)
+        {
+            case Format.B8G8R8A8_UNorm:
+                swapRedBlue = false;
+                return true;
+            case Format.R8G8B8A8_UNorm:
+                swapRedBlue = true;
+                return true;
+            default:
+                swapRedBlue = false;
+                return false;
+        }
+    }
+
+    internal static void SwapRedBlue(byte[] data)
+    {
+        for (var i = 0; i + 3 < data.Length; i += 4)
+        {
+            (data[i], data[i + 2]) = (data[i + 2], data[i]);
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -176,6 +200,10 @@ public sealed class DxgiCapturer : IDisposable
                     var width = (int)description.Width;
                     var height = (int)description.Height;
 
+                    if (!TryMapFormat(description.Format, out var swapRedBlue))
+                        throw new InvalidOperationException(
+                            $"DXGI: formato {description.Format} no soportado; se usará GDI.");
+
                     if (_staging is null || _width != width || _height != height)
                     {
                         _staging?.Dispose();
@@ -200,6 +228,8 @@ public sealed class DxgiCapturer : IDisposable
                             Marshal.Copy(IntPtr.Add(mapped.DataPointer, y * (int)mapped.RowPitch),
                                 data, y * _width * 4, _width * 4);
                         }
+
+                        if (swapRedBlue) SwapRedBlue(data);
 
                         if (drawCursor)
                         {

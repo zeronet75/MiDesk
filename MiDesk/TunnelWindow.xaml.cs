@@ -8,12 +8,17 @@ public partial class TunnelWindow : Window
     private readonly RemoteGuest _guest;
     private TunnelSession? _direct;
     private ReverseTunnelSession? _reverse;
+    private bool _closed;
 
     public TunnelWindow(RemoteGuest guest)
     {
         InitializeComponent();
         _guest = guest;
-        Closed += async (_, _) => await DisposeSessionAsync();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _ = DisposeSessionAsync(updateUi: false);
+        };
     }
 
     private async void Start_Click(object sender, RoutedEventArgs e)
@@ -58,32 +63,49 @@ public partial class TunnelWindow : Window
         }
         catch (Exception ex)
         {
-            Ui.Status(StatusText, "Error: " + ex.Message);
+            if (!_closed) Ui.Status(StatusText, "Error: " + ex.Message);
             await DisposeSessionAsync();
         }
     }
 
-    private async void Stop_Click(object sender, RoutedEventArgs e) => await DisposeSessionAsync();
+    private async void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        try { await DisposeSessionAsync(); }
+        catch (Exception ex) { Log.Write("Túnel: " + ex.Message); }
+    }
 
-    private void OnStatus(string message) =>
-        Dispatcher.BeginInvoke(() => Ui.Status(StatusText, message));
+    private void OnStatus(string message)
+    {
+        if (_closed) return;
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_closed) Ui.Status(StatusText, message);
+            }));
+        }
+        catch { }
+    }
 
-    private async Task DisposeSessionAsync()
+    private async Task DisposeSessionAsync(bool updateUi = true)
     {
         if (_direct is not null)
         {
-            _direct.Status -= OnStatus;
-            await _direct.DisposeAsync();
+            var direct = _direct;
             _direct = null;
+            direct.Status -= OnStatus;
+            try { await direct.DisposeAsync(); } catch { }
         }
 
         if (_reverse is not null)
         {
-            _reverse.Status -= OnStatus;
-            await _reverse.DisposeAsync();
+            var reverse = _reverse;
             _reverse = null;
+            reverse.Status -= OnStatus;
+            try { await reverse.DisposeAsync(); } catch { }
         }
 
+        if (!updateUi || _closed || !IsLoaded) return;
         StartButton.IsEnabled = true;
         StopButton.IsEnabled = false;
         Ui.Status(StatusText, "Detenido.");

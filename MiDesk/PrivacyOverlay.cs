@@ -1,90 +1,217 @@
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using MiDesk.Services;
 using WinForms = System.Windows.Forms;
 
 namespace MiDesk;
 
 /// <summary>
-/// Modo privacidad: cubre cada monitor con una ventana negra. El usuario local puede
-/// desactivarlo con el botón visible; se cierra al terminar la sesión.
+/// Modo privacidad: cubre cada monitor con una capa negra no capturable y click-through.
+/// El usuario local puede desactivarlo con una ventana pequeña clicable; se cierra al
+/// terminar la sesión.
 /// </summary>
 public sealed class PrivacyOverlay : IDisposable
 {
+    private const int GwlExStyle = -20;
+    private const int WsExLayered = 0x00080000;
+    private const int WsExTransparent = 0x00000020;
+    private const int WsExNoActivate = 0x08000000;
+    private const uint WdaMonitor = 0x00000001;
+    private const uint WdaExcludeFromCapture = 0x00000011;
+
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int index, int value);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
     private readonly List<Window> _windows = new();
+    private Window? _controlWindow;
+    private bool _closing;
 
     public bool IsActive => _windows.Count > 0;
 
     public void Show()
     {
-        if (_windows.Count > 0) return;
+        if (_windows.Count > 0 || _closing) return;
 
-        foreach (var screen in WinForms.Screen.AllScreens)
+        try
         {
-            var window = new Window
+            foreach (var screen in WinForms.Screen.AllScreens)
             {
-                WindowStyle = WindowStyle.None,
-                ResizeMode = ResizeMode.NoResize,
-                Topmost = true,
-                ShowInTaskbar = false,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                Left = screen.Bounds.X,
-                Top = screen.Bounds.Y,
-                Width = screen.Bounds.Width,
-                Height = screen.Bounds.Height,
-                Background = Brushes.Black,
-                Content = BuildContent()
-            };
-            window.Show();
-            _windows.Add(window);
+                var window = new Window
+                {
+                    WindowStyle = WindowStyle.None,
+                    ResizeMode = ResizeMode.NoResize,
+                    Topmost = true,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    Focusable = false,
+                    IsHitTestVisible = false,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = screen.Bounds.X,
+                    Top = screen.Bounds.Y,
+                    Width = screen.Bounds.Width,
+                    Height = screen.Bounds.Height,
+                    Background = Brushes.Black
+                };
+                window.SourceInitialized += (_, _) => ApplyOverlayStyles(window, clickThrough: true);
+                window.Loaded += (_, _) => ApplyOverlayStyles(window, clickThrough: true);
+                window.Closed += (_, _) => OnOverlayClosed(window);
+                _windows.Add(window);
+                window.Show();
+            }
+
+            if (_windows.Count > 0)
+            {
+                var control = BuildControlWindow();
+                _controlWindow = control;
+                control.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_controlWindow, control)) _controlWindow = null;
+                    if (!_closing) Hide();
+                };
+                control.Show();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Modo privacidad: no se pudo mostrar: " + ex.Message);
+            Hide();
         }
     }
 
-    private StackPanel BuildContent()
+    private Window BuildControlWindow()
     {
+        var area = SystemParameters.WorkArea;
+        var window = new Window
+        {
+            Title = LocalizationService.T("Modo privacidad"),
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            Topmost = true,
+            ShowActivated = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Width = 420,
+            Height = 150,
+            Left = area.Left + Math.Max(0, (area.Width - 420) / 2),
+            Top = area.Bottom - 150 - 24
+        };
+
+        var resources = Application.Current;
+        var panelBrush = resources?.FindResource("Panel2") as Brush ?? Brushes.Black;
+        var borderBrush = resources?.FindResource("Border") as Brush ?? Brushes.Gray;
+        var textBrush = resources?.FindResource("Text") as Brush ?? Brushes.White;
+        var mutedBrush = resources?.FindResource("Muted") as Brush ?? Brushes.LightGray;
+        window.Background = panelBrush;
+
         var panel = new StackPanel
         {
+            Margin = new Thickness(14),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-
         panel.Children.Add(new TextBlock
         {
-            Text = "Modo privacidad activo",
-            FontSize = 28,
+            Text = LocalizationService.T("Modo privacidad activo"),
+            FontSize = 14,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White,
+            Foreground = textBrush,
             HorizontalAlignment = HorizontalAlignment.Center
         });
-
         panel.Children.Add(new TextBlock
         {
-            Text = "La pantalla está oculta mientras el usuario remoto controla este equipo.",
-            Foreground = Brushes.LightGray,
-            Margin = new Thickness(0, 12, 0, 20),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            Text = LocalizationService.T("La pantalla está oculta mientras el usuario remoto controla este equipo."),
+            FontSize = 11,
+            Foreground = mutedBrush,
+            Margin = new Thickness(0, 6, 0, 0),
             TextWrapping = TextWrapping.Wrap,
-            MaxWidth = 620,
-            TextAlignment = TextAlignment.Center
+            TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
         });
-
         var button = new Button
         {
-            Content = "Desactivar modo privacidad",
+            Content = LocalizationService.T("Desactivar modo privacidad"),
             Style = (Style)Application.Current.FindResource("Btn"),
             Padding = new Thickness(16, 8, 16, 8),
+            Margin = new Thickness(0, 10, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         button.Click += (_, _) => Hide();
-
         panel.Children.Add(button);
-        return panel;
+
+        window.Content = new Border
+        {
+            Background = panelBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Child = panel
+        };
+        window.SourceInitialized += (_, _) => ApplyOverlayStyles(window, clickThrough: false);
+        window.Loaded += (_, _) => ApplyOverlayStyles(window, clickThrough: false);
+        return window;
+    }
+
+    private static void ApplyOverlayStyles(Window window, bool clickThrough)
+    {
+        try
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero) return;
+
+            var style = GetWindowLong(handle, GwlExStyle);
+            var add = WsExNoActivate | (clickThrough ? WsExTransparent : 0);
+            if ((style & add) != add)
+                _ = SetWindowLong(handle, GwlExStyle, style | add);
+
+            if (!SetWindowDisplayAffinity(handle, WdaExcludeFromCapture) &&
+                !SetWindowDisplayAffinity(handle, WdaMonitor))
+            {
+                Log.Write("Modo privacidad: no se pudo excluir la ventana de la captura.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Modo privacidad: estilos de ventana: " + ex.Message);
+        }
+    }
+
+    private void OnOverlayClosed(Window window)
+    {
+        _windows.Remove(window);
+        if (_closing) return;
+        if (_windows.Count == 0) CloseControlWindow();
+    }
+
+    private void CloseControlWindow()
+    {
+        var control = _controlWindow;
+        _controlWindow = null;
+        if (control is null) return;
+        try { control.Close(); } catch { }
     }
 
     public void Hide()
     {
-        foreach (var window in _windows.ToArray())
+        if (_closing) return;
+        _closing = true;
+        try
         {
-            try { window.Close(); } catch { }
+            var windows = _windows.ToArray();
+            _windows.Clear();
+            foreach (var window in windows)
+            {
+                try { window.Close(); } catch { }
+            }
+            CloseControlWindow();
         }
-        _windows.Clear();
+        finally
+        {
+            _closing = false;
+        }
     }
 
     public void Dispose() => Hide();

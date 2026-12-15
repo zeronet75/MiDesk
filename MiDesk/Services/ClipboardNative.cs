@@ -45,6 +45,9 @@ internal static class ClipboardNative
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr GlobalFree(IntPtr hMem);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern UIntPtr GlobalSize(IntPtr hMem);
+
     /// <summary>Coloca <paramref name="text"/> como texto Unicode en el portapapeles.</summary>
     public static bool TrySetText(string text)
     {
@@ -122,7 +125,21 @@ internal static class ClipboardNative
 
                 try
                 {
-                    text = Marshal.PtrToStringUni(source) ?? "";
+                    var byteCount = GlobalSize(handle).ToUInt64();
+                    if (byteCount == 0) return false;
+
+                    var charCount = byteCount / sizeof(char);
+                    if (charCount > int.MaxValue) charCount = int.MaxValue;
+                    if (charCount == 0)
+                    {
+                        text = "";
+                        return true;
+                    }
+
+                    var buffer = new char[(int)charCount];
+                    Marshal.Copy(source, buffer, 0, buffer.Length);
+                    var length = Array.IndexOf(buffer, '\0');
+                    text = length < 0 ? new string(buffer) : new string(buffer, 0, length);
                 }
                 finally
                 {

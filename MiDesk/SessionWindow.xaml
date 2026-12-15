@@ -32,7 +32,6 @@
                     <Button Style="{StaticResource GhostBtn}" Content="Pantallas ▾" Click="Monitors_Click" Margin="0,0,2,0" />
                     <Button Style="{StaticResource GhostBtn}" Content="Vista ▾" Click="View_Click" Margin="0,0,2,0" />
                     <Button Style="{StaticResource GhostBtn}" Content="Calidad ▾" Click="Quality_Click" Margin="0,0,2,0" />
-                    <Button Style="{StaticResource GhostBtn}" Content="Entrada ▾" Click="Input_Click" Margin="0,0,2,0" />
                     <Button Style="{StaticResource GhostBtn}" Content="Teclado ▾" Click="Keyboard_Click" Margin="0,0,2,0" />
                     <Button Style="{StaticResource GhostBtn}" Content="Chat" Click="Chat_Click" Margin="0,0,2,0" />
                     <Button Style="{StaticResource GhostBtn}" Content="Archivos" Click="Files_Click" Margin="0,0,2,0" />

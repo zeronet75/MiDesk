@@ -51,14 +51,16 @@ public sealed class PromptWindow : Window
         {
             Content = "Cancelar",
             Style = (Style)Application.Current.FindResource("Btn"),
-            Margin = new Thickness(0, 0, 8, 0)
+            Margin = new Thickness(0, 0, 8, 0),
+            IsCancel = true
         };
         cancel.Click += (_, _) => DialogResult = false;
 
         var ok = new Button
         {
             Content = "Aceptar",
-            Style = (Style)Application.Current.FindResource("AccentBtn")
+            Style = (Style)Application.Current.FindResource("AccentBtn"),
+            IsDefault = true
         };
         ok.Click += (_, _) =>
         {

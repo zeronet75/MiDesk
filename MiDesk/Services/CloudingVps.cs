@@ -129,9 +129,12 @@ public static class CloudingVps
                     if (archived ? last.Archived : last.Active) return last;
                 }
             }
-            catch (HttpRequestException)
+            catch (Exception ex) when (
+                (ex is HttpRequestException or InvalidOperationException or JsonException) ||
+                (ex is OperationCanceledException && !ct.IsCancellationRequested))
             {
-                // la API puede no responder justo mientras cambia de estado
+                // la API puede no responder o devolver estados transitorios mientras cambia
+                Log.Write("Clouding espera: " + ex.Message);
             }
             await Task.Delay(TimeSpan.FromSeconds(5), ct);
         }
