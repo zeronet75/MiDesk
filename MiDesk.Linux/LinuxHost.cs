@@ -22,6 +22,46 @@ public sealed class LinuxHost : IAsyncDisposable
     private static readonly TimeSpan AuthBlockDuration = TimeSpan.FromMinutes(1);
     private readonly object _authGate = new();
     private readonly Dictionary<string, (int Failures, DateTime First, DateTime BlockedUntil)> _authFailures = new();
+    private readonly object _incomingGate = new();
+    private int _incomingCount;
+    private string _incomingId = "";
+    private string _incomingAlias = "";
+
+    /// <summary>Número de sesiones entrantes activas y datos del último invitado.</summary>
+    public (int Count, string Id, string Alias) IncomingState
+    {
+        get
+        {
+            lock (_incomingGate) return (_incomingCount, _incomingId, _incomingAlias);
+        }
+    }
+
+    public event Action? IncomingSessionChanged;
+
+    private void BeginIncomingSession(string id, string alias)
+    {
+        lock (_incomingGate)
+        {
+            _incomingCount++;
+            _incomingId = id;
+            _incomingAlias = alias;
+        }
+        IncomingSessionChanged?.Invoke();
+    }
+
+    private void EndIncomingSession(string id)
+    {
+        lock (_incomingGate)
+        {
+            _incomingCount = Math.Max(0, _incomingCount - 1);
+            if (_incomingCount == 0)
+            {
+                _incomingId = "";
+                _incomingAlias = "";
+            }
+        }
+        IncomingSessionChanged?.Invoke();
+    }
 
     private static string AuthKey(string label, string id)
     {
@@ -320,20 +360,28 @@ public sealed class LinuxHost : IAsyncDisposable
                 }, ct: cts.Token);
                 await SendAsync(stream, sendLock, "monitors", new List<MonitorDto> { monitor }, ct: cts.Token);
 
-                using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-                var captureTask = Task.Run(() =>
-                    CaptureLoopAsync(stream, sendLock, capture, monitor, sessionCts.Token), sessionCts.Token);
+                BeginIncomingSession(hi.Id, hi.Alias);
                 try
                 {
-                    await ReceiveLoopAsync(stream, sendLock, monitor, perms, sessionCts.Token);
+                    using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                    var captureTask = Task.Run(() =>
+                        CaptureLoopAsync(stream, sendLock, capture, monitor, sessionCts.Token), sessionCts.Token);
+                    try
+                    {
+                        await ReceiveLoopAsync(stream, sendLock, monitor, perms, sessionCts.Token);
+                    }
+                    finally
+                    {
+                        sessionCts.Cancel();
+                        try { await captureTask; } catch { }
+                    }
+                    Log.Write($"Host Linux: sesión con {hi.Id} finalizada.");
+                    Status?.Invoke("Sesión entrante finalizada");
                 }
                 finally
                 {
-                    sessionCts.Cancel();
-                    try { await captureTask; } catch { }
+                    EndIncomingSession(hi.Id);
                 }
-                Log.Write($"Host Linux: sesión con {hi.Id} finalizada.");
-                Status?.Invoke("Sesión entrante finalizada");
             }
         }
         catch (OperationCanceledException) { }

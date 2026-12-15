@@ -300,6 +300,7 @@ public sealed class MainWindow : Window
             IncomingConsent = OnHostIncomingConsent
         };
         _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+        _host.IncomingSessionChanged += () => Dispatcher.UIThread.Post(UpdateStatus);
         _host.UdpInfoChanged += () =>
         {
             var relay = _relay;
@@ -411,6 +412,17 @@ public sealed class MainWindow : Window
             var size = _frameWidth > 0 ? $" · {_frameWidth}x{_frameHeight}" : "";
             var route = string.IsNullOrWhiteSpace(_guest.Route) ? "" : $" · {_guest.Route}";
             _statusText.Text = $"Conectado a {_hostLabel} · {_fps} fps{size}{route}";
+            return;
+        }
+        var incoming = _host?.IncomingState ?? (0, "", "");
+        if (incoming.Count > 0)
+        {
+            var who = string.IsNullOrWhiteSpace(incoming.Alias)
+                ? FormatId(incoming.Id)
+                : incoming.Alias + " (" + FormatId(incoming.Id) + ")";
+            var extra = incoming.Count > 1 ? $" +{incoming.Count - 1}" : "";
+            _statusText.Text = $"Sesión entrante activa de {who}{extra} · " +
+                               $"Host Linux escuchando en {ConfigStore.Config.ListenPort} · Mi ID: {FormatId(_ownId)}";
             return;
         }
         var host = _hostStarted ? "Host Linux escuchando en " + ConfigStore.Config.ListenPort + " · " : "";
