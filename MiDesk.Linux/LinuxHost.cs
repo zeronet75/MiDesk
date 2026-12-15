@@ -351,6 +351,7 @@ public sealed class LinuxHost : IAsyncDisposable
                     Height = capture.Height
                 };
 
+                LinuxInput.Configure(monitor.Width, monitor.Height);
                 await SendAsync(stream, sendLock, "accepted", new AcceptedInfo
                 {
                     Permissions = perms,

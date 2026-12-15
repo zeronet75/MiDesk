@@ -51,6 +51,19 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
 Requiere `python3-gi`, `gstreamer1.0-pipewire`, `gstreamer1.0-tools` y `gstreamer1.0-plugins-base`
 para el modo host en Wayland, y `pipewire-bin` para audio (vienen en Zorin/Ubuntu estándar).
 
+Para controlar ratón y teclado en Wayland el host usa `/dev/uinput`; instala una vez la
+regla udev para dar acceso al usuario de la sesión (sin ejecutar MiDesk como root):
+
+```bash
+sudo cp deploy/linux/60-midesk-uinput.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger /sys/class/misc/uinput
+```
+
+Si `/dev/uinput` no es accesible, MiDesk avisa en el log y cae al método X11/XTest
+(solo válido para aplicaciones X11/XWayland, no para el escritorio Wayland nativo).
+El paquete `.deb` generado con `build-deb.sh` incluye la regla udev y la recarga al instalar.
+
 ## Compilar y publicar
 
 ```powershell

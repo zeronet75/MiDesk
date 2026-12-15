@@ -1,0 +1,3 @@
+# MiDesk: permite al usuario de la sesión local abrir /dev/uinput para
+# inyectar ratón/teclado en Wayland (y X11) sin ejecutar el host como root.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"

@@ -14,10 +14,23 @@ WORK="$(mktemp -d)"
 chmod 755 "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
-mkdir -p "$WORK/DEBIAN" "$WORK/opt/midesk-linux" "$WORK/usr/share/applications" "$WORK/usr/bin"
+mkdir -p "$WORK/DEBIAN" "$WORK/opt/midesk-linux" "$WORK/usr/share/applications" "$WORK/usr/bin" "$WORK/lib/udev/rules.d"
 cp -a "$SOURCE/." "$WORK/opt/midesk-linux/"
 chmod +x "$WORK/opt/midesk-linux/MiDesk.Linux"
 ln -s /opt/midesk-linux/MiDesk.Linux "$WORK/usr/bin/midesk-linux"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/60-midesk-uinput.rules" ]]; then
+  cp "$SCRIPT_DIR/60-midesk-uinput.rules" "$WORK/lib/udev/rules.d/60-midesk-uinput.rules"
+fi
+
+cat > "$WORK/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+udevadm control --reload-rules >/dev/null 2>&1 || true
+udevadm trigger /sys/class/misc/uinput >/dev/null 2>&1 || true
+exit 0
+POSTINST
+chmod 755 "$WORK/DEBIAN/postinst"
 
 cat > "$WORK/usr/share/applications/midesk-linux.desktop" <<'DESKTOP'
 [Desktop Entry]

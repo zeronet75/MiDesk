@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using MiDesk.Services;
 using SkiaSharp;
 
 namespace MiDesk.Linux;
@@ -126,6 +127,15 @@ public static class LinuxInput
     private static IntPtr _display = IntPtr.Zero;
     private static IntPtr _root = IntPtr.Zero;
 
+    /// <summary>Prepara uinput (Wayland/X11) con el tamaño del monitor remoto.</summary>
+    public static bool Configure(int width, int height)
+    {
+        var ready = LinuxUInput.Instance.Initialize(width, height);
+        if (ready)
+            Log.Write("Entrada Linux: uinput activo (ratón absoluto + teclado).");
+        return ready;
+    }
+
     private static bool Ensure()
     {
         if (_display != IntPtr.Zero) return true;
@@ -146,6 +156,7 @@ public static class LinuxInput
 
     public static void MoveTo(int x, int y)
     {
+        if (LinuxUInput.Instance.MoveTo(x, y)) return;
         lock (Gate)
         {
             if (!Ensure()) return;
@@ -160,6 +171,7 @@ public static class LinuxInput
 
     public static void Button(string button, bool down)
     {
+        if (LinuxUInput.Instance.Button(button, down)) return;
         lock (Gate)
         {
             if (!Ensure()) return;
@@ -175,6 +187,7 @@ public static class LinuxInput
 
     public static void Wheel(int delta)
     {
+        if (LinuxUInput.Instance.Wheel(delta)) return;
         lock (Gate)
         {
             if (!Ensure()) return;
@@ -191,6 +204,7 @@ public static class LinuxInput
 
     public static void Key(int vk, bool down)
     {
+        if (LinuxUInput.Instance.Key(vk, down)) return;
         var name = KeysymName(vk);
         if (name is null) return;
         lock (Gate)

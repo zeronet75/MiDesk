@@ -57,6 +57,14 @@ Fecha: 2026-12-15. Build: 0/0. Tests: 127/127.
     se omiten frames idénticos para no recodificar JPEG en pantalla estática.
 - **Calidad adaptativa**: ajuste suave (baja calidad de 6 en 6 antes que fps; sube hasta
   75 % si se sostiene el objetivo); sin oscilación en sesión real (15 fps → 73 %, 15 fps).
+- **Control remoto en Wayland (Zorin)**: XTest/XWarpPointer no mueve el puntero nativo.
+  Ahora el host Linux inyecta ratón absoluto y teclado por `/dev/uinput`
+  (`LinuxUInput.cs`), con X11/XTest como respaldo. Regla udev
+  `deploy/linux/60-midesk-uinput.rules` (incluida en el `.deb`). Verificado desde el PC:
+  clic derecho remoto abrió el menú contextual del escritorio del Zorin y Escape lo cerró.
+- **Barra de estado del cliente Linux**: muestra `Sesión entrante activa de <ID>` cuando
+  el Zorin actúa como host (antes ponía «Desconectado» porque solo miraba conexiones
+  salientes).
 
 ### Proyectos grandes
 
