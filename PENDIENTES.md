@@ -70,13 +70,15 @@ Fecha: 2026-12-15. Build: 0/0. Tests: 127/127.
 
 Portado a `MiDesk.Linux`/`MiDesk.Core`:
 - Transferencias: múltiples archivos, progreso con %/velocidad, cancelación, panel de
-  archivos, pegar imagen del portapapeles y archivos del portapapeles. Avalonia 11.3 X11
-  no implementa XDND, por lo que se añadió **XDND propio aislado** (`xdnd_drop.py`, GTK3
-  X11): Acciones → «Recibir archivos arrastrados (ventana XDND)» abre una ventana de
-  destino XDND que envía las rutas por stdout a MiDesk y las encola. Verificado con origen
-  GTK `DRAG_DATA_GET`/`DRAG_END` y archivo `drop_test.txt` recibido en el PC
-  (`MIPRUEBA_DROP`). El manejador `AllowDrop` en la ventana principal sigue inactivo en
-  X11 porque el backend no entrega esos eventos; usar la ventana XDND o el selector múltiple.
+  archivos, pegar imagen del portapapeles y archivos del portapapeles. **Arrastrar y
+  soltar directo sobre la ventana principal**: se parchea `Avalonia.X11.dll` 11.3.23
+  (proyecto `tools/avalonia-x11-patch`) para implementar XDND como destino
+  (`XdndAware`, `XdndEnter/Position/Status/Leave/Drop/Finished`, lectura de
+  `XdndSelection`/`text/uri-list`, `RawDragEvent`). `MiDesk.Linux` acepta
+  `DataFormat.File` en `DragOver` y encola los archivos en `Drop`. La ventana auxiliar
+  `xdnd_drop.py` se conserva como respaldo. Verificado con origen GTK3 X11/XWayland:
+  varios archivos (con espacios y acentos) soltados sobre la ventana principal
+  llegaron al PC sin abrir la ventana auxiliar, y cancelar el arrastre no envía nada.
 - Chat: copiar mensajes con menú contextual, avisos de escritorio (`notify-send`) y sonido
   (`pw-play`) si la ventana no tiene foco; historial persistente ya compartido.
 - Calidad: selector de presets y calidad adaptativa suave; se envía al host al conectar.
@@ -103,10 +105,12 @@ Portado a `MiDesk.Linux`/`MiDesk.Core`:
     (1,9 MB) recibido en el PC.
   - Notificaciones: chat del host Windows mostró banner GNOME «Mensaje de MiDesk» y quedó
     en `chat-history.json`.
-  - Arrastrar/soltar externo: **funciona mediante la ventana XDND aislada**
-    (`xdnd_drop.py`), abierta desde Acciones → «Recibir archivos arrastrados (ventana
-    XDND)»; origen GTK completó `DRAG_DATA_GET`/`DRAG_END` y el PC recibió
-    `drop_test.txt` con `MIPRUEBA_DROP`.
+  - Arrastrar/soltar externo: **directo sobre la ventana principal mediante XDND en
+    `Avalonia.X11.dll` parcheado** (`tools/avalonia-x11-patch`). Origen GTK X11/XWayland
+    soltó un archivo y dos archivos con espacios/acentos; `DRAG_DATA_GET`/`DRAG_END` y
+    recepción en el PC (`MIPRUEBA_XDND_DIRECT`, `MULTI_UNO`, `MULTI_ACENTOS`) sin abrir
+    `xdnd_drop.py`; un arrastre cancelado antes de soltar no envió archivo. La ventana
+    auxiliar `xdnd_drop.py` sigue disponible como respaldo.
 
 ### Proyectos grandes
 

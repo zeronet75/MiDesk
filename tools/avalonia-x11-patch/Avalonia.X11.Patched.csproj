@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AvaloniaSrc Condition="'$(AvaloniaSrc)' == ''">$(USERPROFILE)\AppData\Local\Temp\opencode\avalonia-src</AvaloniaSrc>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Avalonia.X11</AssemblyName>
+    <RootNamespace>Avalonia.X11</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableRuntimeMarshalling>true</EnableRuntimeMarshalling>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <Version>11.3.23</Version>
+    <AssemblyVersion>11.3.23.0</AssemblyVersion>
+    <FileVersion>11.3.23.0</FileVersion>
+    <Product>Avalonia.X11 (MiDesk XDND patched)</Product>
+    <SignAssembly>true</SignAssembly>
+    <PublicSign>true</PublicSign>
+    <AssemblyOriginatorKeyFile>$(AvaloniaSrc)\build\avalonia.snk</AssemblyOriginatorKeyFile>
+    <DefineConstants>$(DefineConstants);NET7SDK</DefineConstants>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
+    <NoWarn>$(NoWarn);CS0618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS8765;CA1416;CA1812;CA1852;CA2000;CA1000;SYSLIB0050;AVA3001</NoWarn>
+    <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\</BaseOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.FreeDesktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.23" />
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(AvaloniaSrc)\src\tools\DevGenerators\DevGenerators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(AvaloniaSrc)\src\Avalonia.X11\**\*.cs" Exclude="$(AvaloniaSrc)\src\Avalonia.X11\X11Window.cs;$(AvaloniaSrc)\src\Avalonia.X11\Clipboard\ClipboardReadSession.cs" />
+    <Compile Include="$(AvaloniaSrc)\src\Shared\RawEventGrouping.cs" Link="Shared\RawEventGrouping.cs" />
+    <Compile Include="$(AvaloniaSrc)\src\Shared\SourceGeneratorAttributes.cs" Link="Shared\SourceGeneratorAttributes.cs" />
+    <Compile Include="overrides\X11Window.cs" Link="X11Window.cs" />
+    <Compile Include="overrides\ClipboardReadSession.cs" Link="Clipboard\ClipboardReadSession.cs" />
+    <Compile Include="overrides\X11Window.Xdnd.cs" Link="X11Window.Xdnd.cs" />
+  </ItemGroup>
+
+</Project>

@@ -35,10 +35,11 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
 ### Funciones del invitado (paridad)
 
 - Transferencias múltiples con progreso/cancelación, pegar imagen y enviar archivos del
-  portapapeles. Avalonia 11.3 X11 no implementa XDND; se incluye `xdnd_drop.py` (GTK3 X11):
-  Acciones → «Recibir archivos arrastrados (ventana XDND)» abre una ventana de destino
-  XDND que encola los archivos soltados para enviarlos. Alternativa: selector múltiple de
-  «Archivo» o portapapeles.
+  portapapeles. **Arrastrar y soltar directo sobre la ventana principal** funciona con el
+  `Avalonia.X11.dll` parcheado que se incluye en el paquete y en `publish/linux-client`
+  (XDND nativo; ver `tools/avalonia-x11-patch`). La ventana auxiliar
+  Acciones → «Recibir archivos arrastrados (ventana XDND)» (`xdnd_drop.py`) se mantiene
+  como respaldo. Alternativas: selector múltiple de «Archivo» o portapapeles.
 - Selector de calidad y calidad adaptativa; avisos de escritorio/sonido de chat e
   invitaciones; menú **Acciones** con buscador: Remote Shell, túneles TCP directos e
   inversos, proxy SOCKS5, descarga desde el host, sonido/micrófono, privacidad y acciones
