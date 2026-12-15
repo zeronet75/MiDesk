@@ -70,11 +70,13 @@ Fecha: 2026-12-15. Build: 0/0. Tests: 127/127.
 
 Portado a `MiDesk.Linux`/`MiDesk.Core`:
 - Transferencias: múltiples archivos, progreso con %/velocidad, cancelación, panel de
-  archivos, pegar imagen del portapapeles y archivos del portapapeles. El manejador de
-  arrastrar/soltar está conectado en `Image`/`Grid`/ventana, pero **Avalonia 11.3 X11 no
-  implementa XDND** (`Avalonia.X11.dll` sin `XdndAware`; el backend no entrega el evento),
-  así que arrastrar desde el escritorio no funciona con este backend; usar el selector
-  múltiple de Archivo o pegar imagen.
+  archivos, pegar imagen del portapapeles y archivos del portapapeles. Avalonia 11.3 X11
+  no implementa XDND, por lo que se añadió **XDND propio aislado** (`xdnd_drop.py`, GTK3
+  X11): Acciones → «Recibir archivos arrastrados (ventana XDND)» abre una ventana de
+  destino XDND que envía las rutas por stdout a MiDesk y las encola. Verificado con origen
+  GTK `DRAG_DATA_GET`/`DRAG_END` y archivo `drop_test.txt` recibido en el PC
+  (`MIPRUEBA_DROP`). El manejador `AllowDrop` en la ventana principal sigue inactivo en
+  X11 porque el backend no entrega esos eventos; usar la ventana XDND o el selector múltiple.
 - Chat: copiar mensajes con menú contextual, avisos de escritorio (`notify-send`) y sonido
   (`pw-play`) si la ventana no tiene foco; historial persistente ya compartido.
 - Calidad: selector de presets y calidad adaptativa suave; se envía al host al conectar.
@@ -101,8 +103,10 @@ Portado a `MiDesk.Linux`/`MiDesk.Core`:
     (1,9 MB) recibido en el PC.
   - Notificaciones: chat del host Windows mostró banner GNOME «Mensaje de MiDesk» y quedó
     en `chat-history.json`.
-  - Arrastrar/soltar externo: falla por ausencia de XDND en Avalonia X11 (ver arriba);
-    el origen GTK inició el arrastre (`DRAG_BEGIN`) y no hubo destino (`DRAG_FAILED`).
+  - Arrastrar/soltar externo: **funciona mediante la ventana XDND aislada**
+    (`xdnd_drop.py`), abierta desde Acciones → «Recibir archivos arrastrados (ventana
+    XDND)»; origen GTK completó `DRAG_DATA_GET`/`DRAG_END` y el PC recibió
+    `drop_test.txt` con `MIPRUEBA_DROP`.
 
 ### Proyectos grandes
 

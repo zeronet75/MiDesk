@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -46,6 +48,7 @@ public sealed class MainWindow : Window
     private long _adaptiveLastChange;
     private bool _loadingQuality = true;
     private SocksProxy? _socks;
+    private Process? _xdndProcess;
     private LinuxShellWindow? _shellWindow;
     private LinuxTunnelWindow? _tunnelWindow;
 
@@ -1491,6 +1494,7 @@ public sealed class MainWindow : Window
         }
         var actions = new List<(string Title, Action Action)>
         {
+            ("Recibir archivos arrastrados (ventana XDND)", OpenXdndDropWindow),
             ("Descargar archivo del host…", () => _ = DownloadFromHostAsync()),
             ("Enviar archivos del portapapeles", () => _ = SendClipboardFilesAsync()),
             ("Pegar imagen del portapapeles", () => _ = PasteClipboardImageAsync()),
@@ -1617,8 +1621,84 @@ public sealed class MainWindow : Window
         await guest.SendKey(0x11, false);
     }
 
+    private void OpenXdndDropWindow()
+    {
+        if (_guest is null)
+        {
+            SetStatus("Conéctese primero para recibir archivos.");
+            return;
+        }
+        if (_xdndProcess is { HasExited: false })
+        {
+            SetStatus("La ventana para soltar archivos ya está abierta.");
+            return;
+        }
+        var script = Path.Combine(AppContext.BaseDirectory, "xdnd_drop.py");
+        if (!File.Exists(script))
+        {
+            SetStatus("No se encontró xdnd_drop.py.");
+            return;
+        }
+        try
+        {
+            var psi = new ProcessStartInfo("python3")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(script);
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY")))
+                psi.Environment["GDK_BACKEND"] = "x11";
+            var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            process.OutputDataReceived += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Data)) return;
+                List<string>? paths = null;
+                try { paths = JsonSerializer.Deserialize<List<string>>(e.Data); }
+                catch (Exception ex) { Log.Write("XDND salida: " + ex.Message); }
+                if (paths is not { Count: > 0 }) return;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_guest is null) return;
+                    QueueSendFiles(paths);
+                    SetStatus($"Recibidos {paths.Count} archivo(s) para enviar.");
+                });
+            };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (!string.IsNullOrWhiteSpace(e.Data)) Log.Write("XDND: " + e.Data);
+            };
+            process.Exited += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_xdndProcess, process))
+                {
+                    _xdndProcess = null;
+                    SetStatus("Ventana para soltar archivos cerrada.");
+                }
+            });
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            _xdndProcess = process;
+            SetStatus("Arrastre archivos a la ventana «MiDesk - Soltar archivos aquí».");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("No se pudo abrir la ventana XDND: " + ex.Message);
+        }
+    }
+
     private void CloseSessionTools()
     {
+        var xdnd = _xdndProcess;
+        _xdndProcess = null;
+        if (xdnd is not null)
+        {
+            try { if (!xdnd.HasExited) xdnd.Kill(true); } catch { }
+            try { xdnd.Dispose(); } catch { }
+        }
         var socks = _socks;
         _socks = null;
         if (socks is not null)
