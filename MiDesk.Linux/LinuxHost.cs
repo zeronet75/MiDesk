@@ -281,7 +281,7 @@ public sealed class LinuxHost : IAsyncDisposable
                     Status?.Invoke("Solicitando permiso de captura de pantalla (portal Wayland)…");
                     var portal = new LinuxPortalCapture(
                         Path.Combine(AppContext.BaseDirectory, "portal_capture.py"),
-                        w, h, Math.Clamp(_config.Fps, 1, 30));
+                        w, h, 30);
                     _ = portal.CaptureJpeg(30);
                     capture = portal;
                 }
@@ -299,6 +299,7 @@ public sealed class LinuxHost : IAsyncDisposable
             }
 
             using (capture)
+            using (LinuxIdleInhibit.TryStart(Path.Combine(AppContext.BaseDirectory, "idle_inhibit.py")))
             {
                 cts.CancelAfter(Timeout.Infinite);
                 var perms = _config.DefaultPermissions.Clone();
@@ -357,8 +358,21 @@ public sealed class LinuxHost : IAsyncDisposable
             catch (OperationCanceledException) { break; }
             catch (Exception ex)
             {
-                Log.Write("Host Linux captura: " + ex.Message);
-                await Task.Delay(300, ct);
+                if (capture is LinuxPortalCapture portal)
+                {
+                    Log.Write("Host Linux captura: " + ex.Message + " - reiniciando portal.");
+                    portal.FirstFrameTimeoutMs = 8000;
+                    if (portal.Restart())
+                    {
+                        try { await Task.Delay(300, ct); } catch (OperationCanceledException) { break; }
+                        continue;
+                    }
+                }
+                else
+                {
+                    Log.Write("Host Linux captura: " + ex.Message);
+                }
+                try { await Task.Delay(300, ct); } catch (OperationCanceledException) { break; }
             }
             var wait = 1000 / Math.Clamp(_config.Fps, 1, 30) - (int)(Environment.TickCount64 - started);
             if (wait > 0)

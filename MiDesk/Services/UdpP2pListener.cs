@@ -35,6 +35,16 @@ public sealed class UdpP2pListener : IAsyncDisposable
         var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
         try
         {
+            // Buffer amplio para la ventana fiable (varios cientos de KB en vuelo).
+            socket.ReceiveBufferSize = 4 * 1024 * 1024;
+            socket.SendBufferSize = 4 * 1024 * 1024;
+        }
+        catch
+        {
+            // algunos sistemas limitan el tamaño
+        }
+        try
+        {
             socket.Bind(new IPEndPoint(IPAddress.Any, _port));
         }
         catch

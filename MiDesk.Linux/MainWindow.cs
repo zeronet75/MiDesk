@@ -557,7 +557,7 @@ public sealed class MainWindow : Window
                                 password, twoFactor, udpCts.Token, OnChallenge);
                             KnownHosts.Set("id:" + id, candidate.Fingerprint);
                             guest.Route = "P2P UDP";
-                            Log.Write($"Linux: P2P UDP directo a {string.Join(", ", endpoints)}");
+                            Log.Write($"Linux: P2P UDP directo a {string.Join(", ", endpoints)} (usado {udp.RemoteEndPoint})");
                             SetStatus("Conectado por P2P UDP.");
                             return guest;
                         }
@@ -643,8 +643,9 @@ public sealed class MainWindow : Window
             }
         }
 
-        Add(candidate.UdpHost, candidate.UdpPort);
+        // Primero LAN (directa y de menor latencia), después el candidato público.
         Add(candidate.UdpLanHost, candidate.UdpLanPort);
+        Add(candidate.UdpHost, candidate.UdpPort);
         return endpoints;
     }
 

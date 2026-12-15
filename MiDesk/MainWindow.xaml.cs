@@ -710,8 +710,9 @@ public partial class MainWindow : Window
             }
         }
 
-        Add(candidate.UdpHost, candidate.UdpPort);
+        // Primero LAN (directa y de menor latencia), después el candidato público.
         Add(candidate.UdpLanHost, candidate.UdpLanPort);
+        Add(candidate.UdpHost, candidate.UdpPort);
         return endpoints;
     }
 
@@ -720,6 +721,7 @@ public partial class MainWindow : Window
         Action onChallenge, CancellationToken ct)
     {
         var udp = await ReliableUdpStream.ConnectAsync(endpoints, ct);
+        Log.Write($"P2P UDP conectado con {udp.RemoteEndPoint}.");
         try
         {
             return await RemoteGuest.ConnectStreamAsync(udp, fingerprint, password, twoFactor, ct, onChallenge);

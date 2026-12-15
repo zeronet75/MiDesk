@@ -173,22 +173,24 @@ public partial class SessionWindow : Window
     private void ApplyAdaptiveQuality(long now)
     {
         if (!ConfigStore.Config.AdaptiveQuality || _currentFrame is null) return;
-        if (now - _adaptiveLastChange < 5000) return;
+        if (now - _adaptiveLastChange < 4000) return;
         if (_fps <= 0) return;
 
         var quality = ConfigStore.Config.JpegQuality;
         var fps = ConfigStore.Config.Fps;
         var newQuality = quality;
         var newFps = fps;
-        if (_fps < fps * 0.5)
+        if (_fps < fps * 0.8)
         {
-            newQuality = Math.Max(30, quality - 15);
-            newFps = Math.Max(6, Math.Min(fps, Math.Max(6, (int)Math.Ceiling(_fps) + 2)));
+            // Primero se baja calidad; el fps objetivo solo baja si la calidad ya es mínima.
+            if (quality > 35)
+                newQuality = Math.Max(35, quality - 6);
+            else if (fps > 8)
+                newFps = Math.Max(8, fps - 2);
         }
-        else if (_fps >= fps * 0.85 && (quality < 85 || fps < 20))
+        else if (_fps >= fps * 0.95 && quality < 75)
         {
-            newQuality = Math.Min(85, quality + 5);
-            newFps = Math.Min(20, fps + 1);
+            newQuality = Math.Min(75, quality + 3);
         }
 
         if (newQuality == quality && newFps == fps) return;

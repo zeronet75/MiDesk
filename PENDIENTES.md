@@ -39,6 +39,25 @@ Fecha: 2026-12-15. Build: 0/0. Tests: 127/127.
   - Automatización guardada en `deploy/qa/` (`verify-wayland-restore.sh`,
     `atspi_accept_portal.py`, `portal_check_frame.py`, `verify-windows-session.ps1`).
 
+### Correcciones de rendimiento y suspensión (2026-12-15)
+
+- **P2P UDP lento**: ventana 128→512 paquetes, buffers UDP 4 MB en cliente y listener,
+  bombeo por señal (sin espera fija de 25 ms), RTO 150 ms y prioridad del candidato LAN
+  (se evita el hairpinning público). Verificado PC→Zorin: `P2P UDP conectado con
+  192.168.1.46:7070`, 15 fps estables y archivo de 8 MB en 0,58 s (~14 MB/s).
+- **Pantalla negra tras suspensión del Zorin**: la sesión del portal moría tras ~5 min de
+  inactividad (`stream error: target not found`) y el host seguía enviando el último frame.
+  Ahora:
+  - se inhibe el blanqueo/suspensión de GNOME mientras hay sesión remota activa
+    (`idle-delay=15 s` de prueba durante 26 s: pantalla sin blanquear y sesión viva);
+  - `LinuxPortalCapture` detecta EOF/error, deja de servir frames cacheados y
+    `LinuxHost` reinicia el portal automáticamente con `restore_token` (verificado
+    matando `gst-launch`: reinicio en ~0,15 s y sesión intacta a 15 fps);
+  - el helper `pipewiresrc` usa `framerate=30` para admitir el fps objetivo adaptable, y
+    se omiten frames idénticos para no recodificar JPEG en pantalla estática.
+- **Calidad adaptativa**: ajuste suave (baja calidad de 6 en 6 antes que fps; sube hasta
+  75 % si se sostiene el objetivo); sin oscilación en sesión real (15 fps → 73 %, 15 fps).
+
 ### Proyectos grandes
 
 1. **P2P UDP (hole punching) — implementado; falta validar entre dos redes no simétricas**

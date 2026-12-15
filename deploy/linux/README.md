@@ -40,7 +40,11 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
   `~/.config/MiDesk/portal-token` para reutilizar el permiso de captura en lanzamientos
   posteriores (el portal decide si vuelve a pedir confirmación). El helper usa
   `keepalive-time=150` en `pipewiresrc` para que sigan llegando frames aunque la pantalla
-  esté estática al reanudar la sesión restaurada.
+  esté estática al reanudar la sesión restaurada, y `framerate=30` para el fps adaptable.
+- **Sesión remota estable**: mientras hay una sesión activa se inhibe el blanqueo/suspensión
+  de GNOME (`idle_inhibit.py`); si el pipeline del portal muere o se suspende el equipo,
+  `LinuxPortalCapture` lo detecta y `LinuxHost` reinicia el portal con `restore_token`
+  automáticamente. Los frames idénticos no se recodifican.
 - **Chat persistente**, **IDs de confianza**, **bloqueo tras intentos fallidos** y archivos
   recibidos sin sobrescritura (`nombre (1).ext`).
 

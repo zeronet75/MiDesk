@@ -14,10 +14,12 @@ public sealed class ReliableUdpStream : Stream
 {
     private const int HeaderSize = 18;
     private const int MaxPayload = 1200;
-    private const int WindowPackets = 128;
-    private const int MaxOutOfOrder = 1024;
-    private const int WriteHighWater = 512 * 1024;
-    private const int RetransmitMs = 250;
+    private const int WindowPackets = 512;
+    private const int MaxSendBurst = 128;
+    private const int MaxOutOfOrder = 2048;
+    private const int WriteHighWater = 2 * 1024 * 1024;
+    private const int RetransmitMs = 150;
+    private const int SocketBufferBytes = 4 * 1024 * 1024;
     private static readonly byte[] Magic = { (byte)'M', (byte)'D', (byte)'U', (byte)'D' };
 
     public const byte FlagSyn = 0x01;
@@ -55,7 +57,13 @@ public sealed class ReliableUdpStream : Stream
     private int _inLen;
     private int _queuedBytes;
     private CancellationTokenSource? _pumpCts;
+    private readonly SemaphoreSlim _pumpSignal = new(0, 1);
     private readonly CancellationTokenSource _lifeCts = new();
+
+    public IPEndPoint? RemoteEndPoint
+    {
+        get { lock (_gate) return _remote; }
+    }
 
     private ReliableUdpStream(uint connId, bool isServer, Action<byte[], IPEndPoint> send,
         List<IPEndPoint>? candidates, Action<ReliableUdpStream>? onDispose)
@@ -76,6 +84,16 @@ public sealed class ReliableUdpStream : Stream
             throw new InvalidOperationException("No hay endpoints UDP a los que conectar.");
 
         var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        try
+        {
+            // Evita desbordar el buffer UDP por defecto (64 KB) al enviar la ventana.
+            socket.ReceiveBufferSize = SocketBufferBytes;
+            socket.SendBufferSize = SocketBufferBytes;
+        }
+        catch
+        {
+            // algunos sistemas limitan el tamaño; se sigue con el valor por defecto
+        }
         try
         {
             socket.Bind(new IPEndPoint(IPAddress.Any, 0));
@@ -138,10 +156,27 @@ public sealed class ReliableUdpStream : Stream
         lock (_gate) _connectedTcs = tcs;
 
         var syn = BuildPacket(FlagSyn, 0, 0, null);
+        var first = true;
         while (!ct.IsCancellationRequested && !tcs.Task.IsCompleted)
         {
             List<IPEndPoint> targets;
             lock (_gate) targets = _candidates!.ToList();
+            if (first && targets.Count > 1)
+            {
+                // Prioriza el primer candidato (LAN) antes de probar también el público.
+                first = false;
+                SendSafe(syn, targets[0]);
+                try
+                {
+                    await Task.WhenAny(tcs.Task, Task.Delay(80, ct)).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                continue;
+            }
+            first = false;
             foreach (var ep in targets) SendSafe(syn, ep);
             try
             {
@@ -231,16 +266,19 @@ public sealed class ReliableUdpStream : Stream
             if ((flags & FlagAck) != 0)
             {
                 TaskCompletionSource<bool>? tcs;
+                var connectedNow = false;
                 lock (_gate)
                 {
                     if (!_connected)
                     {
                         _remote = from;
                         _connected = true;
+                        connectedNow = true;
                     }
                     tcs = _connectedTcs;
                     _connectedTcs = null;
                 }
+                if (connectedNow && !_isServer) Log.Write($"P2P UDP conectado con {from}.");
                 tcs?.TrySetResult(true);
             }
             return;
@@ -321,6 +359,7 @@ public sealed class ReliableUdpStream : Stream
             SendSafe(BuildPacket(FlagAck, 0, ackToSend, null), replyTo);
         readTcs?.TrySetResult(true);
         writeTcs?.TrySetResult(true);
+        SignalPump();
     }
 
     private void AppendLocked(byte[] data)
@@ -356,17 +395,28 @@ public sealed class ReliableUdpStream : Stream
     {
         _pumpCts = new CancellationTokenSource();
         _ = Task.Run(() => PumpLoopAsync(_pumpCts.Token));
+        SignalPump();
+    }
+
+    private void SignalPump()
+    {
+        try
+        {
+            if (_pumpSignal.CurrentCount == 0) _pumpSignal.Release();
+        }
+        catch (SemaphoreFullException) { }
+        catch (ObjectDisposedException) { }
     }
 
     private async Task PumpLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(25, ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { break; }
-
             var sends = new List<(byte[] Packet, IPEndPoint Endpoint)>();
             TaskCompletionSource<bool>? writeTcs = null;
+            var hasMore = false;
+            var waitMs = Timeout.Infinite;
+
             lock (_gate)
             {
                 if (_disposed) break;
@@ -374,13 +424,15 @@ public sealed class ReliableUdpStream : Stream
                 if (remote is null || !_connected) continue;
                 var now = Environment.TickCount64;
                 var window = WindowPackets - _unacked.Count;
-                while (window > 0 && _unsent.Count > 0)
+                var burst = Math.Min(window, MaxSendBurst);
+                while (burst > 0 && _unsent.Count > 0)
                 {
                     var chunk = _unsent.Dequeue();
                     _queuedBytes -= chunk.Length;
                     var seq = _nextSendSeq++;
                     _unacked[seq] = new Unacked { Payload = chunk, LastSent = now };
                     sends.Add((BuildPacket(0, seq, _nextRecvSeq, chunk), remote));
+                    burst--;
                     window--;
                 }
 
@@ -396,10 +448,34 @@ public sealed class ReliableUdpStream : Stream
                     writeTcs = _writeTcs;
                     _writeTcs = null;
                 }
+
+                hasMore = _unsent.Count > 0 && window > 0;
+                if (_unacked.Count > 0)
+                {
+                    var nextDue = _unacked.Values.Min(s => s.LastSent + RetransmitMs);
+                    waitMs = (int)Math.Clamp(nextDue - now, 1, RetransmitMs);
+                }
             }
 
             foreach (var (packet, endpoint) in sends) SendSafe(packet, endpoint);
             writeTcs?.TrySetResult(true);
+            if (hasMore) continue;
+
+            try
+            {
+                if (waitMs == Timeout.Infinite)
+                    await _pumpSignal.WaitAsync(ct).ConfigureAwait(false);
+                else
+                    await _pumpSignal.WaitAsync(waitMs, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
         }
     }
 
@@ -503,6 +579,7 @@ public sealed class ReliableUdpStream : Stream
         while (offset < buffer.Length)
         {
             Task<bool>? wait = null;
+            var added = false;
             lock (_gate)
             {
                 if (_disposed) throw new IOException("Stream UDP cerrado.");
@@ -513,12 +590,20 @@ public sealed class ReliableUdpStream : Stream
                     _unsent.Enqueue(chunk);
                     _queuedBytes += take;
                     offset += take;
-                    continue;
+                    added = true;
                 }
-                _writeTcs ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                wait = _writeTcs.Task;
+                else
+                {
+                    _writeTcs ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    wait = _writeTcs.Task;
+                }
             }
-            await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (added)
+            {
+                SignalPump();
+                continue;
+            }
+            await wait!.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -532,6 +617,7 @@ public sealed class ReliableUdpStream : Stream
             if (_disposed) throw new IOException("Stream UDP cerrado.");
             EnqueueLocked(buffer.AsSpan(offset, count));
         }
+        SignalPump();
     }
 
     public override void Flush() { }
@@ -552,6 +638,7 @@ public sealed class ReliableUdpStream : Stream
                 SendSafe(BuildPacket(FlagFin | FlagAck, 0, _nextRecvSeq, null), _remote);
             _pumpCts?.Cancel();
             _lifeCts.Cancel();
+            try { _pumpSignal.Release(); } catch { }
             _readTcs?.TrySetResult(true);
             _readTcs = null;
             _writeTcs?.TrySetResult(true);
@@ -563,6 +650,7 @@ public sealed class ReliableUdpStream : Stream
         {
             try { _socket?.Dispose(); } catch { }
             _pumpCts?.Dispose();
+            _pumpSignal.Dispose();
             _lifeCts.Dispose();
         }
         onDispose?.Invoke(this);
