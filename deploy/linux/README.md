@@ -34,8 +34,10 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
 
 ### Funciones del invitado (paridad)
 
-- Transferencias múltiples con progreso/cancelación, arrastrar y soltar archivos, pegar
-  imagen y enviar archivos del portapapeles.
+- Transferencias múltiples con progreso/cancelación, pegar imagen y enviar archivos del
+  portapapeles. Arrastrar y soltar está conectado en la UI, pero el backend Avalonia 11.3
+  X11 usado en Wayland/XWayland no implementa XDND; para archivos use el selector múltiple
+  de «Archivo» o pegue desde el portapapeles.
 - Selector de calidad y calidad adaptativa; avisos de escritorio/sonido de chat e
   invitaciones; menú **Acciones** con buscador: Remote Shell, túneles TCP directos e
   inversos, proxy SOCKS5, descarga desde el host, sonido/micrófono, privacidad y acciones

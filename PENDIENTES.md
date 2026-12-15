@@ -70,8 +70,11 @@ Fecha: 2026-12-15. Build: 0/0. Tests: 127/127.
 
 Portado a `MiDesk.Linux`/`MiDesk.Core`:
 - Transferencias: múltiples archivos, progreso con %/velocidad, cancelación, panel de
-  archivos, arrastrar y soltar archivos, pegar imagen del portapapeles y archivos del
-  portapapeles.
+  archivos, pegar imagen del portapapeles y archivos del portapapeles. El manejador de
+  arrastrar/soltar está conectado en `Image`/`Grid`/ventana, pero **Avalonia 11.3 X11 no
+  implementa XDND** (`Avalonia.X11.dll` sin `XdndAware`; el backend no entrega el evento),
+  así que arrastrar desde el escritorio no funciona con este backend; usar el selector
+  múltiple de Archivo o pegar imagen.
 - Chat: copiar mensajes con menú contextual, avisos de escritorio (`notify-send`) y sonido
   (`pw-play`) si la ventana no tiene foco; historial persistente ya compartido.
 - Calidad: selector de presets y calidad adaptativa suave; se envía al host al conectar.
@@ -89,6 +92,17 @@ Portado a `MiDesk.Linux`/`MiDesk.Core`:
   con driver `Microsoft Print To PDF`, WireGuard automático y pizarra superpuesta WPF.
   Los túneles/shell/SOCKS/avisos nuevos están compilados y expuestos en la UI; no todos
   los flujos se probaron de extremo a extremo en esta sesión.
+- **Pruebas E2E Linux invitado → Windows host (2026-12-15)**:
+  - Remote Shell: `echo MIPRUEBA_SHELL` ejecutado en el PC y salida visible.
+  - Túnel TCP directo: `127.0.0.1:8080` en Zorin → `127.0.0.1:80` del PC;
+    servidor de prueba respondió `MIPRUEBA_TUNEL`.
+  - SOCKS5: negociación `05 00`, CONNECT a `127.0.0.1:80` vía túnel y respuesta recibida.
+  - Pegar imagen: `gnome-screenshot -c` + `Ctrl+V` → `portapapeles_20261215_152006.png`
+    (1,9 MB) recibido en el PC.
+  - Notificaciones: chat del host Windows mostró banner GNOME «Mensaje de MiDesk» y quedó
+    en `chat-history.json`.
+  - Arrastrar/soltar externo: falla por ausencia de XDND en Avalonia X11 (ver arriba);
+    el origen GTK inició el arrastre (`DRAG_BEGIN`) y no hubo destino (`DRAG_FAILED`).
 
 ### Proyectos grandes
 

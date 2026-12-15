@@ -183,7 +183,7 @@ public sealed class MainWindow : Window
         tools.Children.Add(_invitesButton);
         tools.Children.Add(ToolButton("Invitar", () => _ = InviteAsync(), 8));
         tools.Children.Add(ToolButton("Acciones", OpenActions, 8));
-        _qualityBox = new ComboBox { Width = 170, Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
+        _qualityBox = new ComboBox { Width = 200, Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
         _qualityBox.Items.Add("Rápida (40 %, 20 fps)");
         _qualityBox.Items.Add("Equilibrado (60 %, 15 fps)");
         _qualityBox.Items.Add("Fiel (80 %, 10 fps)");
@@ -224,6 +224,9 @@ public sealed class MainWindow : Window
         _image.PointerPressed += OnPointerPressed;
         _image.PointerReleased += OnPointerReleased;
         _image.PointerWheelChanged += OnPointerWheelChanged;
+        DragDrop.SetAllowDrop(_image, true);
+        _image.AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        _image.AddHandler(DragDrop.DropEvent, OnDrop);
         _hint = new TextBlock
         {
             Text = "Introduzca el ID del equipo remoto y pulse Conectar",
@@ -267,7 +270,13 @@ public sealed class MainWindow : Window
         view.Children.Add(_image);
         view.Children.Add(_hint);
         view.Children.Add(_filePanel);
+        DragDrop.SetAllowDrop(view, true);
+        view.AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        view.AddHandler(DragDrop.DropEvent, OnDrop);
         var frame = new Border { Background = Brushes.Black, Child = view };
+        DragDrop.SetAllowDrop(frame, true);
+        frame.AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        frame.AddHandler(DragDrop.DropEvent, OnDrop);
         Grid.SetColumn(frame, 0);
         content.Children.Add(frame);
 
