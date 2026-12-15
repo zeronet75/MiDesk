@@ -38,7 +38,9 @@ Cliente Avalonia (.NET 8) basado en el núcleo portable `MiDesk.Core`. Funciona 
   UDP fiable, luego TCP directo y, si falla, el relay.
 - **Portal Wayland**: guarda el `restore_token` del ScreenCast en
   `~/.config/MiDesk/portal-token` para reutilizar el permiso de captura en lanzamientos
-  posteriores (el portal decide si vuelve a pedir confirmación).
+  posteriores (el portal decide si vuelve a pedir confirmación). El helper usa
+  `keepalive-time=150` en `pipewiresrc` para que sigan llegando frames aunque la pantalla
+  esté estática al reanudar la sesión restaurada.
 - **Chat persistente**, **IDs de confianza**, **bloqueo tras intentos fallidos** y archivos
   recibidos sin sobrescritura (`nombre (1).ext`).
 

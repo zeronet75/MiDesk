@@ -168,7 +168,10 @@ def main():
 
     cmd = [
         "gst-launch-1.0", "-q",
-        "pipewiresrc", f"path={node_id}", f"fd={fd}",
+        # keepalive-time reenvía el último frame periódicamente: sin esto, al reanudar con
+        # restore_token y pantalla estática, PipeWire no entregaba ningún frame hasta que
+        # hubiera un cambio en pantalla.
+        "pipewiresrc", f"path={node_id}", f"fd={fd}", "keepalive-time=150",
         "!", "videoconvert",
         "!", "videoscale",
         "!", "videorate",

@@ -1,10 +1,10 @@
 # MiDesk — estado y pendientes
 
-Fecha: 2026-12-14. Build: 0/0. Tests: 127/127.
+Fecha: 2026-12-15. Build: 0/0. Tests: 127/127.
 
 ## Pendiente
 
-### Mejoras implementadas y verificadas (2026-12-14)
+### Mejoras implementadas y verificadas (2026-12-15)
 
 - Ventana de sesión adaptada al área de trabajo; indicador de ruta en la barra de estado
   (`LAN`, `P2P UDP`, `P2P TCP`, `Relay <endpoint>`).
@@ -28,6 +28,16 @@ Fecha: 2026-12-14. Build: 0/0. Tests: 127/127.
   reconectar, transferencia de 8 MB con progreso y sin sobrescritura, cancelación de 60 MB
   sin dejar parcial ni caer la sesión. Tests nuevos: confianza automática, bloqueo tras
   5 fallos y cancelación de archivos.
+- Verificado el 2026-12-15 con automatización real:
+  - Wayland/Zorin: primer arranque con diálogo real de GNOME aceptado por AT-SPI,
+    `restore_token` guardado (36 caracteres), segundo arranque sin diálogo con
+    `SelectSources (con restore_token)` y frames PipeWire; añadido `keepalive-time=150`
+    a `pipewiresrc` para que lleguen frames con pantalla estática tras restaurar sesión.
+  - Windows portátil→PC: pegar imagen (PNG 320×200 recibido), buscador de Acciones
+    (filtro «archivo» → 4 acciones), calidad adaptativa (log: 13 fps → 75 %, 16 fps)
+    y arrastrar/soltar archivo de 2 MB (`effect=Copy`, recibido en el host).
+  - Automatización guardada en `deploy/qa/` (`verify-wayland-restore.sh`,
+    `atspi_accept_portal.py`, `portal_check_frame.py`, `verify-windows-session.ps1`).
 
 ### Proyectos grandes
 
