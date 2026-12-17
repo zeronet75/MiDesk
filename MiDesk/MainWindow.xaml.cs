@@ -324,7 +324,8 @@ public partial class MainWindow : Window
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
-    private void AddRow(ListBox box, string title, string subtitle, object tag, bool favorite = false)
+    private void AddRow(ListBox box, string title, string subtitle, object tag, bool favorite = false,
+        bool compact = false)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(new TextBlock
@@ -335,8 +336,14 @@ public partial class MainWindow : Window
             Foreground = favorite ? new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)) : (Brush)FindResource("Muted")
         });
         var texts = new StackPanel();
-        texts.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold });
-        texts.Children.Add(new TextBlock { Text = subtitle, FontSize = 11, Foreground = (Brush)FindResource("Muted") });
+        texts.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontWeight = FontWeights.SemiBold,
+            FontSize = compact ? 12 : 13
+        });
+        if (!compact)
+            texts.Children.Add(new TextBlock { Text = subtitle, FontSize = 11, Foreground = (Brush)FindResource("Muted") });
         panel.Children.Add(texts);
         box.Items.Add(new ListBoxItem { Content = panel, Tag = tag });
     }
@@ -363,18 +370,72 @@ public partial class MainWindow : Window
         _recents = ConfigStore.LoadRecents();
         RecentsList.Items.Clear();
         RecentCards.Children.Clear();
+        RecentsCardWrap.Children.Clear();
         _presenceDots.Clear();
 
         foreach (var r in _recents)
         {
-            AddRow(RecentsList, r.Display, $"{FormatId(r.Id)}   {r.When:g}", r);
-            if (RecentsList.Items[^1] is ListBoxItem item) item.ContextMenu = RecentMenu(r);
+            if (_recentView == RecentView.Cards)
+            {
+                RecentsCardWrap.Children.Add(RecentCard(r));
+            }
+            else
+            {
+                var compact = _recentView == RecentView.Compact;
+                AddRow(RecentsList, r.Display,
+                    compact ? FormatId(r.Id) : $"{FormatId(r.Id)}   {r.When:g}", r, compact: compact);
+                if (RecentsList.Items[^1] is ListBoxItem item) item.ContextMenu = RecentMenu(r);
+            }
             RecentCards.Children.Add(RecentCard(r));
         }
         if (_recents.Count == 0)
-            AddRow(RecentsList, "Sin sesiones", "Las conexiones recientes aparecerán aquí.", new object());
+        {
+            if (_recentView == RecentView.Cards)
+                RecentsCardWrap.Children.Add(new TextBlock
+                {
+                    Text = "Las conexiones recientes aparecerán aquí.",
+                    Foreground = (Brush)FindResource("Muted")
+                });
+            else
+                AddRow(RecentsList, "Sin sesiones", "Las conexiones recientes aparecerán aquí.", new object());
+        }
 
+        UpdateRecentViewButtons();
         _ = RefreshPresenceAsync();
+    }
+
+    private enum RecentView
+    {
+        Cards,
+        Detailed,
+        Compact
+    }
+
+    private RecentView _recentView = RecentView.Detailed;
+
+    private void ViewCards_Click(object sender, RoutedEventArgs e) => SetRecentView(RecentView.Cards);
+
+    private void ViewDetailed_Click(object sender, RoutedEventArgs e) => SetRecentView(RecentView.Detailed);
+
+    private void ViewCompact_Click(object sender, RoutedEventArgs e) => SetRecentView(RecentView.Compact);
+
+    /// <summary>Cambia entre tarjetas, lista detallada y lista compacta.</summary>
+    private void SetRecentView(RecentView view)
+    {
+        _recentView = view;
+        RecentsList.Visibility = view == RecentView.Cards ? Visibility.Collapsed : Visibility.Visible;
+        RecentsCardsScroll.Visibility = view == RecentView.Cards ? Visibility.Visible : Visibility.Collapsed;
+        LoadRecents();
+    }
+
+    private void UpdateRecentViewButtons()
+    {
+        if (ViewCardsBtn is null) return;
+        var muted = (Brush)FindResource("Muted");
+        var active = (Brush)FindResource("Text");
+        ViewCardsBtn.Foreground = _recentView == RecentView.Cards ? active : muted;
+        ViewDetailedBtn.Foreground = _recentView == RecentView.Detailed ? active : muted;
+        ViewCompactBtn.Foreground = _recentView == RecentView.Compact ? active : muted;
     }
 
     /// <summary>

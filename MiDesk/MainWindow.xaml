@@ -125,9 +125,12 @@
                              Checked="Tab_Checked" Tag="invitations" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <TextBlock Text="▦" Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
-                <TextBlock Text="▤" Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
-                <TextBlock Text="☷" Foreground="{DynamicResource Muted}" />
+                <Button x:Name="ViewCardsBtn" Style="{StaticResource LinkBtn}" Content="▦" FontSize="15"
+                        ToolTip="Tarjetas" Click="ViewCards_Click" Margin="0,0,6,0" />
+                <Button x:Name="ViewDetailedBtn" Style="{StaticResource LinkBtn}" Content="▤" FontSize="15"
+                        ToolTip="Lista detallada" Click="ViewDetailed_Click" Margin="0,0,6,0" />
+                <Button x:Name="ViewCompactBtn" Style="{StaticResource LinkBtn}" Content="☷" FontSize="15"
+                        ToolTip="Lista compacta" Click="ViewCompact_Click" />
             </StackPanel>
         </Grid>
 
@@ -155,8 +158,13 @@
 
             <DockPanel x:Name="RecentsPanel" Visibility="Collapsed">
                 <TextBlock DockPanel.Dock="Top" Text="Sesiones recientes" Style="{StaticResource H1}" Margin="0,0,0,8" />
-                <ListBox x:Name="RecentsList" Style="{StaticResource ListB}" ItemContainerStyle="{StaticResource ListBI}"
-                         MouseDoubleClick="RecentsList_MouseDoubleClick" />
+                <Grid>
+                    <ListBox x:Name="RecentsList" Style="{StaticResource ListB}" ItemContainerStyle="{StaticResource ListBI}"
+                             MouseDoubleClick="RecentsList_MouseDoubleClick" />
+                    <ScrollViewer x:Name="RecentsCardsScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                        <WrapPanel x:Name="RecentsCardWrap" />
+                    </ScrollViewer>
+                </Grid>
             </DockPanel>
 
             <DockPanel x:Name="DiscoveredPanel" Visibility="Collapsed">
