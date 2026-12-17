@@ -9,6 +9,9 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
+#ifndef CertThumb
+  #define CertThumb ""
+#endif
 
 #define AppName "MiDesk"
 #define AppPublisher "Juan Ramon Martin"
@@ -52,10 +55,26 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Certificado público de firma: el instalador lo añade a los almacenes del usuario.
+Source: "MiDesk-CodeSigning.cer"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
+Filename: "certutil.exe"; Parameters: "-user -addstore Root ""{app}\MiDesk-CodeSigning.cer"""; StatusMsg: "Instalando el certificado de firma de MiDesk…"; Flags: runhidden
+Filename: "certutil.exe"; Parameters: "-user -addstore TrustedPublisher ""{app}\MiDesk-CodeSigning.cer"""; Flags: runhidden
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if (CurUninstallStep = usPostUninstall) and ('{#CertThumb}' <> '') then
+  begin
+    Exec('certutil.exe', '-user -delstore Root {#CertThumb}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('certutil.exe', '-user -delstore TrustedPublisher {#CertThumb}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
