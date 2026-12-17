@@ -159,6 +159,9 @@ public sealed class MainWindow : Window
                 await ConnectAsync();
             }
         };
+        // Primera sugerencia: el ID de la última sesión guardada.
+        var lastRecent = ConfigStore.LoadRecents().FirstOrDefault();
+        if (lastRecent is not null) _remoteIdBox.Text = lastRecent.Id;
         Grid.SetColumn(_remoteIdBox, 1);
         top.Children.Add(_remoteIdBox);
 
