@@ -163,6 +163,7 @@ public partial class SessionWindow : Window
 
     private void OnFileReceived(string path)
     {
+        TransferHistory.Add("in", _guest.HostId, path);
         try
         {
             Dispatcher.BeginInvoke(new Action(() =>
@@ -546,6 +547,9 @@ public partial class SessionWindow : Window
     /// <summary>Abre el selector de archivos para enviarlos (también desde «Sesiones recientes»).</summary>
     public void StartFileTransfer() => Files_Click(this, new RoutedEventArgs());
 
+    /// <summary>Envía estos archivos al equipo remoto (usado por el historial de transferencias).</summary>
+    public void SendFiles(IEnumerable<string> paths) => QueueSendFiles(paths);
+
     private void QueueSendFiles(IEnumerable<string> paths)
     {
         foreach (var path in paths)
@@ -568,6 +572,7 @@ public partial class SessionWindow : Window
                 try
                 {
                     await _guest.SendFile(path);
+                    TransferHistory.Add("out", _guest.HostId, path);
                     if (!_closed) AddChat($"[Archivo enviado: {Path.GetFileName(path)}]");
                 }
                 catch (OperationCanceledException)

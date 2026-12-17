@@ -92,6 +92,38 @@ public sealed class RecordingCleanupTests
     }
 
     [Fact]
+    public void TransferHistory_Add_Load_And_Clear()
+    {
+        var path = TransferHistory.PathFile;
+        var backup = path + ".test-bak";
+        Directory.CreateDirectory(ConfigStore.DataDir);
+        if (File.Exists(path)) File.Move(path, backup, overwrite: true);
+        var file = Path.Combine(Path.GetTempPath(), "midesk-transfer-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            File.WriteAllText(file, "12345");
+            TransferHistory.Clear();
+            TransferHistory.Add("out", "111111111", file);
+            TransferHistory.Add("in", "222222222", file);
+
+            var entries = TransferHistory.Load();
+            Assert.Equal(2, entries.Count);
+            Assert.Equal("Enviado", entries[0].DirectionText);
+            Assert.Equal("Recibido", entries[1].DirectionText);
+            Assert.Equal(5, entries[0].Size);
+
+            TransferHistory.Clear();
+            Assert.Empty(TransferHistory.Load());
+        }
+        finally
+        {
+            try { File.Delete(file); } catch { }
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+            if (File.Exists(backup)) File.Move(backup, path, overwrite: true);
+        }
+    }
+
+    [Fact]
     public void ConnectionLog_Add_Load_And_Clear()
     {
         var path = ConnectionLog.PathFile;

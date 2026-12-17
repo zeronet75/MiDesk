@@ -1421,6 +1421,17 @@ public partial class MainWindow : Window
         window.ShowDialog();
     }
 
+    /// <summary>Conecta con un equipo y ejecuta una acción en la ventana de sesión.</summary>
+    public void ConnectAsyncAndRun(string id, Action<SessionWindow> action) =>
+        _ = ConnectAsync(id, onConnected: action);
+
+    private void TransferHistory_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        var window = new TransferHistoryWindow(this) { Owner = this };
+        window.ShowDialog();
+    }
+
     private void ShareQr_Click(object sender, RoutedEventArgs e)
     {
         MenuPopup.IsOpen = false;
