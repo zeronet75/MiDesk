@@ -71,6 +71,18 @@ public static class NewsService
         return items;
     }
 
+    /// <summary>Enlaces al manual del programa: <c>manual:seccion</c>.</summary>
+    private static bool IsManualLink(string url)
+    {
+        const string prefix = "manual:";
+        if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var section = url[prefix.Length..];
+        if (section.Length is 0 or > 40) return false;
+        foreach (var c in section)
+            if (!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')) return false;
+        return true;
+    }
+
     private static List<NewsItem> Sanitize(List<NewsItem> items)
     {
         var result = new List<NewsItem>();
@@ -89,8 +101,9 @@ public static class NewsService
             if (date.Length > 20) date = date[..20];
 
             var url = (item.Url ?? "").Trim();
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            if (!IsManualLink(url) &&
+                (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
             {
                 url = "";
             }

@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Manual de MiDesk</title>
+<style>
+  :root {
+    --bg: #0f1117; --panel: #171a22; --panel2: #1e222c; --text: #e8eaf0; --muted: #a5acbb;
+    --line: #2b3040; --blue: #1565c0; --magenta: #ad1457; --teal: #00695c; --orange: #e65100;
+    --purple: #6a1b9a; --green: #2e7d32; --red: #c62828;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 600px at 20% -10%, #1c2436 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Ubuntu, Cantarell, sans-serif;
+    line-height: 1.55;
+  }
+  a { color: #8ab4f8; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header { padding: 48px 24px 24px; max-width: 1080px; margin: 0 auto; }
+  header h1 {
+    margin: 0; font-size: 38px; letter-spacing: -0.5px;
+    background: linear-gradient(90deg, #ff5a5f, #ffb020, #4dd0e1, #8ab4f8);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  header p { color: var(--muted); margin: 8px 0 0; font-size: 16px; }
+  .nav { max-width: 1080px; margin: 0 auto 12px; padding: 0 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .nav a { background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+  .nav a:hover { border-color: #4a5570; text-decoration: none; }
+  main { max-width: 1080px; margin: 0 auto; padding: 12px 24px 64px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; margin: 18px 0; border-left: 6px solid var(--blue); scroll-margin-top: 16px; }
+  section h2 { margin: 0 0 6px; font-size: 22px; display: flex; align-items: center; gap: 10px; }
+  section h2 .ico { font-size: 20px; }
+  section p.lead { color: var(--muted); margin: 0 0 14px; }
+  .blue { border-left-color: var(--blue); } .magenta { border-left-color: var(--magenta); }
+  .teal { border-left-color: var(--teal); } .orange { border-left-color: var(--orange); }
+  .purple { border-left-color: var(--purple); } .green { border-left-color: var(--green); }
+  .red { border-left-color: var(--red); }
+  h3 { margin: 18px 0 6px; font-size: 15.5px; color: #cdd4e2; }
+  ol, ul { margin: 6px 0 6px 20px; padding: 0; }
+  li { margin: 4px 0; }
+  code, kbd { background: #0b0d12; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+  kbd { border-bottom-width: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .tile { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .tile strong { display: block; margin-bottom: 4px; }
+  .tile span { color: var(--muted); font-size: 13px; }
+  .tip, .warn { border-radius: 8px; padding: 10px 14px; margin: 12px 0 0; font-size: 13.5px; }
+  .tip { background: rgba(46, 125, 50, .15); border: 1px solid rgba(76, 175, 80, .35); }
+  .warn { background: rgba(198, 40, 40, .15); border: 1px solid rgba(229, 72, 77, .4); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  footer { max-width: 1080px; margin: 0 auto; padding: 0 24px 40px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 640px) {
+    header { padding-top: 28px; } header h1 { font-size: 28px; } section { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Manual de MiDesk</h1>
+  <p>Guía de uso de todas las funciones: conexión, seguridad, sesión, archivos, túneles y ajustes.</p>
+</header>
+
+<nav class="nav">
+  <a href="#conectar">Conectar</a>
+  <a href="#seguridad">Seguridad</a>
+  <a href="#sesion">Sesión</a>
+  <a href="#archivos">Archivos</a>
+  <a href="#chat">Chat y portapapeles</a>
+  <a href="#audio">Sonido</a>
+  <a href="#tunel">Túneles</a>
+  <a href="#shell">Remote Shell</a>
+  <a href="#vpn">VPN</a>
+  <a href="#grabacion">Grabación</a>
+  <a href="#recientes">Recientes</a>
+  <a href="#libreta">Libreta</a>
+  <a href="#invitaciones">Invitaciones</a>
+  <a href="#ajustes">Ajustes</a>
+  <a href="#relay">Relay y red</a>
+</nav>
+
+<main>
+
+<section id="conectar" class="blue">
+  <h2><span class="ico">🔗</span> Conectarse a otro equipo</h2>
+  <p class="lead">Para controlar otro equipo necesitas su ID (9 dígitos) o su dirección, y que el otro lado acepte.</p>
+  <ol>
+    <li>Escribe el <strong>ID</strong> del equipo remoto en la caja de arriba y pulsa <strong>→</strong> (o <kbd>Enter</kbd>).</li>
+    <li>Si estás en la misma red, también puedes abrir la pestaña <strong>Descubierto</strong> y hacer doble clic en el equipo.</li>
+    <li>El equipo remoto muestra una ventana de aceptación: debe pulsar <strong>Aceptar</strong> (o tener acceso desatendido con contraseña).</li>
+    <li>Se abre la ventana de sesión con su pantalla y ya puedes usar el ratón y el teclado.</li>
+  </ol>
+  <h3>Direcciones admitidas</h3>
+  <table>
+    <tr><th>Forma</th><th>Ejemplo</th><th>Cuándo usarla</th></tr>
+    <tr><td>ID</td><td><code>536 213 629</code></td><td>Lo normal: busca en la red local y en el relay</td></tr>
+    <tr><td>IP:puerto</td><td><code>192.168.1.50:7075</code></td><td>Red local o puerto abierto; pide la huella la primera vez</td></tr>
+  </table>
+  <div class="tip">El ID se muestra en la ventana principal, junto a tu nombre de equipo.</div>
+</section>
+
+<section id="seguridad" class="red">
+  <h2><span class="ico">🛡️</span> Seguridad y permisos</h2>
+  <p class="lead">Cada sesión se negocia: el equipo que recibe la conexión decide qué permite hacer.</p>
+  <h3>Permisos que se pueden conceder o negar</h3>
+  <div class="grid">
+    <div class="tile"><strong>Pantalla</strong><span>Ver el escritorio remoto.</span></div>
+    <div class="tile"><strong>Control</strong><span>Mover el ratón y escribir con el teclado.</span></div>
+    <div class="tile"><strong>Sonido</strong><span>Escuchar el audio del equipo remoto.</span></div>
+    <div class="tile"><strong>Portapapeles</strong><span>Copiar y pegar entre equipos (texto y archivos).</span></div>
+    <div class="tile"><strong>Archivos</strong><span>Enviar y recibir archivos.</span></div>
+    <div class="tile"><strong>Grabación</strong><span>Grabar la sesión en MP4.</span></div>
+    <div class="tile"><strong>Pizarra</strong><span>Dibujar encima de la pantalla compartida.</span></div>
+    <div class="tile"><strong>Túnel TCP / VPN / Shell</strong><span>Funciones avanzadas de administración.</span></div>
+  </div>
+  <h3>Protecciones</h3>
+  <ul>
+    <li><strong>Contraseña de acceso:</strong> menú ☰ → «Cambiar la contraseña de este puesto de trabajo». Permite el acceso desatendido.</li>
+    <li><strong>Doble factor (2FA):</strong> opcional, con aplicación de códigos.</li>
+    <li><strong>Equipos de confianza:</strong> los IDs de la libreta marcados como de confianza entran sin ventana de aceptación.</li>
+    <li><strong>Fijado del certificado:</strong> cada equipo tiene una huella SHA-256; si cambia, MiDesk avisa en vez de conectar.</li>
+  </ul>
+  <div class="warn">Nunca aceptes conexiones que no esperas. Si concedes control del ratón y teclado, el otro equipo puede manejar el tuyo.</div>
+</section>
+
+<section id="sesion" class="teal">
+  <h2><span class="ico">🖥️</span> Durante la sesión</h2>
+  <p class="lead">La ventana de sesión tiene todos los controles en la barra superior y en el botón de acciones.</p>
+  <h3>Barra superior</h3>
+  <ul>
+    <li><strong>Pantallas / Monitores:</strong> ver uno o todos, cambiar de monitor y ajustar el tamaño.</li>
+    <li><strong>Vista:</strong> estirar, ajustar o tamaño real.</li>
+    <li><strong>Calidad:</strong> equilibrada, calidad alta o velocidad; también FPS y compresión JPEG.</li>
+    <li><strong>Teclado:</strong> enviar <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Supr</kbd>, combinaciones especiales y suprimir teclas locales.</li>
+  </ul>
+  <h3>Acciones dentro de la sesión</h3>
+  <div class="grid">
+    <div class="tile"><strong>Archivos</strong><span>Enviar archivos al equipo remoto (o arrástralos a la ventana).</span></div>
+    <div class="tile"><strong>Túnel TCP</strong><span>Redirigir puertos a través de la sesión.</span></div>
+    <div class="tile"><strong>Remote Shell</strong><span>Consola en el equipo remoto.</span></div>
+    <div class="tile"><strong>Chat</strong><span>Mensajes de texto entre ambos equipos.</span></div>
+    <div class="tile"><strong>Pizarra</strong><span>Dibujar sobre la pantalla compartida.</span></div>
+    <div class="tile"><strong>Privacidad</strong><span>Oculta la pantalla local con un aviso opaco mientras controlan.</span></div>
+    <div class="tile"><strong>Grabar</strong><span>Guardar la sesión en MP4 (vídeo y audio).</span></div>
+    <div class="tile"><strong>Bloquear entrada</strong><span>Ignora el teclado y ratón del propio equipo mientras controlan.</span></div>
+  </div>
+</section>
+
+<section id="archivos" class="orange">
+  <h2><span class="ico">📁</span> Transferencia de archivos</h2>
+  <p class="lead">Tres formas de mover archivos entre los equipos.</p>
+  <ol>
+    <li><strong>Arrastrar y soltar:</strong> arrastra archivos desde el Explorador a la ventana de sesión.</li>
+    <li><strong>Botón Archivos:</strong> abre el selector y los envía en cola (con barra de progreso y cancelación).</li>
+    <li><strong>Portapapeles:</strong> copia archivos en un equipo y pégalos en el otro; también desde el menú de acciones.</li>
+  </ol>
+  <h3>Impresora virtual</h3>
+  <p>Imprime un documento en la impresora «MiDesk Impresora Virtual»: el PDF se guarda en la carpeta vigilada y se imprime en el equipo remoto durante la sesión.</p>
+  <div class="tip">Los archivos recibidos se guardan en Descargas (o en la carpeta configurada en Ajustes) y la barra de estado indica el nombre y el porcentaje.</div>
+</section>
+
+<section id="chat" class="purple">
+  <h2><span class="ico">💬</span> Chat y portapapeles</h2>
+  <p class="lead">Comunicación rápida sin salir de la sesión.</p>
+  <ul>
+    <li><strong>Chat:</strong> panel lateral con historial de la conversación (se guarda por equipo).</li>
+    <li><strong>Portapapeles:</strong> lo que copies en un equipo se puede pegar en el otro (texto y archivos), si el host lo permite.</li>
+    <li><strong>Enviar texto:</strong> pega texto largo en el chat en vez de escribirlo con el teclado remoto.</li>
+  </ul>
+</section>
+
+<section id="audio" class="magenta">
+  <h2><span class="ico">🔊</span> Sonido y micrófono</h2>
+  <p class="lead">Oír el audio del equipo remoto o hablar hacia él.</p>
+  <ul>
+    <li><strong>Sonido del remoto:</strong> activa la transmisión de audio en la barra de herramientas.</li>
+    <li><strong>Micrófono:</strong> envía tu voz al equipo remoto (selecciona el dispositivo en Ajustes).</li>
+    <li><strong>Dispositivos:</strong> salida y entrada se eligen en Ajustes → Audio.</li>
+  </ul>
+  <div class="tip">Si no se oye nada, revisa que el host haya concedido el permiso «Sonido» y que el dispositivo de salida no esté silenciado.</div>
+</section>
+
+<section id="tunel" class="blue">
+  <h2><span class="ico">🧩</span> Túneles TCP y proxy SOCKS</h2>
+  <p class="lead">Para administrar servicios del equipo remoto o de su red.</p>
+  <h3>Túnel TCP</h3>
+  <ol>
+    <li>Dentro de la sesión, abre <strong>Túnel TCP</strong>.</li>
+    <li>Indica el puerto local donde escuchar y el destino (<code>host:puerto</code>) visto desde el equipo remoto.</li>
+    <li>Conecta tu programa a <code>127.0.0.1:puertoLocal</code>; el tráfico viaja cifrado por la sesión.</li>
+  </ol>
+  <h3>Proxy SOCKS</h3>
+  <p>Más cómodo para navegar o usar varias conexiones: activa el proxy SOCKS5 local desde la sesión y configura tu navegador con <code>127.0.0.1</code> y el puerto que se indique.</p>
+  <ul>
+    <li><strong>Túnel normal:</strong> escucha en tu equipo y sale por el remoto.</li>
+    <li><strong>Túnel inverso:</strong> escucha en el remoto y entrega en un destino local.</li>
+  </ul>
+</section>
+
+<section id="shell" class="green">
+  <h2><span class="ico">⌨️</span> Remote Shell</h2>
+  <p class="lead">Una consola (cmd o PowerShell) en el equipo remoto, útil cuando la pantalla no basta.</p>
+  <ol>
+    <li>Dentro de la sesión, abre <strong>Remote Shell</strong>.</li>
+    <li>Escribe el comando y pulsa <kbd>Enter</kbd>; verás la salida en la ventana.</li>
+    <li>Todo el tráfico va por la misma conexión cifrada de la sesión.</li>
+  </ol>
+  <div class="warn">Los comandos se ejecutan con los permisos del usuario que corre MiDesk en el equipo remoto. Revisa antes de ejecutar algo destructivo.</div>
+</section>
+
+<section id="vpn" class="teal">
+  <h2><span class="ico">🌐</span> VPN WireGuard</h2>
+  <p class="lead">Une ambos equipos (o redes) con una VPN cifrada sin depender del relay.</p>
+  <ul>
+    <li>Mira los pasos en la ventana <strong>VPN</strong> de la sesión: genera claves, crea la interfaz y muestra la configuración.</li>
+    <li>Necesita WireGuard instalado en ambos equipos y el puerto UDP abierto en el router.</li>
+    <li>Una vez conectada, las máquinas se ven como si estuvieran en la misma red local.</li>
+  </ul>
+</section>
+
+<section id="grabacion" class="orange">
+  <h2><span class="ico">⏺️</span> Grabación y capturas</h2>
+  <p class="lead">Guarda evidencias de lo que ocurre en remoto.</p>
+  <ul>
+    <li><strong>Grabar sesión:</strong> desde la sesión, guarda un MP4 con el vídeo (y el audio si está activo) en la carpeta de grabaciones.</li>
+    <li><strong>Grabar pantalla:</strong> desde el menú ☰ de la ventana principal, graba toda la pantalla local.</li>
+    <li><strong>Grabaciones de sesión:</strong> lista y reproduce las grabaciones guardadas.</li>
+    <li><strong>Captura de pantalla:</strong> guarda la imagen actual del escritorio remoto en la carpeta de capturas.</li>
+  </ul>
+  <div class="tip">Las rutas de capturas y grabaciones se cambian en Ajustes → Grabación y capturas.</div>
+</section>
+
+<section id="recientes" class="purple">
+  <h2><span class="ico">🗂️</span> Sesiones recientes</h2>
+  <p class="lead">Las últimas conexiones, con miniatura del escritorio remoto y estado.</p>
+  <ul>
+    <li>La miniatura es el <strong>fondo de escritorio</strong> del equipo al que te conectaste.</li>
+    <li>El punto indica si está <strong>en línea</strong> (verde) o no (gris).</li>
+    <li>Los <strong>tres puntos (⋮)</strong> de la tarjeta abren el menú con todas las acciones.</li>
+  </ul>
+  <h3>Acciones del menú ⋮</h3>
+  <table>
+    <tr><th>Acción</th><th>Qué hace</th></tr>
+    <tr><td>Conectar</td><td>Inicia la sesión con ese equipo.</td></tr>
+    <tr><td>Invitar a este equipo</td><td>Envía una invitación por ID.</td></tr>
+    <tr><td>Iniciar transferencia de archivo</td><td>Conecta y abre el selector de archivos.</td></tr>
+    <tr><td>Configurar el túnel TCP</td><td>Conecta y abre la ventana de túneles.</td></tr>
+    <tr><td>Copiar</td><td>Copia el ID al portapapeles.</td></tr>
+    <tr><td>Añadir a favoritos</td><td>Lo añade a la libreta como favorito.</td></tr>
+    <tr><td>Poner en el escritorio</td><td>Crea un acceso directo que conecta con ese equipo.</td></tr>
+    <tr><td>Cambiar nombre / Quitar</td><td>Renombra la entrada o la elimina (y su miniatura).</td></tr>
+  </table>
+</section>
+
+<section id="libreta" class="blue">
+  <h2><span class="ico">📖</span> Libreta de direcciones y favoritos</h2>
+  <p class="lead">Tus equipos habituales organizados por libretas, etiquetas y favoritos.</p>
+  <ul>
+    <li>Abre la libreta desde el menú ☰ o con el botón de Favoritos.</li>
+    <li>Añade contactos con su ID y nombre; puedes tener varias libretas y etiquetas.</li>
+    <li>Importa y exporta la libreta para llevarla a otro equipo.</li>
+    <li>Marca contactos como <strong>favoritos</strong> (pestaña Favoritos) o de <strong>confianza</strong> (acceso sin ventana de aceptación).</li>
+  </ul>
+  <div class="warn">Un equipo de confianza puede conectarse sin confirmación. Revísalo de vez en cuando desde la libreta.</div>
+</section>
+
+<section id="invitaciones" class="green">
+  <h2><span class="ico">✉️</span> Invitaciones</h2>
+  <p class="lead">Pedir acceso a un equipo sin escribir su ID a mano.</p>
+  <ul>
+    <li>Envía una invitación desde una tarjeta, un contacto o el menú de acciones.</li>
+    <li>El otro equipo la recibe en la pestaña <strong>Invitaciones</strong> y puede aceptar y conectar.</li>
+    <li>Las invitaciones enviadas quedan en el historial.</li>
+  </ul>
+</section>
+
+<section id="ajustes" class="magenta">
+  <h2><span class="ico">⚙️</span> Ajustes y cuenta</h2>
+  <p class="lead">La configuración se guarda en el equipo y se aplica al momento.</p>
+  <h3>Categorías de Ajustes</h3>
+  <div class="grid">
+    <div class="tile"><strong>Cuenta</strong><span>ID, alias, contraseña, 2FA.</span></div>
+    <div class="tile"><strong>Conexión</strong><span>Relay, P2P, UPnP/NAT-PMP, DDNS.</span></div>
+    <div class="tile"><strong>Seguridad</strong><span>IDs de confianza, puerto, permisos por defecto.</span></div>
+    <div class="tile"><strong>Audio / Vídeo</strong><span>Dispositivos, FPS y calidad.</span></div>
+    <div class="tile"><strong>Grabación</strong><span>Carpetas de capturas y grabaciones de sesión y pantalla.</span></div>
+    <div class="tile"><strong>Interfaz</strong><span>Tema claro/oscuro, idioma, notificaciones.</span></div>
+  </div>
+  <p>El buscador de ajustes filtra las categorías por nombre.</p>
+</section>
+
+<section id="relay" class="teal">
+  <h2><span class="ico">📡</span> Relay y conexión directa</h2>
+  <p class="lead">Cómo se encuentran dos equipos que no están en la misma red.</p>
+  <ul>
+    <li><strong>Conexión directa (P2P):</strong> MiDesk intenta primero UDP/TCP directo; es más rápida y no pasa por el servidor.</li>
+    <li><strong>Relay:</strong> si el P2P no es posible, un servidor reenvía el tráfico cifrado (no puede leerlo).</li>
+    <li><strong>NAT:</strong> UPnP y NAT-PMP abren el puerto automáticamente si el router lo permite; si no, se abre a mano.</li>
+    <li><strong>DDNS:</strong> mantiene un nombre apuntando a tu IP cuando cambia.</li>
+  </ul>
+  <p>La barra de estado de la ventana principal indica si estás conectado al relay y con qué ruta se estableció cada sesión.</p>
+</section>
+
+</main>
+
+<footer>
+  MiDesk · Manual integrado · Se abre también desde el menú ☰ → Manual.
+</footer>
+
+</body>
+</html>

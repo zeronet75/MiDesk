@@ -1,32 +1,62 @@
 [
   {
-    "title": "Impresora virtual real",
-    "text": "MiDesk crea una impresora de Windows que guarda el PDF en la carpeta vigilada y lo imprime en el equipo remoto durante la sesión.",
-    "date": "2026-12-14"
+    "title": "Conecta con otro equipo",
+    "text": "Escribe su ID arriba y pulsa →. Si está en tu red aparecerá en Descubierto. El otro equipo debe aceptar la conexión.",
+    "date": "2026-12-17",
+    "url": "manual:conectar"
   },
   {
-    "title": "Noticias e invitaciones",
-    "text": "Las noticias se cargan desde el relay y las invitaciones se envían por ID con la opción de aceptar y conectar.",
-    "date": "2026-12-14"
+    "title": "Controla la sesión remota",
+    "text": "Verás su pantalla y podrás usar ratón y teclado. Ajusta monitores, vista, calidad y teclado desde la barra superior.",
+    "date": "2026-12-17",
+    "url": "manual:sesion"
   },
   {
-    "title": "Avisos sonoros propios",
-    "text": "Tonos distintos al recibir una solicitud, al finalizar la sesión y al perder la conexión.",
-    "date": "2026-12-14"
+    "title": "Comparte archivos",
+    "text": "Arrástralos a la ventana o usa Archivos. También puedes imprimir en el equipo remoto con la impresora virtual.",
+    "date": "2026-12-17",
+    "url": "manual:archivos"
   },
   {
-    "title": "DPI mixto verificado",
-    "text": "Captura DXGI y ratón remoto comprobados con monitores al 100 % y al 150 %.",
-    "date": "2026-12-14"
+    "title": "Chat y portapapeles",
+    "text": "Habla con el otro equipo desde el chat y pega texto o archivos copiados entre ambos equipos.",
+    "date": "2026-12-17",
+    "url": "manual:chat"
   },
   {
-    "title": "Conexión directa P2P",
-    "text": "Cuando la red lo permite, MiDesk conecta los equipos directamente por UDP para una sesión más fluida; el relay solo entra como respaldo.",
-    "date": "2026-12-17"
+    "title": "Sonido y micrófono",
+    "text": "Escucha el audio del remoto o envía tu voz. Los dispositivos se eligen en Ajustes → Audio.",
+    "date": "2026-12-17",
+    "url": "manual:audio"
   },
   {
-    "title": "Ventana adaptable",
-    "text": "La ventana principal se ajusta al área de trabajo en portátiles de 1366x768.",
-    "date": "2026-12-14"
+    "title": "Sesiones recientes",
+    "text": "Tus últimas conexiones con miniatura del escritorio, estado en línea y el menú ⋮ con todas las acciones.",
+    "date": "2026-12-17",
+    "url": "manual:recientes"
+  },
+  {
+    "title": "Libreta y favoritos",
+    "text": "Guarda tus equipos habituales por libretas y etiquetas, importa o exporta la libreta y marca favoritos.",
+    "date": "2026-12-17",
+    "url": "manual:libreta"
+  },
+  {
+    "title": "Permisos y seguridad",
+    "text": "Cada conexión se acepta y decide qué se permite: pantalla, control, sonido, archivos... Usa contraseña o 2FA para acceso desatendido.",
+    "date": "2026-12-17",
+    "url": "manual:seguridad"
+  },
+  {
+    "title": "Túneles TCP y Remote Shell",
+    "text": "Redirige puertos por la sesión, activa el proxy SOCKS o abre una consola remota para administrar el equipo.",
+    "date": "2026-12-17",
+    "url": "manual:tunel"
+  },
+  {
+    "title": "Ajustes del programa",
+    "text": "Cuenta, conexión, seguridad, audio, grabación e interfaz. El buscador filtra las categorías.",
+    "date": "2026-12-17",
+    "url": "manual:ajustes"
   }
 ]

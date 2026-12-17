@@ -286,6 +286,13 @@ public partial class MainWindow : Window
             var url = item.Url;
             border.MouseLeftButtonUp += (_, _) =>
             {
+                var section = ManualService.SectionFromUrl(url);
+                if (section is not null)
+                {
+                    try { ManualService.Open(section); }
+                    catch (Exception ex) { Log.Write("Manual: " + ex.Message); }
+                    return;
+                }
                 if (!IsAllowedNewsUrl(url))
                 {
                     Log.Write("Noticias: enlace no permitido: " + url);
@@ -1262,13 +1269,8 @@ public partial class MainWindow : Window
     private void Help_Click(object sender, RoutedEventArgs e)
     {
         MenuPopup.IsOpen = false;
-        Ui.Alert(this,
-            "1. Instale MiDesk en ambos equipos.\n" +
-            "2. En la misma red: introduzca el ID del equipo remoto y pulse →.\n" +
-            "3. Por internet: configure un servidor relay en Configuración → Conexión\n" +
-            "   y asegúrese de que ambos equipos usan el mismo relay.\n\n" +
-            "El equipo remoto debe aceptar la conexión (o tener acceso desatendido).",
-            "Ayuda", MessageBoxButton.OK, MessageBoxImage.Information);
+        try { ManualService.Open(); }
+        catch (Exception ex) { Ui.Alert(this, ex.Message, "Manual", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private void About_Click(object sender, RoutedEventArgs e)
