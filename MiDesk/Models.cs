@@ -76,6 +76,8 @@ public sealed class AppConfig
     public bool NotifyChat { get; set; } = true;
     /// <summary>Busca versiones nuevas en GitHub al iniciar.</summary>
     public bool CheckUpdates { get; set; } = true;
+    /// <summary>Incluye las versiones beta (pre-release) al buscar actualizaciones.</summary>
+    public bool BetaChannel { get; set; }
     /// <summary>IDs numéricos autorizados a conectar sin ventana de aceptación (separados por comas).</summary>
     public string TrustedIds { get; set; } = "";
     /// <summary>Ajusta calidad/FPS automáticamente según los fps recibidos.</summary>

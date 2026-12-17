@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Juan Ramon Martin <zerotools@hotmail.com>
 // Licencia MIT. Ver el fichero LICENSE en la raiz del proyecto.
 
+using System.Text.Json;
 using MiDesk.Services;
 
 namespace MiDesk.Tests;
@@ -24,6 +25,24 @@ public sealed class UpdateServiceTests
     public void CurrentVersion_Is_A_Version_Number()
     {
         Assert.Matches(@"^\d+\.\d+", UpdateService.CurrentVersion);
+    }
+
+    [Fact]
+    public void PickRelease_Uses_Latest_Or_Newest_NonDraft()
+    {
+        using var doc = JsonDocument.Parse("""
+        [
+          {"tag_name":"v2.0.0-beta","draft":true},
+          {"tag_name":"v1.5.0-beta","draft":false},
+          {"tag_name":"v1.4.0","draft":false}
+        ]
+        """);
+
+        var stable = UpdateService.PickRelease(doc.RootElement, beta: false);
+        Assert.Equal(JsonValueKind.Array, stable.ValueKind);
+
+        var beta = UpdateService.PickRelease(doc.RootElement, beta: true);
+        Assert.Equal("v1.5.0-beta", beta.GetProperty("tag_name").GetString());
     }
 
     [Fact]

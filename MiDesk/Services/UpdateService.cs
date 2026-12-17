@@ -33,6 +33,8 @@ public static class UpdateService
     public const string Repository = "zeronet75/MiDesk";
     private static readonly Uri LatestRelease =
         new($"https://api.github.com/repos/{Repository}/releases/latest");
+    private static readonly Uri ReleasesList =
+        new($"https://api.github.com/repos/{Repository}/releases?per_page=10");
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
@@ -85,12 +87,15 @@ public static class UpdateService
     /// <summary>Versión nueva disponible, o null si ya se tiene la última.</summary>
     public static async Task<UpdateInfo?> CheckAsync(CancellationToken ct)
     {
-        using var response = await Http.GetAsync(LatestRelease, ct).ConfigureAwait(false);
+        var beta = ConfigStore.Config.BetaChannel;
+        using var response = await Http
+            .GetAsync(beta ? ReleasesList : LatestRelease, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) return null;
 
         using var doc = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-        var root = doc.RootElement;
+        var root = PickRelease(doc.RootElement, beta);
+        if (root.ValueKind != JsonValueKind.Object) return null;
         if (!root.TryGetProperty("tag_name", out var tagElement)) return null;
         var tag = tagElement.GetString() ?? "";
         if (CompareVersions(tag, CurrentVersion) <= 0) return null;
@@ -121,6 +126,23 @@ public static class UpdateService
             };
         }
         return null;
+    }
+
+    /// <summary>
+    /// Elige el release a usar: el de «latest» tal cual, o el más nuevo (beta incluida)
+    /// de la lista saltando los borradores.
+    /// </summary>
+    internal static JsonElement PickRelease(JsonElement root, bool beta)
+    {
+        if (!beta) return root;
+        if (root.ValueKind != JsonValueKind.Array) return default;
+        foreach (var release in root.EnumerateArray())
+        {
+            if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True)
+                continue;
+            return release;
+        }
+        return default;
     }
 
     /// <summary>Descarga el instalador en la carpeta temporal y devuelve su ruta.</summary>
