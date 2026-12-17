@@ -20,12 +20,8 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet publish falló' }
 
 & $sign -Exe (Join-Path $publishDir 'MiDesk.exe')
 
-$thumb = (Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
-    Where-Object { $_.Subject -like 'CN=Juan Ramon Martin*' -and $_.HasPrivateKey } |
-    Sort-Object NotAfter -Descending | Select-Object -First 1).Thumbprint
-
 Write-Host 'Compilando el instalador…'
-& $iscc "/DSourceDir=$publishDir" "/DAppVersion=$Version" "/DCertThumb=$thumb" (Join-Path $PSScriptRoot 'MiDesk.iss')
+& $iscc "/DSourceDir=$publishDir" "/DAppVersion=$Version" (Join-Path $PSScriptRoot 'MiDesk.iss')
 if ($LASTEXITCODE -ne 0) { throw 'ISCC falló' }
 
 $setup = Join-Path $root "publish\installer\MiDesk-$Version-win-x64-setup.exe"

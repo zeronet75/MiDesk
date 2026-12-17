@@ -9,9 +9,6 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
-#ifndef CertThumb
-  #define CertThumb ""
-#endif
 
 #define AppName "MiDesk"
 #define AppPublisher "Juan Ramon Martin"
@@ -32,7 +29,7 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 ; Instalación por usuario por defecto (sin UAC); se puede pedir elevación desde el diálogo.
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog commandline
+PrivilegesRequiredOverridesAllowed=commandline
 OutputDir=..\..\publish\installer
 OutputBaseFilename=MiDesk-{#AppVersion}-win-x64-setup
 SetupIconFile=..\..\MiDesk\app.ico
@@ -57,14 +54,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Certificado público de firma: el instalador lo añade a los almacenes del usuario.
 Source: "MiDesk-CodeSigning.cer"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Cert-MiDesk.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "certutil.exe"; Parameters: "-user -addstore Root ""{app}\MiDesk-CodeSigning.cer"""; StatusMsg: "Instalando el certificado de firma de MiDesk…"; Flags: runhidden
-Filename: "certutil.exe"; Parameters: "-user -addstore TrustedPublisher ""{app}\MiDesk-CodeSigning.cer"""; Flags: runhidden
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\Cert-MiDesk.ps1"" -Action Install"; StatusMsg: "Instalando el certificado de firma de MiDesk…"; Flags: runhidden
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
@@ -72,9 +69,8 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
 begin
-  if (CurUninstallStep = usPostUninstall) and ('{#CertThumb}' <> '') then
+  if (CurUninstallStep = usUninstall) and FileExists(ExpandConstant('{app}\Cert-MiDesk.ps1')) then
   begin
-    Exec('certutil.exe', '-user -delstore Root {#CertThumb}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec('certutil.exe', '-user -delstore TrustedPublisher {#CertThumb}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ExpandConstant('{app}\Cert-MiDesk.ps1') + '" -Action Uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
