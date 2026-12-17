@@ -189,6 +189,8 @@ public partial class SettingsWindow : Window
         Section("Diversos");
         Check("Mostrar notificaciones sobre invitaciones a sesiones entrantes",
             () => _cfg.NotifyInvitations, v => _cfg.NotifyInvitations = v);
+        Check("Buscar actualizaciones al iniciar el programa",
+            () => _cfg.CheckUpdates, v => _cfg.CheckUpdates = v);
         Check("Avisar de mensajes de chat nuevos (sonido y globo si la sesión no tiene foco)",
             () => _cfg.NotifyChat, v => _cfg.NotifyChat = v);
         Check("Cerrar automáticamente la ventana Aceptar al terminar las conexiones",

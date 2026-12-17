@@ -254,6 +254,8 @@
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
                             Content="📘  Manual de uso" Click="Help_Click" />
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
+                            Content="⇩  Buscar actualizaciones" Click="CheckUpdates_Click" />
+                    <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
                             Content="ℹ  Sobre MiDesk" Click="About_Click" />
                     <Border Style="{StaticResource Sep}" Margin="6,6" />
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"

@@ -57,6 +57,11 @@ public partial class MainWindow : Window
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
+        VersionText.Text = $"MiDesk {UpdateService.CurrentVersion} · © 2026 Juan Ramon Martin";
+        Loaded += (_, _) =>
+        {
+            if (ConfigStore.Config.CheckUpdates) _ = CheckUpdatesAsync(false);
+        };
     }
 
     private void OnRelayStatusChanged() =>
@@ -1365,11 +1370,70 @@ public partial class MainWindow : Window
     {
         MenuPopup.IsOpen = false;
         Ui.Alert(this,
-            "MiDesk 0.1\nClon educativo inspirado en la estructura de AnyDesk.\n\n" +
+            $"MiDesk {UpdateService.CurrentVersion}\nClon educativo inspirado en la estructura de AnyDesk.\n\n" +
             "Captura de pantalla, teclado y ratón por LAN o relay.\n" +
             "C# + WPF · .NET 11\n\n" +
             "Licencia MIT · © 2026 Juan Ramon Martin\nzerotools@hotmail.com",
             "Sobre MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private bool _updateChecking;
+
+    private void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        _ = CheckUpdatesAsync(true);
+    }
+
+    /// <summary>
+    /// Busca una versión nueva en GitHub y, si la hay, la descarga y ejecuta su
+    /// instalador. En modo silencioso solo avisa cuando encuentra algo.
+    /// </summary>
+    private async Task CheckUpdatesAsync(bool interactive)
+    {
+        if (_updateChecking) return;
+        _updateChecking = true;
+        try
+        {
+            if (interactive) Ui.Status(StatusBar, "Buscando actualizaciones…");
+            var info = await UpdateService.CheckAsync(CancellationToken.None);
+            if (info is null)
+            {
+                if (interactive)
+                    Ui.Alert(this, $"Tienes la última versión ({UpdateService.CurrentVersion}).",
+                        "Actualizaciones", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var notes = info.Notes.Trim();
+            if (notes.Length > 600) notes = notes[..600] + "…";
+            var message = $"Hay una versión nueva: {info.Version} (tienes {UpdateService.CurrentVersion})." +
+                          (notes.Length > 0 ? "\n\n" + notes : "") +
+                          "\n\n¿Descargarla e instalarla ahora?";
+            if (Ui.Alert(this, message, "Actualización disponible",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            Ui.Status(StatusBar, "Descargando actualización…");
+            var progress = new Progress<int>(percent =>
+            {
+                if (!_exiting) Ui.Status(StatusBar, $"Descargando actualización… {percent} %");
+            });
+            var path = await UpdateService.DownloadAsync(info, progress, CancellationToken.None);
+            UpdateService.RunInstaller(path);
+            ExitApplication();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Actualizaciones: " + ex.Message);
+            if (interactive)
+                Ui.Alert(this, "No se pudo comprobar o descargar la actualización:\n\n" + ex.Message,
+                    "Actualizaciones", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _updateChecking = false;
+        }
     }
 
     private void Quit_Click(object sender, RoutedEventArgs e)
