@@ -417,6 +417,7 @@ public sealed class MainWindow : Window
         _discovery = new DiscoveryService(cfg);
         _discovery.Start();
         _ = _discovery.DiscoverAsync(TimeSpan.FromSeconds(1.5));
+        _ = LinuxUpdateCheck.CheckAndNotifyAsync();
 
         _ = StartHostAsync();
         _ = RefreshNewsAsync();
