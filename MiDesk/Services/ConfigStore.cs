@@ -7,8 +7,48 @@ namespace MiDesk.Services;
 
 public static class ConfigStore
 {
-    public static string DataDir { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiDesk");
+    public static string DataDir { get; } = ResolveDataDir();
+
+    /// <summary>
+    /// Carpeta de datos: la del usuario, salvo en la versión portable (existe
+    /// <c>portable.txt</c> junto al ejecutable), que guarda todo junto al programa.
+    /// </summary>
+    private static string ResolveDataDir()
+    {
+        var fallback = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiDesk");
+        try
+        {
+            if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.txt")))
+                return fallback;
+
+            var portableDir = Path.Combine(AppContext.BaseDirectory, "MiDesk-data");
+            Directory.CreateDirectory(portableDir);
+
+            // Primera ejecución desde el ZIP: se trae la configuración existente para
+            // no perder el ID ni los contactos.
+            if (!File.Exists(Path.Combine(portableDir, "config.json")) &&
+                File.Exists(Path.Combine(fallback, "config.json")))
+            {
+                foreach (var file in Directory.GetFiles(fallback))
+                {
+                    try
+                    {
+                        File.Copy(file, Path.Combine(portableDir, Path.GetFileName(file)), overwrite: false);
+                    }
+                    catch
+                    {
+                        // un fichero ocupado no debe impedir arrancar
+                    }
+                }
+            }
+            return portableDir;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
 
     private static string DefaultPrintFolder()
     {
@@ -353,6 +393,19 @@ public static class ConfigStore
             var item = list.FirstOrDefault(r => r.Id == id);
             if (item is null) return;
             item.CustomName = customName.Trim();
+            SaveRecents(list);
+        }
+    }
+
+    /// <summary>Guarda la MAC de un equipo reciente para despertarlo con Wake-on-LAN.</summary>
+    public static void SetRecentMac(string id, string mac)
+    {
+        lock (Gate)
+        {
+            var list = LoadRecents();
+            var item = list.FirstOrDefault(r => r.Id == id);
+            if (item is null) return;
+            item.Mac = mac.Trim();
             SaveRecents(list);
         }
     }

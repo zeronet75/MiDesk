@@ -362,26 +362,48 @@ public partial class MainWindow : Window
         foreach (var c in ConfigStore.LoadContacts())
             _contacts.Add(c);
 
+        var filter = FavoritesSearch?.Text?.Trim() ?? "";
         FavoritesList.Items.Clear();
-        foreach (var c in _contacts.Where(c => c.Favorite))
+        foreach (var c in _contacts.Where(c => c.Favorite && Matches(filter, c.Display, c.Id, c.Alias, c.Tags)))
         {
             AddRow(FavoritesList, c.Display, $"{FormatId(c.Id)}   {c.Alias}", c, true);
             if (FavoritesList.Items[^1] is ListBoxItem favoriteItem)
                 favoriteItem.ContextMenu = FavoriteMenu(c);
         }
         if (FavoritesList.Items.Count == 0)
-            AddRow(FavoritesList, "Sin favoritos", "Añada contactos desde la libreta de direcciones.", new object());
+            AddRow(FavoritesList,
+                filter.Length > 0 ? "Sin resultados" : "Sin favoritos",
+                filter.Length > 0
+                    ? "Ningún favorito coincide con la búsqueda."
+                    : "Añada contactos desde la libreta de direcciones.",
+                new object());
     }
+
+    /// <summary>Filtro de búsqueda común para Recientes y Favoritos.</summary>
+    internal static bool Matches(string? filter, params string[] values)
+    {
+        if (string.IsNullOrWhiteSpace(filter)) return true;
+        var text = filter.Trim();
+        foreach (var value in values)
+            if (!string.IsNullOrEmpty(value) && value.Contains(text, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    private void FavoritesSearch_TextChanged(object sender, TextChangedEventArgs e) => LoadFavorites();
+
+    private void RecentsSearch_TextChanged(object sender, TextChangedEventArgs e) => LoadRecents();
 
     private void LoadRecents()
     {
         _recents = ConfigStore.LoadRecents();
+        var filter = RecentsSearch?.Text?.Trim() ?? "";
         RecentsList.Items.Clear();
         RecentCards.Children.Clear();
         RecentsCardWrap.Children.Clear();
         _presenceDots.Clear();
 
-        foreach (var r in _recents)
+        foreach (var r in _recents.Where(r => Matches(filter, r.Display, r.Id)))
         {
             if (_recentView == RecentView.Cards)
             {
@@ -396,16 +418,20 @@ public partial class MainWindow : Window
             }
             RecentCards.Children.Add(RecentCard(r));
         }
-        if (_recents.Count == 0)
+        if (RecentsList.Items.Count == 0 && (RecentsCardWrap.Children.Count == 0))
         {
+            var empty = filter.Length > 0;
             if (_recentView == RecentView.Cards)
                 RecentsCardWrap.Children.Add(new TextBlock
                 {
-                    Text = "Las conexiones recientes aparecerán aquí.",
+                    Text = empty ? "Ninguna sesión coincide con la búsqueda." : "Las conexiones recientes aparecerán aquí.",
                     Foreground = (Brush)FindResource("Muted")
                 });
             else
-                AddRow(RecentsList, "Sin sesiones", "Las conexiones recientes aparecerán aquí.", new object());
+                AddRow(RecentsList,
+                    empty ? "Sin resultados" : "Sin sesiones",
+                    empty ? "Ninguna sesión coincide con la búsqueda." : "Las conexiones recientes aparecerán aquí.",
+                    new object());
         }
 
         UpdateRecentViewButtons();
@@ -632,6 +658,7 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(RecentAction("Configurar el túnel TCP",
             () => _ = ConnectAsync(r.Id, onConnected: w => w.OpenTunnelWindow())));
+        menu.Items.Add(RecentAction("Despertar (Wake-on-LAN)", () => WakeRecent(r)));
         menu.Items.Add(new Separator());
         menu.Items.Add(RecentAction("Copiar", () => CopyRecent(r)));
         menu.Items.Add(new Separator());
@@ -649,9 +676,31 @@ public partial class MainWindow : Window
         return item;
     }
 
-    private void RenameRecent(RecentSession r)
+    /// <summary>Despierta el equipo con Wake-on-LAN; pide la MAC la primera vez y la recuerda.</summary>
+    private void WakeRecent(RecentSession r)
     {
-        var name = PromptWindow.Ask(this, LocalizationService.T("Cambiar nombre"),
+        var mac = r.Mac;
+        if (string.IsNullOrWhiteSpace(mac))
+        {
+            mac = PromptWindow.Ask(this, LocalizationService.T("Despertar equipo"),
+                LocalizationService.T("Dirección MAC del equipo (se recuerda para la próxima vez):"), "");
+            if (string.IsNullOrWhiteSpace(mac)) return;
+            mac = mac.Trim();
+        }
+        try
+        {
+            WakeOnLan.Send(mac);
+            ConfigStore.SetRecentMac(r.Id, mac);
+            Ui.Status(StatusBar, "Wake-on-LAN enviado a " + r.Display);
+        }
+        catch (Exception ex)
+        {
+            Ui.Alert(this, ex.Message, "Wake-on-LAN", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void RenameRecent(RecentSession r)
+    {        var name = PromptWindow.Ask(this, LocalizationService.T("Cambiar nombre"),
             LocalizationService.T("Nombre para esta sesión (vacío para usar el del equipo):"),
             r.CustomName);
         if (name is null) return;

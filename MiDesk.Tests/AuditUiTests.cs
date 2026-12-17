@@ -46,6 +46,16 @@ public sealed class AuditUiTests
     }
 
     [Theory]
+    [InlineData("", "Equipo", "123", true)]
+    [InlineData("equi", "Equipo", "123", true)]
+    [InlineData("123", "Equipo", "123", true)]
+    [InlineData("zzz", "Equipo", "123", false)]
+    public void Recent_Search_Matches_Name_Or_Id(string filter, string name, string id, bool expected)
+    {
+        Assert.Equal(expected, MainWindow.Matches(filter, name, id));
+    }
+
+    [Theory]
     [InlineData("https://example.com/news", true)]
     [InlineData("http://example.com/news", true)]
     [InlineData("file:///C:/Windows/System32/cmd.exe", false)]

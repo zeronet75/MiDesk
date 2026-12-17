@@ -148,6 +148,10 @@
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <TextBlock Text="Favoritos" Style="{StaticResource H1}" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBox x:Name="FavoritesSearch" Style="{StaticResource Tb}" Width="170" Margin="0,0,8,0"
+                                 VerticalContentAlignment="Center" TextChanged="FavoritesSearch_TextChanged"
+                                 AutomationProperties.AutomationId="FavoritesSearch"
+                                 ToolTip="Buscar por nombre, ID, alias o etiqueta" />
                         <Button Style="{StaticResource Btn}" Content="Añadir" Click="AddFavorite_Click" Margin="0,0,8,0" />
                         <Button Style="{StaticResource Btn}" Content="Abrir libreta" Click="OpenAddressBook_Click" />
                     </StackPanel>
@@ -157,7 +161,13 @@
             </DockPanel>
 
             <DockPanel x:Name="RecentsPanel" Visibility="Collapsed">
-                <TextBlock DockPanel.Dock="Top" Text="Sesiones recientes" Style="{StaticResource H1}" Margin="0,0,0,8" />
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="Sesiones recientes" Style="{StaticResource H1}" />
+                    <TextBox x:Name="RecentsSearch" Style="{StaticResource Tb}" Width="200" HorizontalAlignment="Right"
+                             VerticalContentAlignment="Center" TextChanged="RecentsSearch_TextChanged"
+                             AutomationProperties.AutomationId="RecentsSearch"
+                             ToolTip="Buscar por nombre o ID" />
+                </DockPanel>
                 <Grid>
                     <ListBox x:Name="RecentsList" Style="{StaticResource ListB}" ItemContainerStyle="{StaticResource ListBI}"
                              MouseDoubleClick="RecentsList_MouseDoubleClick" />

@@ -204,6 +204,8 @@ public sealed class RecentSession
     /// <summary>Nombre elegido por el usuario; si está vacío se usa el del equipo.</summary>
     public string CustomName { get; set; } = "";
     public DateTime When { get; set; }
+    /// <summary>MAC del equipo, para despertarlo con Wake-on-LAN.</summary>
+    public string Mac { get; set; } = "";
     public string Display => !string.IsNullOrWhiteSpace(CustomName)
         ? CustomName
         : string.IsNullOrWhiteSpace(Name) ? Id : Name;
