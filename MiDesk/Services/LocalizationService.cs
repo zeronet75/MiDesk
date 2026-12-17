@@ -81,6 +81,13 @@ public static class LocalizationService
         ["Introduzca la dirección remota"] = "Enter the remote address",
         ["Inverso (el host escucha → destino local)"] = "Reverse (host listens → local destination)",
         ["Invitaciones"] = "Invitations",
+        ["Invitar a este equipo"] = "Invite this device",
+        ["Cambiar nombre"] = "Rename",
+        ["Despertar equipo"] = "Wake up device",
+        ["Dirección MAC del equipo (se recuerda para la próxima vez):"] =
+            "Device MAC address (remembered for next time):",
+        ["Nombre para esta sesión (vacío para usar el del equipo):"] =
+            "Name for this session (empty to use the device name):",
         ["Comprobando si está en línea…"] = "Checking if online…",
         ["Estado desconocido"] = "Unknown status",
         ["Sin conexión"] = "Offline",
