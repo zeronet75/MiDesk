@@ -142,7 +142,7 @@ public partial class MainWindow : Window
 
     private static readonly string[] NewsColors =
     {
-        "#2A2F4A", "#5A2B3A", "#274A55", "#6A5520", "#4A2A55", "#3A3A3A"
+        "#1565C0", "#AD1457", "#00695C", "#E65100", "#6A1B9A", "#2E7D32"
     };
 
     private void LoadNews()
@@ -199,43 +199,85 @@ public partial class MainWindow : Window
     {
         var title = LocalizationService.T(item.Title);
         var text = LocalizationService.T(item.Text);
-        var brush = (Brush)new BrushConverter().ConvertFromString(color)!;
+        var baseColor = (Color)ColorConverter.ConvertFromString(color);
+        var dark = Color.FromRgb(
+            (byte)(baseColor.R * 0.70), (byte)(baseColor.G * 0.70), (byte)(baseColor.B * 0.70));
         var border = new Border
         {
-            Width = 215,
-            Height = 150,
+            Width = 240,
+            Height = 172,
             Margin = new Thickness(0, 0, 12, 12),
-            CornerRadius = new CornerRadius(6),
-            Background = brush,
-            Padding = new Thickness(14)
+            CornerRadius = new CornerRadius(8),
+            Background = new LinearGradientBrush(baseColor, dark, 45),
+            ClipToBounds = true
         };
-        var panel = new StackPanel();
+
+        var grid = new Grid();
+
+        // Ilustración grande de fondo, al estilo de las tarjetas de AnyDesk.
+        grid.Children.Add(new TextBlock
+        {
+            Text = NewsGlyph(title + " " + text),
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 104,
+            Foreground = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -14, -4, 0),
+            IsHitTestVisible = false
+        });
+
+        if (!string.IsNullOrWhiteSpace(item.Date))
+        {
+            grid.Children.Add(new TextBlock
+            {
+                Text = item.Date,
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(16, 12, 0, 0),
+                IsHitTestVisible = false
+            });
+        }
+
+        var panel = new StackPanel
+        {
+            Margin = new Thickness(16, 0, 16, 14),
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
         panel.Children.Add(new TextBlock
         {
             Text = title,
-            FontWeight = FontWeights.SemiBold,
+            FontWeight = FontWeights.Bold,
             FontSize = 15,
-            TextWrapping = TextWrapping.Wrap
+            Foreground = Brushes.White,
+            TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 42
         });
         panel.Children.Add(new TextBlock
         {
             Text = text,
-            FontSize = 11,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8)),
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)),
             TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 62,
             Margin = new Thickness(0, 6, 0, 0)
         });
-        if (!string.IsNullOrWhiteSpace(item.Date))
+        if (!string.IsNullOrWhiteSpace(item.Url))
         {
             panel.Children.Add(new TextBlock
             {
-                Text = item.Date,
-                FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xC0)),
-                Margin = new Thickness(0, 6, 0, 0)
+                Text = LocalizationService.T("Más información") + "  →",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White,
+                Margin = new Thickness(0, 10, 0, 0)
             });
         }
-        border.Child = panel;
+        grid.Children.Add(panel);
+
+        border.Child = grid;
 
         if (!string.IsNullOrWhiteSpace(item.Url))
         {
@@ -254,6 +296,19 @@ public partial class MainWindow : Window
             };
         }
         return border;
+    }
+
+    /// <summary>Icono (Segoe MDL2) acorde con el tema de la noticia.</summary>
+    private static string NewsGlyph(string text)
+    {
+        var t = text.ToLowerInvariant();
+        if (t.Contains("impresor")) return "\uE749";
+        if (t.Contains("invitacion") || t.Contains("correo")) return "\uE715";
+        if (t.Contains("sonor") || t.Contains("audio") || t.Contains("tono")) return "\uE767";
+        if (t.Contains("dpi") || t.Contains("monitor") || t.Contains("pantalla")) return "\uE7F4";
+        if (t.Contains("relay") || t.Contains("conex") || t.Contains("p2p") || t.Contains("red")) return "\uE774";
+        if (t.Contains("ventana")) return "\uE737";
+        return "\uE946";
     }
 
     internal static bool IsAllowedNewsUrl(string? url) =>
@@ -379,7 +434,7 @@ public partial class MainWindow : Window
         var panel = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(10)
+            Margin = new Thickness(10, 0, 28, 10)
         };
         panel.Children.Add(new TextBlock
         {
@@ -415,43 +470,156 @@ public partial class MainWindow : Window
         grid.Children.Add(dot);
         if (r.Id.Length > 0) _presenceDots[r.Id] = dot;
 
+        var menu = RecentMenu(r);
+        var more = new Button
+        {
+            Content = "⋮",
+            Width = 22,
+            Height = 20,
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 6, 4),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = new SolidColorBrush(textColor),
+            FontSize = 15,
+            Cursor = Cursors.Hand,
+            ToolTip = LocalizationService.T("Más acciones")
+        };
+        more.Click += (_, _) =>
+        {
+            menu.PlacementTarget = more;
+            menu.IsOpen = true;
+        };
+        grid.Children.Add(more);
+
         border.Child = grid;
         border.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2) _ = ConnectAsync(r.Id);
         };
-        border.ContextMenu = RecentMenu(r);
+        border.ContextMenu = menu;
         return border;
     }
 
-    /// <summary>Menú para renombrar o quitar una sesión reciente (el nombre se guarda).</summary>
+    /// <summary>
+    /// Menú de acciones de una sesión reciente (también se abre con los tres puntos
+    /// de la tarjeta). Todas las entradas hacen la acción de verdad.
+    /// </summary>
     private ContextMenu RecentMenu(RecentSession r)
     {
         var menu = new ContextMenu();
-
-        var rename = new MenuItem { Header = LocalizationService.T("Cambiar nombre…") };
-        rename.Click += (_, _) =>
-        {
-            var name = PromptWindow.Ask(this, LocalizationService.T("Cambiar nombre"),
-                LocalizationService.T("Nombre para esta sesión (vacío para usar el del equipo):"),
-                r.CustomName);
-            if (name is null) return;
-            ConfigStore.RenameRecent(r.Id, name);
-            LoadRecents();
-        };
-
-        var remove = new MenuItem { Header = LocalizationService.T("Quitar de recientes") };
-        remove.Click += (_, _) =>
-        {
-            ConfigStore.RemoveRecent(r.Id);
-            SessionThumbnails.Delete(r.Id);
-            LoadRecents();
-        };
-
-        menu.Items.Add(rename);
-        menu.Items.Add(new MenuItem { Header = LocalizationService.T("Invitar a este equipo"), Command = new RelayCommand(() => _ = InviteAsync(r.Id)) });
-        menu.Items.Add(remove);
+        menu.Items.Add(RecentAction("Conectar", () => _ = ConnectAsync(r.Id)));
+        menu.Items.Add(RecentAction("Invitar a este equipo", () => _ = InviteAsync(r.Id)));
+        menu.Items.Add(RecentAction("Iniciar transferencia de archivo",
+            () => _ = ConnectAsync(r.Id, onConnected: w => w.StartFileTransfer())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(RecentAction("Configurar el túnel TCP",
+            () => _ = ConnectAsync(r.Id, onConnected: w => w.OpenTunnelWindow())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(RecentAction("Copiar", () => CopyRecent(r)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(RecentAction("Añadir a favoritos", () => AddRecentToFavorites(r)));
+        menu.Items.Add(RecentAction("Poner en el escritorio", () => CreateDesktopShortcut(r)));
+        menu.Items.Add(RecentAction("Cambiar nombre…", () => RenameRecent(r)));
+        menu.Items.Add(RecentAction("Quitar", () => RemoveRecent(r)));
         return menu;
+    }
+
+    private static MenuItem RecentAction(string header, Action action)
+    {
+        var item = new MenuItem { Header = LocalizationService.T(header) };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private void RenameRecent(RecentSession r)
+    {
+        var name = PromptWindow.Ask(this, LocalizationService.T("Cambiar nombre"),
+            LocalizationService.T("Nombre para esta sesión (vacío para usar el del equipo):"),
+            r.CustomName);
+        if (name is null) return;
+        ConfigStore.RenameRecent(r.Id, name);
+        LoadRecents();
+    }
+
+    private void RemoveRecent(RecentSession r)
+    {
+        ConfigStore.RemoveRecent(r.Id);
+        SessionThumbnails.Delete(r.Id);
+        LoadRecents();
+    }
+
+    private void CopyRecent(RecentSession r)
+    {
+        try
+        {
+            Clipboard.SetText(r.Id);
+            Ui.Status(StatusBar, "ID copiado: " + FormatId(r.Id));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Copiar ID: " + ex.Message);
+        }
+    }
+
+    private void AddRecentToFavorites(RecentSession r)
+    {
+        var contacts = ConfigStore.LoadContacts();
+        var existing = contacts.FirstOrDefault(c => c.Id == r.Id);
+        if (existing is not null)
+        {
+            if (existing.Favorite) return;
+            existing.Favorite = true;
+        }
+        else
+        {
+            contacts.Add(new Contact
+            {
+                Id = r.Id,
+                Name = r.Display,
+                Favorite = true,
+                LastSeen = DateTime.Now
+            });
+        }
+        ConfigStore.SaveContacts(contacts);
+        LoadFavorites();
+    }
+
+    /// <summary>Crea en el escritorio un acceso directo que conecta con este equipo.</summary>
+    private void CreateDesktopShortcut(RecentSession r)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe))
+                throw new InvalidOperationException("No se pudo determinar el ejecutable de MiDesk.");
+            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var invalid = Path.GetInvalidFileNameChars();
+            var safe = new string(r.Display.Where(c => !invalid.Contains(c)).ToArray()).Trim();
+            if (safe.Length == 0) safe = r.Id;
+            var path = Path.Combine(desktop, $"MiDesk - {safe}.lnk");
+
+            var shellType = Type.GetTypeFromProgID("WScript.Shell")
+                ?? throw new InvalidOperationException("WScript.Shell no disponible.");
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            dynamic link = shell.CreateShortcut(path);
+            link.TargetPath = exe;
+            link.Arguments = $"--connect {r.Id}";
+            link.WorkingDirectory = Path.GetDirectoryName(exe) ?? "";
+            link.IconLocation = exe + ",0";
+            link.Description = "MiDesk: conectar con " + r.Display;
+            link.Save();
+
+            Ui.Status(StatusBar, "Acceso directo creado: " + Path.GetFileName(path));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Acceso directo: " + ex.Message);
+            Ui.Alert(this, ex.Message, "No se pudo crear el acceso directo",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private ContextMenu FavoriteMenu(Contact c)
@@ -558,7 +726,8 @@ public partial class MainWindow : Window
         return Task.FromResult(code);
     }
 
-    public async Task<bool> ConnectAsync(string address, bool quiet = false, string? password = null)
+    public async Task<bool> ConnectAsync(string address, bool quiet = false, string? password = null,
+        Action<SessionWindow>? onConnected = null)
     {
         if (string.IsNullOrWhiteSpace(address)) return false;
         await _connectGate.WaitAsync();
@@ -605,6 +774,7 @@ public partial class MainWindow : Window
             var win = new SessionWindow(guest, address.Trim(), guest.HostName);
             win.ReconnectRequested += target => _ = ReconnectAsync(target);
             win.Show();
+            onConnected?.Invoke(win);
             return true;
         }
         catch (Exception ex)

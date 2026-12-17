@@ -442,6 +442,13 @@ public static class LocalizationService
         ["No hay noticias publicadas."] = "No news published.",
         ["Cargando noticias…"] = "Loading news…",
         ["Abrir enlace"] = "Open link",
+        ["Más información"] = "More information",
+        ["Iniciar transferencia de archivo"] = "Start file transfer",
+        ["Configurar el túnel TCP"] = "Configure TCP tunnel",
+        ["Copiar"] = "Copy",
+        ["Poner en el escritorio"] = "Put on desktop",
+        ["Quitar"] = "Remove",
+        ["Más acciones"] = "More actions",
         ["Invitación enviada."] = "Invitation sent.",
         ["Enviando invitación…"] = "Sending invitation…",
 

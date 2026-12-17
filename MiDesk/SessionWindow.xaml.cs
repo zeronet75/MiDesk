@@ -540,6 +540,9 @@ public partial class SessionWindow : Window
         QueueSendFiles(dlg.FileNames);
     }
 
+    /// <summary>Abre el selector de archivos para enviarlos (también desde «Sesiones recientes»).</summary>
+    public void StartFileTransfer() => Files_Click(this, new RoutedEventArgs());
+
     private void QueueSendFiles(IEnumerable<string> paths)
     {
         foreach (var path in paths)
@@ -1158,6 +1161,9 @@ public partial class SessionWindow : Window
         var window = new TunnelWindow(_guest) { Owner = this };
         window.Show();
     }
+
+    /// <summary>Abre la ventana de túneles TCP (también desde «Sesiones recientes»).</summary>
+    public void OpenTunnelWindow() => OpenTunnel();
 
     private SocksProxy? _socks;
 

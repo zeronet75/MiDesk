@@ -1,5 +1,8 @@
+using System.IO;
+using System.IO.Pipes;
 using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 using MiDesk.Services;
 
 namespace MiDesk;
@@ -29,8 +32,15 @@ public partial class App : Application
         }
 
         _mutex = new Mutex(true, "MiDesk.SingleInstance", out var created);
+        var connectAddress = ConnectAddress(e.Args);
         if (!created)
         {
+            // Si otra instancia ya corre, se le pasa la dirección y se sale.
+            if (connectAddress is not null && TryForwardConnect(connectAddress))
+            {
+                Shutdown();
+                return;
+            }
             Ui.Alert("MiDesk ya se está ejecutando.", "MiDesk",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
@@ -140,6 +150,67 @@ public partial class App : Application
 
         if (e.Args.Contains("--tray")) main.Hide();
         else main.Show();
+
+        StartConnectServer(main, Dispatcher);
+        if (connectAddress is not null) _ = main.ConnectAsync(connectAddress);
+    }
+
+    private const string ConnectPipeName = "MiDesk.Connect";
+
+    /// <summary>Dirección pedida con «MiDesk.exe --connect &lt;id&gt;», si la hay.</summary>
+    private static string? ConnectAddress(string[] args)
+    {
+        for (var i = 0; i + 1 < args.Length; i++)
+            if (string.Equals(args[i], "--connect", StringComparison.OrdinalIgnoreCase))
+                return args[i + 1].Trim();
+        return null;
+    }
+
+    /// <summary>Pasa la dirección a la instancia que ya se está ejecutando.</summary>
+    private static bool TryForwardConnect(string address)
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                using var client = new NamedPipeClientStream(".", ConnectPipeName, PipeDirection.Out);
+                client.Connect(300);
+                using var writer = new StreamWriter(client) { AutoFlush = true };
+                writer.WriteLine(address);
+                return true;
+            }
+            catch
+            {
+                Thread.Sleep(200);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Escucha las direcciones que piden otras instancias (accesos directos).</summary>
+    private static void StartConnectServer(MainWindow main, Dispatcher dispatcher)
+    {
+        var thread = new Thread(() =>
+        {
+            while (true)
+            {
+                try
+                {
+                    using var server = new NamedPipeServerStream(ConnectPipeName, PipeDirection.In, 1);
+                    server.WaitForConnection();
+                    using var reader = new StreamReader(server);
+                    var address = reader.ReadLine();
+                    if (!string.IsNullOrWhiteSpace(address))
+                        dispatcher.BeginInvoke(new Action(() => _ = main.ConnectAsync(address)));
+                }
+                catch
+                {
+                    return;
+                }
+            }
+        })
+        { IsBackground = true, Name = "MiDesk connect pipe" };
+        thread.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
