@@ -67,6 +67,7 @@ public partial class SessionWindow : Window
         _guest.AudioFormatReceived += OnAudioFormat;
         _guest.AudioBlockReceived += OnAudioBlock;
         _guest.FrameData += OnFrameData;
+        _guest.WallpaperData += OnWallpaperData;
         _guest.SystemActionResultReceived += OnSystemActionResult;
         _guest.FileReceived += OnFileReceived;
 
@@ -895,6 +896,8 @@ public partial class SessionWindow : Window
         }
     }
 
+    private void OnWallpaperData(byte[] jpeg) => SessionThumbnails.Save(_guest.HostId, jpeg);
+
     private void OnFrameData(byte[] jpeg, FrameInfo info)
     {
         _lastFrameJpeg = jpeg;
@@ -1343,8 +1346,9 @@ public partial class SessionWindow : Window
         {
             if (_userClosing) AlertSound.SessionEnded();
 
-            // Guarda el último fotograma como miniatura de este equipo en «Sesiones recientes».
-            SessionThumbnails.Save(_guest.HostId, _lastFrameJpeg);
+            // Guarda el último fotograma como miniatura si el host no envió su fondo de escritorio.
+            if (!_guest.WallpaperReceived)
+                SessionThumbnails.Save(_guest.HostId, _lastFrameJpeg);
 
             CloseChildWindows();
             _clipTimer.Stop();
@@ -1353,6 +1357,7 @@ public partial class SessionWindow : Window
             _guest.AudioFormatReceived -= OnAudioFormat;
             _guest.AudioBlockReceived -= OnAudioBlock;
             _guest.FrameData -= OnFrameData;
+            _guest.WallpaperData -= OnWallpaperData;
             _guest.SystemActionResultReceived -= OnSystemActionResult;
             _guest.FileReceived -= OnFileReceived;
             _guest.Disconnected -= OnDisconnected;

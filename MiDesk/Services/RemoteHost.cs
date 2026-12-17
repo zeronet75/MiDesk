@@ -464,6 +464,18 @@ public sealed class RemoteHost : IAsyncDisposable
                 monitors.Select(m => new MonitorDto { Index = m.Index, Name = m.Name, Width = m.Width, Height = m.Height }).ToList(),
                 ct: cts.Token);
 
+            // Fondo de escritorio del equipo, para la miniatura de «Sesiones recientes».
+            try
+            {
+                var wallpaper = DesktopWallpaper.Thumbnail();
+                if (wallpaper is { Length: > 0 })
+                    await Protocol.SendAsync(stream, "wallpaper", binary: wallpaper, ct: cts.Token);
+            }
+            catch
+            {
+                // la miniatura es opcional: nunca debe impedir la sesión
+            }
+
             var monitor = monitors.Count > 0 ? monitors[0] : new MonitorInfo(0, "pantalla", 0, 0, 1920, 1080);
 
             using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);

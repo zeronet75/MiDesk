@@ -24,9 +24,13 @@ public sealed class RemoteGuest : IAsyncDisposable
     public Permissions Permissions { get; private set; } = new();
     public string HostName { get; private set; } = "";
     public string HostId { get; private set; } = "";
+    /// <summary>True si el host envió el fondo de su escritorio (sustituye a la captura de la sesión).</summary>
+    public bool WallpaperReceived { get; private set; }
     public List<MonitorDto> Monitors { get; } = new();
 
     public event Action<byte[], FrameInfo>? FrameData;
+    /// <summary>Fondo de escritorio del host (JPEG reducido) para la miniatura de la sesión.</summary>
+    public event Action<byte[]>? WallpaperData;
     public event Action<string>? ChatReceived;
     public event Action<string>? ClipboardReceived;
     public event Action? Disconnected;
@@ -219,6 +223,13 @@ public sealed class RemoteGuest : IAsyncDisposable
                             Monitors.Clear();
                             Monitors.AddRange(list);
                             MonitorsReceived?.Invoke();
+                        }
+                        break;
+                    case "wallpaper":
+                        if (env.Binary is { Length: > 0 })
+                        {
+                            WallpaperReceived = true;
+                            WallpaperData?.Invoke(env.Binary);
                         }
                         break;
                     case "chat":

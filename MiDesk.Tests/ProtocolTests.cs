@@ -42,6 +42,20 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public async Task Wallpaper_Message_RoundTrips()
+    {
+        using var stream = new MemoryStream();
+        var jpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 0xFF, 0xD9 };
+
+        await Protocol.SendAsync(stream, "wallpaper", binary: jpeg);
+        stream.Position = 0;
+        var envelope = await Protocol.ReceiveAsync(stream);
+
+        Assert.Equal("wallpaper", envelope.Type);
+        Assert.True(jpeg.AsSpan().SequenceEqual(envelope.Binary));
+    }
+
+    [Fact]
     public async Task Audio_Block_RoundTrips()
     {
         using var stream = new MemoryStream();
