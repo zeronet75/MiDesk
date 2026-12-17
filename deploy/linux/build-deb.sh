@@ -45,7 +45,7 @@ DESKTOP
 
 cat > "$WORK/DEBIAN/control" <<'CONTROL'
 Package: midesk-linux
-Version: 0.1.0
+Version: 1.0.1
 Section: net
 Priority: optional
 Architecture: amd64
