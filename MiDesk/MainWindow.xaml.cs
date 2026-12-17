@@ -474,16 +474,18 @@ public partial class MainWindow : Window
         var more = new Button
         {
             Content = "⋮",
-            Width = 22,
-            Height = 20,
+            Width = 24,
+            Height = 22,
             Padding = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(0, 0, 6, 4),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Foreground = new SolidColorBrush(textColor),
+            Background = new SolidColorBrush(Color.FromArgb(0xA0, 0, 0, 0)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
+            Foreground = Brushes.White,
             FontSize = 15,
+            FontWeight = FontWeights.Bold,
             Cursor = Cursors.Hand,
             ToolTip = LocalizationService.T("Más acciones")
         };
