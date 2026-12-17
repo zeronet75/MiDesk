@@ -190,6 +190,7 @@ public sealed class MainWindow : Window
         tools.Children.Add(_invitesButton);
         tools.Children.Add(ToolButton("Invitar", () => _ = InviteAsync(), 8));
         tools.Children.Add(ToolButton("Acciones", OpenActions, 8));
+        tools.Children.Add(ToolButton("Manual", OpenManual, 8));
         _qualityBox = new ComboBox { Width = 200, Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
         _qualityBox.Items.Add("Rápida (40 %, 20 fps)");
         _qualityBox.Items.Add("Equilibrado (60 %, 15 fps)");
@@ -885,6 +886,33 @@ public sealed class MainWindow : Window
         }
         _bitmap?.Dispose();
         _bitmap = null;
+    }
+
+    /// <summary>Abre el manual de uso (mismo HTML que la versión de Windows).</summary>
+    private void OpenManual()
+    {
+        try
+        {
+            var path = Path.Combine(ConfigStore.DataDir, "manual.html");
+            Directory.CreateDirectory(ConfigStore.DataDir);
+            using (var stream = typeof(MainWindow).Assembly
+                       .GetManifestResourceStream("MiDesk.Manual.manual.html"))
+            {
+                if (stream is null)
+                {
+                    Log.Write("Manual: recurso no encontrado.");
+                    return;
+                }
+                using var file = File.Create(path);
+                stream.CopyTo(file);
+            }
+            Process.Start(new ProcessStartInfo("xdg-open", path) { UseShellExecute = false });
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Manual: " + ex.Message);
+            LinuxNotify.Show("No se pudo abrir el manual", ex.Message);
+        }
     }
 
     private void OnFrameData(byte[] jpeg, FrameInfo info)

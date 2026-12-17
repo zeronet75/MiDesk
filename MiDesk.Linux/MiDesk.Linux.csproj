@@ -25,6 +25,11 @@
     <ProjectReference Include="..\MiDesk.Core\MiDesk.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- El mismo manual que la aplicación de Windows, incrustado también aquí. -->
+    <EmbeddedResource Include="..\MiDesk\Manual\manual.html" LogicalName="MiDesk.Manual.manual.html" />
+  </ItemGroup>
+
   <PropertyGroup>
     <PatchedX11Dll>$(MSBuildThisFileDirectory)..\tools\avalonia-x11-patch\bin\Release\net8.0\Avalonia.X11.dll</PatchedX11Dll>
     <PatchedX11PrebuiltDll>$(MSBuildThisFileDirectory)..\tools\avalonia-x11-patch\prebuilt\Avalonia.X11.dll</PatchedX11PrebuiltDll>
