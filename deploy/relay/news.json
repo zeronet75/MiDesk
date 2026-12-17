@@ -20,9 +20,9 @@
     "date": "2026-12-14"
   },
   {
-    "title": "Relay del VPS",
-    "text": "vps.movileslaguna.com:443 probado desde datos móviles; el servidor queda archivado y se puede reactivar cuando haga falta.",
-    "date": "2026-12-14"
+    "title": "Conexión directa P2P",
+    "text": "Cuando la red lo permite, MiDesk conecta los equipos directamente por UDP para una sesión más fluida; el relay solo entra como respaldo.",
+    "date": "2026-12-17"
   },
   {
     "title": "Ventana adaptable",
