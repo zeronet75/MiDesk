@@ -22,6 +22,7 @@ public partial class SessionWindow : Window
     private string? _sessionRecordingPath;
     private bool _whiteboardActive;
     private bool _drawing;
+    private byte[]? _lastFrameJpeg;
     private readonly List<(double X, double Y)> _strokePoints = new();
     private readonly string _address;
     private readonly DispatcherTimer _clipTimer;
@@ -896,6 +897,7 @@ public partial class SessionWindow : Window
 
     private void OnFrameData(byte[] jpeg, FrameInfo info)
     {
+        _lastFrameJpeg = jpeg;
         BitmapImage image;
         try { image = ScreenCapturer.DecodeJpeg(jpeg); }
         catch { return; }
@@ -1340,6 +1342,9 @@ public partial class SessionWindow : Window
         try
         {
             if (_userClosing) AlertSound.SessionEnded();
+
+            // Guarda el último fotograma como miniatura de este equipo en «Sesiones recientes».
+            SessionThumbnails.Save(_guest.HostId, _lastFrameJpeg);
 
             CloseChildWindows();
             _clipTimer.Stop();

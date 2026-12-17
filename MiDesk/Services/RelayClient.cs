@@ -287,6 +287,25 @@ public sealed class RelayClient : IAsyncDisposable
         return true;
     }
 
+    /// <summary>
+    /// Pregunta al relay si un equipo está conectado.
+    /// Devuelve true/false según su respuesta, o null si no se pudo saber.
+    /// </summary>
+    public async Task<bool?> IsOnlineAsync(string id, CancellationToken ct)
+    {
+        if (!Enabled || !IsSafeId(id)) return null;
+
+        using var signal = new BufferedStream(await ProxyService.ConnectAsync(Host, Port, _config, ct), 8192);
+        await NetUtil.WriteLineAsync(signal, "ONLINE " + id, ct);
+        var line = (await NetUtil.ReadLineAsync(signal, ControlLineLimit, ct)).Trim();
+        return line switch
+        {
+            "ONLINE 1" => true,
+            "ONLINE 0" => false,
+            _ => null
+        };
+    }
+
     /// <summary>Pide el fichero de noticias del relay (JSON) o null si no respondió.</summary>
     public async Task<string?> GetNewsJsonAsync(CancellationToken ct)
     {

@@ -332,6 +332,27 @@ public sealed class RelayPool : IAsyncDisposable
         return null;
     }
 
+    /// <summary>Presencia de un equipo según los relays, o null si ninguno lo sabe.</summary>
+    public async Task<bool?> IsOnlineAsync(string id, CancellationToken ct)
+    {
+        foreach (var c in ForAttempt())
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(PerRelayTimeout);
+            try
+            {
+                var online = await c.IsOnlineAsync(id, attempt.Token);
+                if (online is not null) return online;
+            }
+            catch
+            {
+                // se prueba el siguiente relay
+            }
+        }
+
+        return null;
+    }
+
     public async ValueTask DisposeAsync()
     {
         foreach (var c in Volatile.Read(ref _clients)) await c.DisposeAsync().ConfigureAwait(false);

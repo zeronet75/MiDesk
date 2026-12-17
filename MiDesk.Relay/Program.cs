@@ -31,6 +31,7 @@ Console.WriteLine("  CONNECT <id>    → solicitar sesión contra un equipo");
 Console.WriteLine("  PAIR <token>    → conexión de datos emparejada");
 Console.WriteLine("  INVITE ...      → reenviar una invitación a otro equipo");
 Console.WriteLine("  NEWS            → noticias publicadas en news.json");
+Console.WriteLine("  ONLINE <id>     → indica si un equipo está conectado");
 Console.WriteLine();
 
 const int MaxCommandLine = 16 * 1024;
@@ -327,6 +328,18 @@ async Task HandleAsync(TcpClient client)
                     payload = "-";
                 }
                 await WriteLineAsync(stream, "NEWS " + payload);
+                client.Dispose();
+                break;
+            }
+
+            case "ONLINE":
+            {
+                if (parts.Length != 2 || !IsSafeId(parts[1]))
+                {
+                    client.Dispose();
+                    return;
+                }
+                await WriteLineAsync(stream, hosts.ContainsKey(parts[1]) ? "ONLINE 1" : "ONLINE 0");
                 client.Dispose();
                 break;
             }

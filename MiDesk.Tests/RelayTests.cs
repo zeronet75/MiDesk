@@ -104,6 +104,58 @@ public sealed class RelayTests
     }
 
     [Fact]
+    public async Task RelayClient_IsOnline_Reads_Relay_Answer()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                using var client = await listener.AcceptTcpClientAsync();
+                var stream = client.GetStream();
+                received.TrySetResult(await ReadLineAsync(stream));
+                await stream.WriteAsync("ONLINE 1\n"u8.ToArray());
+                await Task.Delay(200);
+            }
+            catch { }
+        });
+
+        var cfg = ConfigStore.Config;
+        var saved = (cfg.RelayHost, cfg.RelayPort);
+        try
+        {
+            cfg.RelayHost = "127.0.0.1";
+            cfg.RelayPort = port;
+            var relay = new RelayClient(cfg, (_, _) => Task.CompletedTask);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var online = await relay.IsOnlineAsync("111111111", cts.Token);
+            Assert.True(online);
+            Assert.Equal("ONLINE 111111111", await received.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            cfg.RelayHost = saved.RelayHost;
+            cfg.RelayPort = saved.RelayPort;
+            listener.Stop();
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task RelayClient_IsOnline_Rejects_Unsafe_Id_Without_Connecting()
+    {
+        var cfg = ConfigStore.Config;
+        var relay = new RelayClient(cfg, (_, _) => Task.CompletedTask);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Assert.Null(await relay.IsOnlineAsync("../secreto", cts.Token));
+        Assert.Null(await relay.IsOnlineAsync("", cts.Token));
+    }
+
+    [Fact]
     public async Task RelayClient_GetNewsJson_Decodes_Base64_Response()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);

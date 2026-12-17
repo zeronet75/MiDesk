@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Ellipse = System.Windows.Shapes.Ellipse;
 using MiDesk.Services;
 using MiDesk.Services.Recording;
 
@@ -17,6 +18,8 @@ public partial class MainWindow : Window
     public static MainWindow? Instance { get; private set; }
     private readonly ObservableCollection<Contact> _contacts = new();
     private List<RecentSession> _recents = new();
+    private readonly Dictionary<string, Ellipse> _presenceDots = new();
+    private int _presenceGeneration;
     private ScreenRecorder? _screenRecorder;
     private bool _exiting;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
@@ -296,6 +299,7 @@ public partial class MainWindow : Window
         _recents = ConfigStore.LoadRecents();
         RecentsList.Items.Clear();
         RecentCards.Children.Clear();
+        _presenceDots.Clear();
 
         foreach (var r in _recents)
         {
@@ -305,42 +309,113 @@ public partial class MainWindow : Window
         }
         if (_recents.Count == 0)
             AddRow(RecentsList, "Sin sesiones", "Las conexiones recientes aparecerán aquí.", new object());
+
+        _ = RefreshPresenceAsync();
+    }
+
+    /// <summary>
+    /// Pregunta al relay si cada equipo de «Sesiones recientes» está conectado y
+    /// colorea el indicador de su tarjeta (verde en línea, gris si no).
+    /// </summary>
+    private async Task RefreshPresenceAsync()
+    {
+        var generation = ++_presenceGeneration;
+        var ids = _recents.Select(r => r.Id).Where(id => id.Length > 0).Distinct().ToList();
+        foreach (var id in ids)
+        {
+            bool? online = null;
+            try
+            {
+                online = await App.Relay.IsOnlineAsync(id, CancellationToken.None);
+            }
+            catch
+            {
+                // sin relay disponible: queda como desconocido
+            }
+            if (generation != _presenceGeneration || _exiting) return;
+            if (!_presenceDots.TryGetValue(id, out var dot)) continue;
+            var (color, tip) = online switch
+            {
+                true => (Color.FromRgb(0x2E, 0xCC, 0x71), LocalizationService.T("En línea")),
+                false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
+                _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
+            };
+            dot.Fill = new SolidColorBrush(color);
+            dot.ToolTip = tip;
+        }
     }
 
     private Border RecentCard(RecentSession r)
     {
+        var thumb = SessionThumbnails.Load(r.Id);
+        var hasThumb = thumb is not null;
         var border = new Border
         {
             Width = 150,
             Height = 96,
             Margin = new Thickness(0, 0, 10, 0),
             CornerRadius = new CornerRadius(6),
-            Background = new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0)),
-            Padding = new Thickness(10),
+            Background = hasThumb
+                ? new ImageBrush(thumb) { Stretch = Stretch.UniformToFill }
+                : new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0)),
+            ClipToBounds = true,
             Cursor = Cursors.Hand,
             Tag = r
         };
-        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+
+        var grid = new Grid();
+        if (hasThumb)
+        {
+            // Oscurece la miniatura para que el texto siga siendo legible.
+            grid.Children.Add(new Border
+            {
+                Background = new LinearGradientBrush(
+                    Color.FromArgb(0x11, 0, 0, 0), Color.FromArgb(0xCC, 0, 0, 0), 90)
+            });
+        }
+
+        var textColor = hasThumb ? Colors.White : Color.FromRgb(0x22, 0x22, 0x22);
+        var idColor = hasThumb ? Color.FromRgb(0xEE, 0xEE, 0xEE) : Color.FromRgb(0x55, 0x55, 0x55);
+        var panel = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(10)
+        };
         panel.Children.Add(new TextBlock
         {
             Text = "▣",
             FontSize = 20,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33))
+            Foreground = new SolidColorBrush(textColor)
         });
         panel.Children.Add(new TextBlock
         {
             Text = r.Display,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22)),
+            Foreground = new SolidColorBrush(textColor),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         panel.Children.Add(new TextBlock
         {
             Text = FormatId(r.Id),
             FontSize = 11,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55))
+            Foreground = new SolidColorBrush(idColor)
         });
-        border.Child = panel;
+        grid.Children.Add(panel);
+
+        var dot = new Ellipse
+        {
+            Width = 10,
+            Height = 10,
+            Fill = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 8, 8, 0),
+            ToolTip = LocalizationService.T("Comprobando si está en línea…")
+        };
+        grid.Children.Add(dot);
+        if (r.Id.Length > 0) _presenceDots[r.Id] = dot;
+
+        border.Child = grid;
         border.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2) _ = ConnectAsync(r.Id);
@@ -369,6 +444,7 @@ public partial class MainWindow : Window
         remove.Click += (_, _) =>
         {
             ConfigStore.RemoveRecent(r.Id);
+            SessionThumbnails.Delete(r.Id);
             LoadRecents();
         };
 
