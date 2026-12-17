@@ -65,6 +65,7 @@ public static class ConfigStore
 
     public static string ConfigPath => Path.Combine(DataDir, "config.json");
     public static string ContactsPath => Path.Combine(DataDir, "contacts.json");
+    public static string PermissionsPath => Path.Combine(DataDir, "permissions.json");
     public static string RecentsPath => Path.Combine(DataDir, "recents.json");
     public static string InvitationsPath => Path.Combine(DataDir, "invitations.json");
     public static string SentInvitationsPath => Path.Combine(DataDir, "sent-invitations.json");
@@ -407,6 +408,75 @@ public static class ConfigStore
             if (item is null) return;
             item.Mac = mac.Trim();
             SaveRecents(list);
+        }
+    }
+
+    /// <summary>Permisos concedidos la última vez a ese equipo, si se recordaron.</summary>
+    public static Permissions? LoadPermissionsFor(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        lock (Gate)
+        {
+            try
+            {
+                if (!File.Exists(PermissionsPath)) return null;
+                var map = JsonSerializer.Deserialize<Dictionary<string, Permissions>>(
+                    File.ReadAllText(PermissionsPath), Opts);
+                return map is not null && map.TryGetValue(id.Trim(), out var perms) ? perms : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Recuerda los permisos concedidos a un equipo para la próxima conexión.</summary>
+    public static void SavePermissionsFor(string id, Permissions permissions)
+    {
+        if (string.IsNullOrWhiteSpace(id) || permissions is null) return;
+        lock (Gate)
+        {
+            var map = new Dictionary<string, Permissions>();
+            try
+            {
+                if (File.Exists(PermissionsPath))
+                    map = JsonSerializer.Deserialize<Dictionary<string, Permissions>>(
+                              File.ReadAllText(PermissionsPath), Opts) ?? map;
+            }
+            catch
+            {
+                map.Clear();
+            }
+            map[id.Trim()] = permissions;
+            try
+            {
+                WriteAllTextAtomic(PermissionsPath, JsonSerializer.Serialize(map, Opts));
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudieron guardar los permisos del equipo: " + ex.Message);
+            }
+        }
+    }
+
+    public static void ForgetPermissionsFor(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        lock (Gate)
+        {
+            try
+            {
+                if (!File.Exists(PermissionsPath)) return;
+                var map = JsonSerializer.Deserialize<Dictionary<string, Permissions>>(
+                    File.ReadAllText(PermissionsPath), Opts);
+                if (map is null || !map.Remove(id.Trim())) return;
+                WriteAllTextAtomic(PermissionsPath, JsonSerializer.Serialize(map, Opts));
+            }
+            catch
+            {
+                // sin permisos guardados que borrar
+            }
         }
     }
 

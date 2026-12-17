@@ -262,6 +262,8 @@
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
                             Content="🎬  Grabaciones de sesión" Click="Recordings_Click" />
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
+                            Content="📱  Compartir mi ID (QR)" Click="ShareQr_Click" />
+                    <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
                             Content="🗒  Registro de conexiones" Click="ConnectionLog_Click" />
                     <Button Style="{StaticResource GhostBtn}" HorizontalContentAlignment="Left" Padding="10,8"
                             Content="📘  Manual de uso" Click="Help_Click" />

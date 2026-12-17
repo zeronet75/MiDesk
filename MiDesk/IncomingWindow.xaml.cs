@@ -108,7 +108,9 @@ public partial class IncomingWindow : Window
 
     private void BuildPermissions()
     {
-        var defaults = ConfigStore.Config.DefaultPermissions;
+        // Si ya se concedieron permisos a este equipo, se recuerdan.
+        var defaults = ConfigStore.LoadPermissionsFor(_request.RemoteId)
+                       ?? ConfigStore.Config.DefaultPermissions;
         foreach (var (key, label) in Permissions.All)
         {
             var check = new CheckBox
@@ -130,6 +132,8 @@ public partial class IncomingWindow : Window
             perms.Set(key, _checks[key].IsChecked == true);
 
         _accepted = true;
+        if (_request.RemoteId.Length > 0)
+            ConfigStore.SavePermissionsFor(_request.RemoteId, perms);
         if (TrustBox.IsChecked == true && _request.RemoteId.Length > 0)
             ConfigStore.SetTrusted(_request.RemoteId, true);
         _request.Accept(perms);

@@ -663,6 +663,11 @@ public partial class MainWindow : Window
         menu.Items.Add(RecentAction("Copiar", () => CopyRecent(r)));
         menu.Items.Add(new Separator());
         menu.Items.Add(RecentAction("Añadir a favoritos", () => AddRecentToFavorites(r)));
+        menu.Items.Add(RecentAction("Olvidar permisos guardados", () =>
+        {
+            ConfigStore.ForgetPermissionsFor(r.Id);
+            Ui.Status(StatusBar, "Permisos olvidados para " + r.Display);
+        }));
         menu.Items.Add(RecentAction("Poner en el escritorio", () => CreateDesktopShortcut(r)));
         menu.Items.Add(RecentAction("Cambiar nombre…", () => RenameRecent(r)));
         menu.Items.Add(RecentAction("Quitar", () => RemoveRecent(r)));
@@ -1413,6 +1418,13 @@ public partial class MainWindow : Window
     {
         MenuPopup.IsOpen = false;
         var window = new ConnectionLogWindow { Owner = this };
+        window.ShowDialog();
+    }
+
+    private void ShareQr_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        var window = new QrWindow { Owner = this };
         window.ShowDialog();
     }
 

@@ -5,7 +5,6 @@ using System.IO;
 using MiDesk.Services;
 
 namespace MiDesk.Tests;
-
 public sealed class RecordingCleanupTests
 {
     [Fact]
@@ -53,6 +52,43 @@ public sealed class RecordingCleanupTests
         {
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void Saved_Permissions_RoundTrip()
+    {
+        var path = ConfigStore.PermissionsPath;
+        var backup = path + ".test-bak";
+        Directory.CreateDirectory(ConfigStore.DataDir);
+        if (File.Exists(path)) File.Move(path, backup, overwrite: true);
+        try
+        {
+            ConfigStore.SavePermissionsFor("111111111", new Permissions { Screen = true, Control = false, Sound = true });
+            var loaded = ConfigStore.LoadPermissionsFor("111111111");
+            Assert.NotNull(loaded);
+            Assert.True(loaded!.Screen);
+            Assert.False(loaded.Control);
+            Assert.True(loaded.Sound);
+
+            ConfigStore.ForgetPermissionsFor("111111111");
+            Assert.Null(ConfigStore.LoadPermissionsFor("111111111"));
+        }
+        finally
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+            if (File.Exists(backup)) File.Move(backup, path, overwrite: true);
+        }
+    }
+
+    [Fact]
+    public void Qr_Code_Is_Generated_For_An_Id()
+    {
+        using var generator = new QRCoder.QRCodeGenerator();
+        using var data = generator.CreateQrCode("823412080", QRCoder.QRCodeGenerator.ECCLevel.Q);
+        var png = new QRCoder.PngByteQRCode(data).GetGraphic(8);
+        Assert.True(png.Length > 100);
+        Assert.Equal(0x89, png[0]);
+        Assert.Equal((byte)'P', png[1]);
     }
 
     [Fact]
