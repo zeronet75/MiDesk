@@ -27,9 +27,9 @@ AppUpdatesURL={#AppURL}
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
-; Instalación por usuario por defecto (sin UAC); se puede pedir elevación desde el diálogo.
-PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=commandline
+; Instalación para todos los usuarios: el certificado va al almacén del equipo,
+; que no muestra la advertencia de seguridad de las CA raíz.
+PrivilegesRequired=admin
 OutputDir=..\..\publish\installer
 OutputBaseFilename=MiDesk-{#AppVersion}-win-x64-setup
 SetupIconFile=..\..\MiDesk\app.ico
