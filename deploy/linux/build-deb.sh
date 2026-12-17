@@ -45,11 +45,12 @@ DESKTOP
 
 cat > "$WORK/DEBIAN/control" <<'CONTROL'
 Package: midesk-linux
-Version: 0.1
+Version: 0.1.0
 Section: net
 Priority: optional
 Architecture: amd64
-Maintainer: MiDesk
+Maintainer: Juan Ramon Martin <zerotools@hotmail.com>
+Homepage: https://github.com/zeronet75/MiDesk
 Description: Cliente Linux de control remoto MiDesk
 CONTROL
 
