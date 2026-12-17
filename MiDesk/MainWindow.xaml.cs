@@ -1420,7 +1420,10 @@ public partial class MainWindow : Window
                 if (!_exiting) Ui.Status(StatusBar, $"Descargando actualización… {percent} %");
             });
             var path = await UpdateService.DownloadAsync(info, progress, CancellationToken.None);
-            UpdateService.RunInstaller(path);
+            if (UpdateService.IsPortable)
+                UpdateService.RunPortableUpdate(path);
+            else
+                UpdateService.RunInstaller(path);
             ExitApplication();
         }
         catch (Exception ex)

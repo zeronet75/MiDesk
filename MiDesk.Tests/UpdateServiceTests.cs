@@ -25,4 +25,23 @@ public sealed class UpdateServiceTests
     {
         Assert.Matches(@"^\d+\.\d+", UpdateService.CurrentVersion);
     }
+
+    [Fact]
+    public void IsPortable_Detects_The_Marker_File()
+    {
+        var marker = Path.Combine(AppContext.BaseDirectory, "portable.txt");
+        try
+        {
+            Assert.False(UpdateService.IsPortable);
+            Assert.Equal("-setup.exe", UpdateService.AssetSuffix);
+            File.WriteAllText(marker, "test");
+            Assert.True(UpdateService.IsPortable);
+            Assert.Equal("-portable.zip", UpdateService.AssetSuffix);
+        }
+        finally
+        {
+            if (File.Exists(marker)) File.Delete(marker);
+        }
+        Assert.False(UpdateService.IsPortable);
+    }
 }

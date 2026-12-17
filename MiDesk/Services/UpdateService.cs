@@ -18,6 +18,7 @@ public sealed class UpdateInfo
 {
     public string Version { get; init; } = "";
     public string Notes { get; init; } = "";
+    public string Name { get; init; } = "";
     public string Url { get; init; } = "";
     public string Sha256 { get; init; } = "";
     public long Size { get; init; }
@@ -41,6 +42,13 @@ public static class UpdateService
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
+
+    /// <summary>True si MiDesk se ejecuta como versión portable (sin instalador).</summary>
+    public static bool IsPortable =>
+        File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.txt"));
+
+    /// <summary>Sufijo del fichero del release que corresponde a esta instalación.</summary>
+    public static string AssetSuffix => IsPortable ? "-portable.zip" : "-setup.exe";
 
     /// <summary>Versión de este build, por ejemplo «0.1.0».</summary>
     public static string CurrentVersion
@@ -94,7 +102,7 @@ public static class UpdateService
         foreach (var asset in assets.EnumerateArray())
         {
             var name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-            if (!name.EndsWith("-setup.exe", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!name.EndsWith(AssetSuffix, StringComparison.OrdinalIgnoreCase)) continue;
             var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() ?? "" : "";
             if (url.Length == 0) continue;
             var size = asset.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var bytes) ? bytes : 0;
@@ -106,6 +114,7 @@ public static class UpdateService
             {
                 Version = tag.TrimStart('v', 'V'),
                 Notes = notes,
+                Name = name,
                 Url = url,
                 Size = size,
                 Sha256 = sha
@@ -119,7 +128,10 @@ public static class UpdateService
     {
         var dir = Path.Combine(Path.GetTempPath(), "MiDesk-Update");
         Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, $"MiDesk-{info.Version}-setup.exe");
+        var fileName = string.IsNullOrWhiteSpace(info.Name)
+            ? $"MiDesk-{info.Version}{AssetSuffix}"
+            : Path.GetFileName(info.Name);
+        var path = Path.Combine(dir, fileName);
 
         using var response = await Http
             .GetAsync(info.Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -155,4 +167,36 @@ public static class UpdateService
     /// <summary>Ejecuta el instalador descargado (Inno Setup cierra MiDesk y lo actualiza).</summary>
     public static void RunInstaller(string path) =>
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+
+    /// <summary>
+    /// Versión portable: un script espera a que MiDesk se cierre, descomprime el ZIP
+    /// nuevo encima de su carpeta y vuelve a abrir el programa.
+    /// </summary>
+    public static void RunPortableUpdate(string zipPath)
+    {
+        var appDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        var exe = Path.Combine(appDir, "MiDesk.exe");
+        var script = Path.Combine(Path.GetDirectoryName(zipPath) ?? Path.GetTempPath(), "apply-update.cmd");
+        var pid = Environment.ProcessId;
+        var lines = new[]
+        {
+            "@echo off",
+            ":wait",
+            $"tasklist /FI \"PID eq {pid}\" | find \"{pid}\" >nul",
+            "if not errorlevel 1 (",
+            "  timeout /t 1 /nobreak >nul",
+            "  goto wait",
+            ")",
+            $"tar -xf \"{zipPath}\" -C \"{appDir}\"",
+            $"start \"\" \"{exe}\"",
+            $"del \"{zipPath}\"",
+            "(goto) 2>nul & del \"%~f0\""
+        };
+        File.WriteAllText(script, string.Join("\r\n", lines) + "\r\n");
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"")
+        {
+            UseShellExecute = true,
+            WindowStyle = ProcessWindowStyle.Hidden
+        });
+    }
 }
