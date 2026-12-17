@@ -42,19 +42,6 @@ public sealed class AuditUiTests
         Assert.Empty(AddressBookTrust.RevokedIds("123456789", false, "987654321", true));
     }
 
-    private static readonly string[] BaseArgs = { "MiDesk.exe" };
-    private static readonly string[] TrayArgs = { "MiDesk.exe", "--tray" };
-    private static readonly string[] SelfTestArgs = { "MiDesk.exe", "--selftest" };
-
-    [Fact]
-    public void Startup_AddressBook_Respects_Flag_And_Special_Modes()
-    {
-        Assert.True(MainWindow.ShouldOpenAddressBookOnStart(true, BaseArgs));
-        Assert.False(MainWindow.ShouldOpenAddressBookOnStart(false, BaseArgs));
-        Assert.False(MainWindow.ShouldOpenAddressBookOnStart(true, TrayArgs));
-        Assert.False(MainWindow.ShouldOpenAddressBookOnStart(true, SelfTestArgs));
-    }
-
     [Theory]
     [InlineData("https://example.com/news", true)]
     [InlineData("http://example.com/news", true)]

@@ -184,8 +184,6 @@ public partial class SettingsWindow : Window
             });
 
         Section("Diversos");
-        Check("Abrir la libreta de direcciones al iniciar el programa",
-            () => _cfg.OpenAddressBookOnStart, v => _cfg.OpenAddressBookOnStart = v);
         Check("Mostrar notificaciones sobre invitaciones a sesiones entrantes",
             () => _cfg.NotifyInvitations, v => _cfg.NotifyInvitations = v);
         Check("Avisar de mensajes de chat nuevos (sonido y globo si la sesión no tiene foco)",

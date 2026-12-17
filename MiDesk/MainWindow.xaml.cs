@@ -19,7 +19,6 @@ public partial class MainWindow : Window
     private List<RecentSession> _recents = new();
     private ScreenRecorder? _screenRecorder;
     private bool _exiting;
-    private bool _addressBookOpenedOnStart;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
     private readonly Dictionary<string, TaskCompletionSource<bool>> _reconnectWakes =
         new(StringComparer.OrdinalIgnoreCase);
@@ -50,33 +49,6 @@ public partial class MainWindow : Window
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
-        Loaded += (_, _) =>
-        {
-            if (_addressBookOpenedOnStart) return;
-            _addressBookOpenedOnStart = true;
-            if (!ShouldOpenAddressBookOnStart(ConfigStore.Config.OpenAddressBookOnStart,
-                    Environment.GetCommandLineArgs())) return;
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (_exiting) return;
-                var book = new AddressBookWindow { Owner = this };
-                book.Closed += (_, _) => LoadFavorites();
-                book.Show();
-            }));
-        };
-    }
-
-    internal static bool ShouldOpenAddressBookOnStart(bool enabled, IReadOnlyList<string>? args)
-    {
-        if (!enabled) return false;
-        if (args is null) return true;
-        foreach (var arg in args)
-        {
-            if (string.Equals(arg, "--tray", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(arg, "--selftest", StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-        return true;
     }
 
     private void OnRelayStatusChanged() =>

@@ -68,7 +68,6 @@ public sealed class AppConfig
     public bool RecordScreenMicrophone { get; set; } = false;
     public string ScreenshotPath { get; set; } = "";
 
-    public bool OpenAddressBookOnStart { get; set; } = true;
     public bool CloseIncomingOnDisconnect { get; set; } = true;
     public bool NotifyInvitations { get; set; } = true;
     public bool NotifyChat { get; set; } = true;
