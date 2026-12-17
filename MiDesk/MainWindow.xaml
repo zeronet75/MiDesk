@@ -230,7 +230,7 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <TextBlock x:Name="RecordingBadge" Text="● Grabando" Foreground="{DynamicResource Accent}"
                                FontWeight="SemiBold" FontSize="11" Margin="0,0,12,0" Visibility="Collapsed" />
-                    <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" VerticalAlignment="Center" Text="MiDesk 0.1" />
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" VerticalAlignment="Center" Text="MiDesk 0.1 · © 2026 Juan Ramon Martin" />
                 </StackPanel>
             </Grid>
         </Border>

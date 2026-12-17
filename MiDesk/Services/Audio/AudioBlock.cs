@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Juan Ramon Martin <zerotools@hotmail.com>
+// Licencia MIT. Ver el fichero LICENSE en la raiz del proyecto.
+
 namespace MiDesk.Services.Audio;
 
 /// <summary>Bloque PCM normalizado: 48 kHz, 16 bits, estéreo, con marca de tiempo.</summary>

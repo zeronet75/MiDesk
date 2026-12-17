@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Juan Ramon Martin <zerotools@hotmail.com>
+// Licencia MIT. Ver el fichero LICENSE en la raiz del proyecto.
+
 namespace MiDesk.Services.Audio;
 
 /// <summary>Mezcla el audio del host con el micrófono (48k/16/2) para la grabación.</summary>
