@@ -370,6 +370,18 @@ public sealed class LinuxHost : IAsyncDisposable
                 }, ct: cts.Token);
                 await SendAsync(stream, sendLock, "monitors", new List<MonitorDto> { monitor }, ct: cts.Token);
 
+                // Fondo de escritorio del equipo, para la miniatura de «Sesiones recientes».
+                try
+                {
+                    var wallpaper = LinuxWallpaper.Thumbnail();
+                    if (wallpaper is { Length: > 0 })
+                        await SendAsync(stream, sendLock, "wallpaper", null, wallpaper, cts.Token);
+                }
+                catch
+                {
+                    // la miniatura es opcional: nunca debe impedir la sesión
+                }
+
                 BeginIncomingSession(hi.Id, hi.Alias);
                 try
                 {
