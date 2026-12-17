@@ -423,9 +423,28 @@ public partial class MainWindow : Window
     private void SetRecentView(RecentView view)
     {
         _recentView = view;
+        // Los símbolos están siempre visibles: al pulsarlos se muestra la pestaña afectada.
+        if (TabRecent is not null) TabRecent.IsChecked = true;
         RecentsList.Visibility = view == RecentView.Cards ? Visibility.Collapsed : Visibility.Visible;
         RecentsCardsScroll.Visibility = view == RecentView.Cards ? Visibility.Visible : Visibility.Collapsed;
+        _recentItemStyleDefault ??= RecentsList.ItemContainerStyle;
+        RecentsList.ItemContainerStyle = view == RecentView.Compact
+            ? CompactRecentStyle()
+            : _recentItemStyleDefault;
         LoadRecents();
+    }
+
+    private Style? _recentItemStyleDefault;
+    private Style? _compactRecentStyle;
+
+    /// <summary>Filas más bajas y juntas para el modo compacto.</summary>
+    private Style CompactRecentStyle()
+    {
+        if (_compactRecentStyle is not null) return _compactRecentStyle;
+        _compactRecentStyle = new Style(typeof(ListBoxItem), _recentItemStyleDefault);
+        _compactRecentStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(6, 1, 6, 1)));
+        _compactRecentStyle.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0)));
+        return _compactRecentStyle;
     }
 
     private void UpdateRecentViewButtons()
