@@ -471,24 +471,40 @@ public partial class MainWindow : Window
         if (r.Id.Length > 0) _presenceDots[r.Id] = dot;
 
         var menu = RecentMenu(r);
+        var dots = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        for (var i = 0; i < 3; i++)
+        {
+            dots.Children.Add(new Ellipse
+            {
+                Width = 3.5,
+                Height = 3.5,
+                Fill = Brushes.White,
+                Margin = new Thickness(0, 1, 0, 1)
+            });
+        }
+
         var more = new Button
         {
-            Content = "⋮",
+            Content = dots,
             Width = 24,
             Height = 22,
             Padding = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(0, 0, 6, 4),
-            Background = new SolidColorBrush(Color.FromArgb(0xA0, 0, 0, 0)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)),
+            Background = new SolidColorBrush(Color.FromRgb(0x19, 0x76, 0xD2)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x42, 0xA5, 0xF5)),
             BorderThickness = new Thickness(1),
             Foreground = Brushes.White,
-            FontSize = 15,
-            FontWeight = FontWeights.Bold,
             Cursor = Cursors.Hand,
             ToolTip = LocalizationService.T("Más acciones")
         };
+        System.Windows.Automation.AutomationProperties.SetName(more, LocalizationService.T("Más acciones"));
         more.Click += (_, _) =>
         {
             menu.PlacementTarget = more;
