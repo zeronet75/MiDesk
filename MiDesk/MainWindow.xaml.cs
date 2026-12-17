@@ -1364,7 +1364,8 @@ public partial class MainWindow : Window
         Ui.Alert(this,
             "MiDesk 0.1\nClon educativo inspirado en la estructura de AnyDesk.\n\n" +
             "Captura de pantalla, teclado y ratón por LAN o relay.\n" +
-            "C# + WPF · .NET 11",
+            "C# + WPF · .NET 11\n\n" +
+            "Licencia MIT · © 2026 Juan Ramon Martin\nzerotools@hotmail.com",
             "Sobre MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
