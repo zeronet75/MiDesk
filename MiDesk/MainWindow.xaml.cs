@@ -730,7 +730,21 @@ public partial class MainWindow : Window
         RecentsPanel.Visibility = tag == "recents" ? Visibility.Visible : Visibility.Collapsed;
         DiscoveredPanel.Visibility = tag == "discovered" ? Visibility.Visible : Visibility.Collapsed;
         InvitationsPanel.Visibility = tag == "invitations" ? Visibility.Visible : Visibility.Collapsed;
-        if (tag == "discovered") LoadDiscovered();
+        if (tag == "discovered") _ = RefreshDiscoveredAsync();
+    }
+
+    /// <summary>Pregunta a la red quién está disponible y repinta la lista de Descubierto.</summary>
+    private async Task RefreshDiscoveredAsync()
+    {
+        try
+        {
+            await App.Discovery.DiscoverAsync(TimeSpan.FromSeconds(1.2));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Descubrimiento: " + ex.Message);
+        }
+        if (!_exiting) LoadDiscovered();
     }
 
     // ---------- Conexión ----------
@@ -1143,18 +1157,7 @@ public partial class MainWindow : Window
             _ = ConnectAsync(p.Id);
     }
 
-    private async void RefreshDiscovery_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            await App.Discovery.DiscoverAsync(TimeSpan.FromSeconds(1.2));
-        }
-        catch (Exception ex)
-        {
-            Log.Write("Descubrimiento: " + ex.Message);
-        }
-        if (!_exiting) LoadDiscovered();
-    }
+    private async void RefreshDiscovery_Click(object sender, RoutedEventArgs e) => await RefreshDiscoveredAsync();
 
     private void ShowAllRecents_Click(object sender, RoutedEventArgs e) => TabRecent.IsChecked = true;
 

@@ -53,6 +53,7 @@ public sealed class MainWindow : Window
     private LinuxTunnelWindow? _tunnelWindow;
 
     private RelayPool? _relay;
+    private DiscoveryService? _discovery;
     private LinuxHost? _host;
     private RemoteGuest? _guest;
     private Bitmap? _bitmap;
@@ -408,6 +409,11 @@ public sealed class MainWindow : Window
         };
         _relay.InvitationReceived += OnInvitationReceived;
         _relay.Start();
+
+        // Descubrimiento en la red local: responde a los demás equipos de la LAN.
+        _discovery = new DiscoveryService(cfg);
+        _discovery.Start();
+        _ = _discovery.DiscoverAsync(TimeSpan.FromSeconds(1.5));
 
         _ = StartHostAsync();
         _ = RefreshNewsAsync();
@@ -867,6 +873,11 @@ public sealed class MainWindow : Window
         {
             try { _relay.DisposeAsync().AsTask().Wait(700); } catch { }
             _relay = null;
+        }
+        if (_discovery is not null)
+        {
+            try { _discovery.DisposeAsync().AsTask().Wait(700); } catch { }
+            _discovery = null;
         }
         _bitmap?.Dispose();
         _bitmap = null;

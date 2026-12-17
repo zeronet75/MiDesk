@@ -133,6 +133,8 @@ public partial class App : Application
 
         Discovery = new DiscoveryService(ConfigStore.Config);
         Discovery.Start();
+        // Anuncia la presencia una vez al arrancar para que los demás equipos la vean.
+        _ = Discovery.DiscoverAsync(TimeSpan.FromSeconds(1.5));
 
         // DDNS de Cloudflare dentro de la app (sin tareas ni ventanas).
         _ = Task.Run(() => CloudflareDdns.RunAsync(CancellationToken.None));
