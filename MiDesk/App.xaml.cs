@@ -60,6 +60,16 @@ public partial class App : Application
         ConfigStore.Load();
         LocalizationService.Initialize(ConfigStore.Config.Language);
         ThemeService.Apply(ConfigStore.Config.Theme);
+        try
+        {
+            var removed = RecordingCleanup.Run(ConfigStore.Config.RecordingPath,
+                ConfigStore.Config.KeepRecordingsDays);
+            if (removed > 0) Log.Write($"Grabaciones antiguas borradas: {removed}");
+        }
+        catch
+        {
+            // la limpieza es opcional
+        }
 
         Host = new RemoteHost(ConfigStore.Config);
         Host.HostVisible = () => MainWindow is { IsVisible: true };

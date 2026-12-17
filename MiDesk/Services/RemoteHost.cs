@@ -462,6 +462,8 @@ public sealed class RemoteHost : IAsyncDisposable
                 Name = Environment.MachineName
             }, ct: cts.Token);
 
+            try { ConnectionLog.Add("in", hi.Id, hi.Alias, label); } catch { }
+
             var monitors = ScreenCapturer.Monitors;
             await Protocol.SendAsync(stream, "monitors",
                 monitors.Select(m => new MonitorDto { Index = m.Index, Name = m.Name, Width = m.Width, Height = m.Height }).ToList(),

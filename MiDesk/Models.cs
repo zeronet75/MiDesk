@@ -64,6 +64,8 @@ public sealed class AppConfig
     public string AudioCaptureDevice { get; set; } = "";
 
     public string RecordingPath { get; set; } = "";
+    /// <summary>Días que se conservan las grabaciones; 0 = no borrar nunca.</summary>
+    public int KeepRecordingsDays { get; set; }
     public string RecordingNamePrefix { get; set; } = "midesk";
     public bool RecordIncoming { get; set; } = false;
     public bool RecordOutgoing { get; set; } = false;

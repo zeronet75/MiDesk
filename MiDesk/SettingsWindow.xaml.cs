@@ -653,6 +653,12 @@ public partial class SettingsWindow : Window
         Check("Grabar las sesiones salientes", () => _cfg.RecordOutgoing, v => _cfg.RecordOutgoing = v);
         Text("Ruta", () => _cfg.RecordingPath, v => _cfg.RecordingPath = v);
         Text("Prefijo del nombre de archivo", () => _cfg.RecordingNamePrefix, v => _cfg.RecordingNamePrefix = v.Trim());
+        Text("Borrar grabaciones con más de (días; 0 = no borrar)",
+            () => _cfg.KeepRecordingsDays.ToString(),
+            v =>
+            {
+                if (int.TryParse(v, out var days)) _cfg.KeepRecordingsDays = Math.Max(0, days);
+            });
         Note("El nombre final será <prefijo>_sesion_AAAAMMDD_HHMMSS.mp4. " +
              "Los caracteres no válidos para nombres de archivo se eliminan.");
     }

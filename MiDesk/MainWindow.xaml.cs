@@ -948,6 +948,7 @@ public partial class MainWindow : Window
                 _passwords[address.Trim()] = _lastPassword;
 
             ConfigStore.AddRecent(guest.HostId, guest.HostName);
+            try { ConnectionLog.Add("out", guest.HostId, guest.HostName, guest.Route); } catch { }
             LoadRecents();
             var win = new SessionWindow(guest, address.Trim(), guest.HostName);
             win.ReconnectRequested += target => _ = ReconnectAsync(target);
@@ -1405,6 +1406,13 @@ public partial class MainWindow : Window
     {
         MenuPopup.IsOpen = false;
         var window = new RecordingsWindow { Owner = this };
+        window.ShowDialog();
+    }
+
+    private void ConnectionLog_Click(object sender, RoutedEventArgs e)
+    {
+        MenuPopup.IsOpen = false;
+        var window = new ConnectionLogWindow { Owner = this };
         window.ShowDialog();
     }
 
