@@ -504,7 +504,41 @@ public static class LocalizationService
         ["Permitir Ctrl+Alt+Del"] = "Allow Ctrl+Alt+Del",
         ["Autorizado para bloquear el puesto al finalizar"] =
             "Allowed to lock the workstation at the end",
-        ["Imprimir archivo desde mi computadora"] = "Print file from my computer"
+        ["Imprimir archivo desde mi computadora"] = "Print file from my computer",
+
+        // Cadenas escritas directamente en XAML
+        ["Invitar"] = "Invite",
+        ["Invitar a conectar"] = "Invite to connect",
+        ["Tarjetas"] = "Cards",
+        ["Lista detallada"] = "Detailed list",
+        ["Lista compacta"] = "Compact list",
+        ["Invitaciones enviadas"] = "Sent invitations",
+        ["📱  Compartir mi ID (QR)"] = "📱  Share my ID (QR)",
+        ["📤  Historial de transferencias"] = "📤  Transfer history",
+        ["🗒  Registro de conexiones"] = "🗒  Connection log",
+        ["📘  Manual de uso"] = "📘  User manual",
+        ["⇩  Buscar actualizaciones"] = "⇩  Check for updates",
+        ["Buscar por nombre o ID"] = "Search by name or ID",
+        ["Buscar por nombre, ID, alias o etiqueta"] = "Search by name, ID, alias or tag",
+        ["Historial de transferencias"] = "Transfer history",
+        ["Registro de conexiones"] = "Connection log",
+        ["Abrir ubicación"] = "Open location",
+        ["Borrar historial"] = "Delete history",
+        ["Borrar registro"] = "Delete log",
+        ["Reenviar"] = "Resend",
+        ["Sin transferencias registradas."] = "No transfers recorded.",
+        ["Sin conexiones registradas."] = "No connections recorded.",
+        ["Cancelar transferencia"] = "Cancel transfer",
+        ["Cerrar la sesión"] = "End session",
+        ["Compartir mi ID"] = "Share my ID",
+        ["Confiar en este contacto (sin ventana de aceptación)"] =
+            "Trust this contact (no acceptance window)",
+        ["Elegir de contactos o recientes (opcional)"] = "Choose from contacts or recent (optional)",
+        ["Escribe este ID en MiDesk desde el otro equipo para conectarte."] =
+            "Enter this ID in MiDesk on the other computer to connect.",
+        ["Se enviará una invitación al equipo indicado a través del relay. El equipo debe estar en línea."] =
+            "An invitation will be sent to that computer through the relay. It must be online.",
+        ["¿Puedes conectarte a mi equipo?"] = "Can you connect to my computer?"
     };
 
     private static readonly KeyValuePair<string, string>[] Prefixes = Map

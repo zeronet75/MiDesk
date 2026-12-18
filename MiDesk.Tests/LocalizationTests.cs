@@ -44,6 +44,25 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void Translates_Xaml_Literals()
+    {
+        LocalizationService.SetLanguage("en");
+        try
+        {
+            Assert.Equal("Cards", LocalizationService.T("Tarjetas"));
+            Assert.Equal("Compact list", LocalizationService.T("Lista compacta"));
+            Assert.Equal("📘  User manual", LocalizationService.T("📘  Manual de uso"));
+            Assert.Equal("Transfer history", LocalizationService.T("Historial de transferencias"));
+            Assert.Equal("Resend", LocalizationService.T("Reenviar"));
+            Assert.Equal("No transfers recorded.", LocalizationService.T("Sin transferencias registradas."));
+        }
+        finally
+        {
+            LocalizationService.SetLanguage("es");
+        }
+    }
+
+    [Fact]
     public void FromDisplay_Returns_Internal_Spanish()
     {
         LocalizationService.SetLanguage("en");
