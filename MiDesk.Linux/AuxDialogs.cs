@@ -49,7 +49,7 @@ public sealed class InviteDialog : Window
     public string TargetId { get; private set; } = "";
     public string Message { get; private set; } = "";
 
-    public InviteDialog()
+    public InviteDialog(string? targetId = null)
     {
         Title = "Invitar";
         Width = 520;
@@ -64,7 +64,7 @@ public sealed class InviteDialog : Window
             Text = "ID del equipo a invitar",
             Foreground = new SolidColorBrush(Color.FromRgb(0xA8, 0xA8, 0xB4))
         });
-        _target = new TextBox { Watermark = "ID numérico" };
+        _target = new TextBox { Watermark = "ID numérico", Text = targetId ?? "" };
         panel.Children.Add(_target);
         panel.Children.Add(new TextBlock
         {

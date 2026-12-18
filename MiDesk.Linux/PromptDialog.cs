@@ -12,7 +12,7 @@ public sealed class PromptDialog : Window
 {
     private readonly TextBox _box;
 
-    public PromptDialog(string title, string label, bool password = false)
+    public PromptDialog(string title, string label, bool password = false, string? initial = null)
     {
         Title = title;
         Width = 420;
@@ -30,7 +30,8 @@ public sealed class PromptDialog : Window
         _box = new TextBox
         {
             PasswordChar = password ? '●' : '\0',
-            MinWidth = 360
+            MinWidth = 360,
+            Text = initial ?? ""
         };
         panel.Children.Add(_box);
 

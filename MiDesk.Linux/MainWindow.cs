@@ -15,6 +15,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MiDesk.Services;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 
 namespace MiDesk.Linux;
 
@@ -75,6 +76,23 @@ public sealed class MainWindow : Window
     private int _frameHeight;
     private IReadOnlyList<NewsItem> _news = Array.Empty<NewsItem>();
     private string? _startupConnectId;
+    private readonly Border _recentsPanel;
+    private readonly WrapPanel _recentsWrap;
+    private readonly StackPanel _recentsList;
+    private readonly Button _viewCardsButton;
+    private readonly Button _viewListButton;
+    private readonly Button _viewCompactButton;
+    private readonly Dictionary<string, Ellipse> _presenceDots = new();
+    private readonly List<Bitmap> _recentBitmaps = new();
+    private int _presenceGeneration;
+    private RecentView _recentView = RecentView.Cards;
+
+    private enum RecentView
+    {
+        Cards,
+        Detailed,
+        Compact
+    }
 
     public MainWindow()
     {
@@ -277,8 +295,62 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(1),
             Child = fileStack
         };
+        // Sesiones recientes: tarjetas o lista, con miniatura, ID y presencia, visibles
+        // mientras no hay una sesión abierta.
+        _recentsWrap = new WrapPanel { Margin = new Thickness(16, 8, 16, 16) };
+        _recentsList = new StackPanel { Margin = new Thickness(16, 8, 16, 16), Spacing = 4 };
+        _viewCardsButton = ViewButton("Tarjetas", RecentView.Cards);
+        _viewListButton = ViewButton("Lista", RecentView.Detailed);
+        _viewCompactButton = ViewButton("Compacta", RecentView.Compact);
+        var viewButtons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        viewButtons.Children.Add(_viewCardsButton);
+        viewButtons.Children.Add(_viewListButton);
+        viewButtons.Children.Add(_viewCompactButton);
+
+        var recentsHeader = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions
+            {
+                new ColumnDefinition(new GridLength(1, GridUnitType.Star)),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            Margin = new Thickness(16, 14, 16, 0)
+        };
+        var recentsTitle = new TextBlock
+        {
+            Text = "Sesiones recientes",
+            FontSize = 16,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xE8))
+        };
+        Grid.SetColumn(recentsTitle, 0);
+        recentsHeader.Children.Add(recentsTitle);
+        Grid.SetColumn(viewButtons, 1);
+        recentsHeader.Children.Add(viewButtons);
+
+        var recentsStack = new StackPanel();
+        recentsStack.Children.Add(recentsHeader);
+        recentsStack.Children.Add(_recentsWrap);
+        recentsStack.Children.Add(_recentsList);
+        _recentsPanel = new Border
+        {
+            IsVisible = false,
+            Child = new ScrollViewer
+            {
+                Content = recentsStack,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+            }
+        };
+
         var view = new Grid();
         view.Children.Add(_image);
+        view.Children.Add(_recentsPanel);
         view.Children.Add(_hint);
         view.Children.Add(_filePanel);
         DragDrop.SetAllowDrop(view, true);
@@ -426,6 +498,7 @@ public sealed class MainWindow : Window
         _ = StartHostAsync();
         _ = RefreshNewsAsync();
         UpdateInvitesButton();
+        RefreshRecentsPanel();
 
         var args = Environment.GetCommandLineArgs();
         for (var i = 0; i < args.Length - 1; i++)
@@ -456,6 +529,384 @@ public sealed class MainWindow : Window
         var button = new Button { Content = text, Margin = new Thickness(leftMargin, 0, 0, 0) };
         button.Click += (_, _) => action();
         return button;
+    }
+
+    // ---------- Sesiones recientes ----------
+
+    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+
+    /// <summary>
+    /// Reconstruye las tarjetas o filas de «Sesiones recientes» desde <c>recents.json</c>.
+    /// Se muestran solo sin sesión abierta; con sesión activa deja ver la pantalla remota.
+    /// </summary>
+    private void RefreshRecentsPanel()
+    {
+        var recents = ConfigStore.LoadRecents();
+        _recentsWrap.Children.Clear();
+        _recentsList.Children.Clear();
+        _presenceDots.Clear();
+        foreach (var bitmap in _recentBitmaps) bitmap.Dispose();
+        _recentBitmaps.Clear();
+
+        if (_recentView == RecentView.Cards)
+        {
+            foreach (var recent in recents) _recentsWrap.Children.Add(RecentCard(recent));
+        }
+        else
+        {
+            var compact = _recentView == RecentView.Compact;
+            foreach (var recent in recents) _recentsList.Children.Add(RecentRow(recent, compact));
+        }
+        _recentsWrap.IsVisible = _recentView == RecentView.Cards;
+        _recentsList.IsVisible = _recentView != RecentView.Cards;
+        UpdateViewButtons();
+
+        var show = _guest is null && recents.Count > 0;
+        _recentsPanel.IsVisible = show;
+        _hint.IsVisible = _guest is null && !show;
+        if (show) _ = RefreshPresenceAsync(recents);
+    }
+
+    private Button ViewButton(string text, RecentView view)
+    {
+        var button = new Button
+        {
+            Content = text,
+            FontSize = 11,
+            Padding = new Thickness(8, 2, 8, 2)
+        };
+        button.Click += (_, _) => SetRecentView(view);
+        return button;
+    }
+
+    private void SetRecentView(RecentView view)
+    {
+        if (_recentView == view) return;
+        _recentView = view;
+        RefreshRecentsPanel();
+    }
+
+    private void UpdateViewButtons()
+    {
+        var active = Brushes.White;
+        var muted = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA8));
+        _viewCardsButton.Foreground = _recentView == RecentView.Cards ? active : muted;
+        _viewListButton.Foreground = _recentView == RecentView.Detailed ? active : muted;
+        _viewCompactButton.Foreground = _recentView == RecentView.Compact ? active : muted;
+    }
+
+    /// <summary>Punto de presencia de una sesión; se colorea al consultar el relay.</summary>
+    private Ellipse RecentDot(RecentSession recent)
+    {
+        var dot = new Ellipse
+        {
+            Width = 10,
+            Height = 10,
+            Fill = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        ToolTip.SetTip(dot, "Comprobando si está en línea…");
+        if (recent.Id.Length > 0) _presenceDots[recent.Id] = dot;
+        return dot;
+    }
+
+    /// <summary>Clic elige el ID; doble clic conecta (igual que en la versión de Windows).</summary>
+    private void WireRecentActivation(Control control, RecentSession recent)
+    {
+        control.PointerPressed += async (_, e) =>
+        {
+            if (e.GetCurrentPoint(control).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            _remoteIdBox.Text = recent.Id;
+            if (e.ClickCount == 2) await ConnectAsync();
+            else _remoteIdBox.Focus();
+            e.Handled = true;
+        };
+    }
+
+    private static Button MoreButton(bool subtle = false)
+    {
+        var more = new Button
+        {
+            Content = "⋮",
+            Width = 24,
+            Height = 22,
+            Padding = new Thickness(0),
+            Background = subtle
+                ? Brushes.Transparent
+                : new SolidColorBrush(Color.FromRgb(0x19, 0x76, 0xD2)),
+            BorderBrush = subtle
+                ? Brushes.Transparent
+                : new SolidColorBrush(Color.FromRgb(0x42, 0xA5, 0xF5)),
+            BorderThickness = new Thickness(subtle ? 0 : 1),
+            Foreground = subtle
+                ? new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA8))
+                : Brushes.White,
+            Cursor = HandCursor
+        };
+        ToolTip.SetTip(more, "Más acciones");
+        return more;
+    }
+
+    private Border RecentCard(RecentSession recent)
+    {
+        var thumb = SessionThumbnails.Load(recent.Id);
+        if (thumb is not null) _recentBitmaps.Add(thumb);
+        var hasThumb = thumb is not null;
+
+        var grid = new Grid();
+        if (hasThumb)
+        {
+            grid.Children.Add(new Image { Source = thumb, Stretch = Stretch.UniformToFill });
+            // Oscurece la miniatura para que el texto siga siendo legible.
+            grid.Children.Add(new Border
+            {
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                    GradientStops =
+                    {
+                        new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 0),
+                        new GradientStop(Color.FromArgb(0xCC, 0, 0, 0), 1)
+                    }
+                }
+            });
+        }
+
+        var text = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(10, 0, 28, 8),
+            Spacing = 2
+        };
+        text.Children.Add(new TextBlock
+        {
+            Text = recent.Display,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = Brushes.White,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = FormatId(recent.Id),
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE))
+        });
+        grid.Children.Add(text);
+
+        var dot = RecentDot(recent);
+        dot.HorizontalAlignment = HorizontalAlignment.Right;
+        dot.VerticalAlignment = VerticalAlignment.Top;
+        dot.Margin = new Thickness(0, 8, 8, 0);
+        grid.Children.Add(dot);
+
+        var menu = RecentMenu(recent);
+        var more = MoreButton();
+        more.HorizontalAlignment = HorizontalAlignment.Right;
+        more.VerticalAlignment = VerticalAlignment.Bottom;
+        more.Margin = new Thickness(0, 0, 6, 4);
+        more.ContextMenu = menu;
+        more.Click += (_, _) => menu.Open(more);
+        grid.Children.Add(more);
+
+        var card = new Border
+        {
+            Width = 200,
+            Height = 112,
+            Margin = new Thickness(0, 0, 10, 10),
+            CornerRadius = new CornerRadius(6),
+            ClipToBounds = true,
+            Cursor = HandCursor,
+            Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x34)),
+            Child = grid,
+            ContextMenu = RecentMenu(recent)
+        };
+        ToolTip.SetTip(card, "Clic para elegir · doble clic para conectar");
+        WireRecentActivation(card, recent);
+        return card;
+    }
+
+    private Border RecentRow(RecentSession recent, bool compact)
+    {
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions
+            {
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(new GridLength(1, GridUnitType.Star)),
+                new ColumnDefinition(GridLength.Auto)
+            }
+        };
+
+        var dot = RecentDot(recent);
+        dot.Margin = new Thickness(12, 0, 10, 0);
+        Grid.SetColumn(dot, 0);
+        grid.Children.Add(dot);
+
+        var muted = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA8));
+        var info = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        info.Children.Add(new TextBlock { Text = recent.Display, FontWeight = FontWeight.SemiBold });
+        info.Children.Add(new TextBlock { Text = FormatId(recent.Id), Foreground = muted });
+        if (!compact)
+        {
+            info.Children.Add(new TextBlock
+            {
+                Text = recent.When.ToString("g"),
+                FontSize = 11,
+                Foreground = muted
+            });
+        }
+        Grid.SetColumn(info, 1);
+        grid.Children.Add(info);
+
+        var menu = RecentMenu(recent);
+        var more = MoreButton(subtle: true);
+        more.Margin = new Thickness(8, 0, 10, 0);
+        more.VerticalAlignment = VerticalAlignment.Center;
+        more.ContextMenu = menu;
+        more.Click += (_, _) => menu.Open(more);
+        Grid.SetColumn(more, 2);
+        grid.Children.Add(more);
+
+        var row = new Border
+        {
+            Height = compact ? 30 : 40,
+            CornerRadius = new CornerRadius(5),
+            Background = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x28)),
+            Child = grid,
+            Cursor = HandCursor,
+            ContextMenu = RecentMenu(recent)
+        };
+        ToolTip.SetTip(row, "Clic para elegir · doble clic para conectar");
+        WireRecentActivation(row, recent);
+        return row;
+    }
+
+    /// <summary>
+    /// Menú de acciones de una sesión reciente (también se abre con el botón ⋮ o con
+    /// clic derecho). Todas las entradas hacen la acción de verdad.
+    /// </summary>
+    private ContextMenu RecentMenu(RecentSession recent)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(RecentAction("Conectar", () =>
+        {
+            _remoteIdBox.Text = recent.Id;
+            _ = ConnectAsync();
+        }));
+        menu.Items.Add(RecentAction("Invitar a este equipo", () => _ = InviteAsync(recent.Id)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(RecentAction("Copiar ID", () => _ = CopyRecentAsync(recent)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(RecentAction("Añadir a favoritos", () => AddRecentToFavorites(recent)));
+        menu.Items.Add(RecentAction("Cambiar nombre…", () => _ = RenameRecentAsync(recent)));
+        menu.Items.Add(RecentAction("Quitar", () => RemoveRecent(recent)));
+        return menu;
+    }
+
+    private static MenuItem RecentAction(string header, Action action)
+    {
+        var item = new MenuItem { Header = header };
+        // Se difiere al cerrarse el menú: abrir un diálogo modal desde el clic del
+        // menú contextual no llega a mostrarse.
+        item.Click += (_, _) => Dispatcher.UIThread.Post(action);
+        return item;
+    }
+
+    private async Task CopyRecentAsync(RecentSession recent)
+    {
+        await SetClipboardTextAsync(recent.Id);
+        SetStatus("ID copiado: " + FormatId(recent.Id));
+    }
+
+    private void AddRecentToFavorites(RecentSession recent)
+    {
+        var contacts = ConfigStore.LoadContacts();
+        var existing = contacts.FirstOrDefault(c => c.Id == recent.Id);
+        if (existing is not null)
+        {
+            if (existing.Favorite) return;
+            existing.Favorite = true;
+        }
+        else
+        {
+            contacts.Add(new Contact
+            {
+                Id = recent.Id,
+                Name = recent.Display,
+                Favorite = true,
+                LastSeen = DateTime.Now
+            });
+        }
+        ConfigStore.SaveContacts(contacts);
+        SetStatus(recent.Display + " añadido a favoritos.");
+    }
+
+    private async Task RenameRecentAsync(RecentSession recent)
+    {
+        try
+        {
+            var dialog = new PromptDialog("Cambiar nombre",
+                "Nombre para esta sesión (vacío para usar el del equipo):", false, recent.CustomName);
+            var name = await dialog.ShowDialog<string?>(this);
+            if (name is null) return;
+            ConfigStore.RenameRecent(recent.Id, name);
+            RefreshRecentsPanel();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Renombrar sesión reciente: " + ex);
+            SetStatus("No se pudo cambiar el nombre: " + ex.Message);
+        }
+    }
+
+    private void RemoveRecent(RecentSession recent)
+    {
+        ConfigStore.RemoveRecent(recent.Id);
+        SessionThumbnails.Delete(recent.Id);
+        SetStatus("Sesión quitada: " + recent.Display);
+        RefreshRecentsPanel();
+    }
+
+    /// <summary>
+    /// Pregunta al relay si cada equipo reciente está conectado y colorea su punto
+    /// (verde en línea, gris sin conexión, gris claro si no se sabe).
+    /// </summary>
+    private async Task RefreshPresenceAsync(IReadOnlyList<RecentSession> recents)
+    {
+        var relay = _relay;
+        if (relay is null) return;
+        var generation = ++_presenceGeneration;
+        var ids = recents.Select(r => r.Id).Where(id => id.Length > 0).Distinct().ToList();
+        foreach (var id in ids)
+        {
+            bool? online = null;
+            try { online = await relay.IsOnlineAsync(id, CancellationToken.None); }
+            catch { }
+            if (generation != _presenceGeneration) return;
+            if (!_presenceDots.TryGetValue(id, out var dot)) continue;
+            var (color, tip) = online switch
+            {
+                true => (Color.FromRgb(0x2E, 0xCC, 0x71), "En línea"),
+                false => (Color.FromRgb(0x99, 0x99, 0x99), "Sin conexión"),
+                _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), "Estado desconocido")
+            };
+            dot.Fill = new SolidColorBrush(color);
+            ToolTip.SetTip(dot, tip);
+        }
+    }
+
+    /// <summary>Fondo recibido del host: se guarda como miniatura de la sesión reciente.</summary>
+    private void OnWallpaperData(byte[] jpeg)
+    {
+        var guest = _guest;
+        if (guest is null) return;
+        SessionThumbnails.Save(guest.HostId, jpeg);
     }
 
     public static string FormatId(string id)
@@ -599,6 +1050,7 @@ public sealed class MainWindow : Window
             _guest.FrameData += OnFrameData;
             _guest.Disconnected += OnGuestDisconnected;
             _guest.ChatReceived += OnChatReceived;
+            _guest.WallpaperData += OnWallpaperData;
             _guest.ClipboardReceived += OnClipboardReceived;
             _guest.FileReceived += OnFileReceived;
             _guest.FileProgress += OnFileProgress;
@@ -608,6 +1060,7 @@ public sealed class MainWindow : Window
             _guest.MonitorsReceived += () => Dispatcher.UIThread.Post(UpdateStatus);
             _ = guest.SetQuality(ConfigStore.Config.JpegQuality, ConfigStore.Config.Fps);
             _hostLabel = string.IsNullOrWhiteSpace(guest.HostName) ? FormatId(guest.HostId) : guest.HostName;
+            ConfigStore.AddRecent(guest.HostId, guest.HostName);
             _chatStack.Children.Clear();
             foreach (var item in ConfigStore.LoadChatHistory()
                          .Where(x => x.PeerId == guest.HostId)
@@ -628,6 +1081,7 @@ public sealed class MainWindow : Window
             _qualityBox.IsEnabled = true;
             _connecting = false;
             UpdateStatus();
+            RefreshRecentsPanel();
             _image.Focus();
             UpdateAudio();
             UpdateMicrophone();
@@ -811,6 +1265,7 @@ public sealed class MainWindow : Window
             guest.FrameData -= OnFrameData;
             guest.Disconnected -= OnGuestDisconnected;
             guest.ChatReceived -= OnChatReceived;
+            guest.WallpaperData -= OnWallpaperData;
             guest.ClipboardReceived -= OnClipboardReceived;
             guest.FileReceived -= OnFileReceived;
             guest.FileProgress -= OnFileProgress;
@@ -842,7 +1297,6 @@ public sealed class MainWindow : Window
         _connectButton.Content = "Conectar";
         _connectButton.IsEnabled = true;
         _qualityBox.IsEnabled = false;
-        _hint.IsVisible = true;
         _image.Source = null;
         _fileQueue.Clear();
         _filePanel.IsVisible = false;
@@ -856,6 +1310,7 @@ public sealed class MainWindow : Window
         _fps = 0;
         _hostLabel = "";
         Title = "MiDesk Linux";
+        RefreshRecentsPanel();
         UpdateStatus();
     }
 
@@ -1452,9 +1907,9 @@ public sealed class MainWindow : Window
         _invitesButton.Content = count > 0 ? $"Invitaciones ({count})" : "Invitaciones";
     }
 
-    private async Task InviteAsync()
+    private async Task InviteAsync(string? targetId = null)
     {
-        var dialog = new InviteDialog();
+        var dialog = new InviteDialog(targetId);
         if (await dialog.ShowDialog<bool>(this) != true) return;
         if (_relay is null) return;
         var cfg = ConfigStore.Config;
