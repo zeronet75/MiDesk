@@ -168,7 +168,12 @@ public sealed class AndroidHost
                 switch (msg.Type)
                 {
                     case "input":
-                        if (msg.Get<InputEvent>() is { } input) ApplyInput(input, width, height);
+                        // Se mapea con el tamaño real del fotograma, que es el espacio
+                        // de coordenadas que ve el invitado (no el DisplayMetrics inicial).
+                        if (msg.Get<InputEvent>() is { } input)
+                            ApplyInput(input,
+                                ScreenShareService.FrameWidth > 0 ? ScreenShareService.FrameWidth : width,
+                                ScreenShareService.FrameHeight > 0 ? ScreenShareService.FrameHeight : height);
                         break;
                     case "chat":
                         if (msg.Get<ChatMsg>() is { } chat)
@@ -205,8 +210,14 @@ public sealed class AndroidHost
     {
         var service = MiDeskAccessibilityService.Instance;
         if (service is null) return;
+        // El espacio de inyección es el display real en su rotación actual.
+        var real = ScreenShareService.RealMetrics();
+        width = real.WidthPixels;
+        height = real.HeightPixels;
         var x = (float)Math.Round(Math.Clamp(e.X, 0, 1) * (width - 1));
         var y = (float)Math.Round(Math.Clamp(e.Y, 0, 1) * (height - 1));
+        global::Android.Util.Log.Info("MiDesk",
+            $"input kind={e.Kind} norm=({e.X:F3},{e.Y:F3}) real={width}x{height} frame={ScreenShareService.FrameWidth}x{ScreenShareService.FrameHeight} -> ({x},{y})");
         switch (e.Kind)
         {
             case "down":

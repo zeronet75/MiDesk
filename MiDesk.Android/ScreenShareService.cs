@@ -29,13 +29,36 @@ public class ScreenShareService : Service
     /// <summary>JPEG, ancho, alto. Se invoca desde un hilo de captura.</summary>
     public static event Action<byte[], int, int>? FrameReady;
 
+    /// <summary>Tamaño real del último fotograma capturado (para mapear la entrada).</summary>
+    public static int FrameWidth { get; private set; }
+    public static int FrameHeight { get; private set; }
+
     private MediaProjection? _projection;
     private VirtualDisplay? _display;
     private ImageReader? _reader;
     private int _width;
     private int _height;
+    private int _density;
+    private global::Android.Hardware.Display.DisplayManager.IDisplayListener? _displayListener;
 
     public override IBinder? OnBind(Intent? intent) => null;
+
+    /// <summary>Métricas reales del display en su rotación actual (no las de la ventana de la app).</summary>
+    public static global::Android.Util.DisplayMetrics RealMetrics()
+    {
+        var metrics = new global::Android.Util.DisplayMetrics();
+        var context = (global::Android.Content.Context?)Current ?? global::Android.App.Application.Context;
+        var dm = (global::Android.Hardware.Display.DisplayManager?)context.GetSystemService(global::Android.Content.Context.DisplayService);
+        var display = dm?.GetDisplay(global::Android.Views.Display.DefaultDisplay);
+        if (display is not null)
+        {
+            display.GetRealMetrics(metrics);
+            return metrics;
+        }
+        var baseMetrics = context.Resources!.DisplayMetrics!;
+        metrics.SetTo(baseMetrics);
+        return metrics;
+    }
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
@@ -59,7 +82,7 @@ public class ScreenShareService : Service
             return StartCommandResult.NotSticky;
         }
 
-        var metrics = Resources!.DisplayMetrics!;
+        var metrics = RealMetrics();
         _width = metrics.WidthPixels;
         _height = metrics.HeightPixels;
         var density = (int)metrics.DensityDpi;
@@ -72,16 +95,59 @@ public class ScreenShareService : Service
             return StartCommandResult.NotSticky;
         }
         _projection.RegisterCallback(new ProjectionCallback(this), null);
+        _density = density;
+        var dm = (global::Android.Hardware.Display.DisplayManager?)GetSystemService(DisplayService);
+        _displayListener = new DisplayListener(this);
+        dm?.RegisterDisplayListener(_displayListener, null);
+        StartCapture(density);
+        return StartCommandResult.Sticky;
+    }
 
+    /// <summary>Recrea la captura cuando el display cambia de rotación o tamaño.</summary>
+    private sealed class DisplayListener(ScreenShareService owner)
+        : Java.Lang.Object, global::Android.Hardware.Display.DisplayManager.IDisplayListener
+    {
+        public void OnDisplayAdded(int displayId) { }
+        public void OnDisplayRemoved(int displayId) { }
+        public void OnDisplayChanged(int displayId)
+        {
+            if (displayId == (int)global::Android.Views.Display.DefaultDisplay)
+                owner.StartCapture(owner._density);
+        }
+    }
+
+    /// <summary>(Re)crea la captura con el tamaño real actual del display.</summary>
+    private void StartCapture(int density)
+    {
+        if (_projection is null) return;
+        var metrics = RealMetrics();
+        _width = metrics.WidthPixels;
+        _height = metrics.HeightPixels;
+        try { _display?.Release(); } catch { }
+        try { _reader?.Close(); } catch { }
         _reader = ImageReader.NewInstance(_width, _height, (ImageFormatType)1 /* PixelFormat.Rgba8888 */, 2);
         _reader.SetOnImageAvailableListener(new ImageListener(this), null);
         _display = _projection.CreateVirtualDisplay("MiDesk", _width, _height, density,
             (DisplayFlags)16 /* AUTO_MIRROR */, _reader.Surface, null, null);
-        return StartCommandResult.Sticky;
+        global::Android.Util.Log.Info("MiDesk", $"captura creada {_width}x{_height}");
+    }
+
+    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        if (_projection is null) return;
+        var density = (int)RealMetrics().DensityDpi;
+        StartCapture(density);
     }
 
     public override void OnDestroy()
     {
+        try
+        {
+            var dm = (global::Android.Hardware.Display.DisplayManager?)GetSystemService(DisplayService);
+            if (_displayListener is not null) dm?.UnregisterDisplayListener(_displayListener);
+        }
+        catch { }
         try { _display?.Release(); } catch { }
         try { _reader?.Close(); } catch { }
         try { _projection?.Stop(); } catch { }
@@ -131,6 +197,8 @@ public class ScreenShareService : Service
                 using var full = SKImage.FromBitmap(padded);
                 using var cropped = full.Subset(SKRectI.Create(0, 0, Math.Min(owner._width, paddedWidth), height));
                 using var jpeg = cropped.Encode(SKEncodedImageFormat.Jpeg, 55);
+                FrameWidth = cropped.Width;
+                FrameHeight = cropped.Height;
                 FrameReady?.Invoke(jpeg.ToArray(), cropped.Width, cropped.Height);
                 if (++_frames % 60 == 0)
                     global::Android.Util.Log.Info("MiDesk", $"captura: frames={_frames}");

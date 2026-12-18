@@ -58,9 +58,13 @@ public class MiDeskAccessibilityService : AccessibilityService
     private void Dispatch(Android.Graphics.Path path, long startMs, long durationMs)
     {
         var gesture = new GestureDescription.Builder()
-            .AddStroke(new GestureDescription.StrokeDescription(path, startMs, Math.Max(10, durationMs)))
+            .AddStroke(new GestureDescription.StrokeDescription(path, startMs, Math.Max(50, durationMs)))
             .Build();
-        DispatchGesture(gesture, null, null);
+        var bounds = new Android.Graphics.RectF();
+        path.ComputeBounds(bounds, true);
+        var ok = DispatchGesture(gesture, null, null);
+        global::Android.Util.Log.Info("MiDesk",
+            $"gesto ({bounds.Left},{bounds.Top})-({bounds.Right},{bounds.Bottom}) dur={durationMs} enviado={ok}");
     }
 
     /// <summary>Acciones globales de Android para teclas especiales del invitado.</summary>
