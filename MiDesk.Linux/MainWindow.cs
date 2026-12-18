@@ -84,8 +84,10 @@ public sealed class MainWindow : Window
     private readonly Button _viewCompactButton;
     private readonly Dictionary<string, Ellipse> _presenceDots = new();
     private readonly List<Bitmap> _recentBitmaps = new();
+    private readonly DispatcherTimer _presenceTimer;
+    private IReadOnlyList<RecentSession> _recents = Array.Empty<RecentSession>();
     private int _presenceGeneration;
-    private RecentView _recentView = RecentView.Cards;
+    private RecentView _recentView = LoadRecentViewPreference();
 
     private enum RecentView
     {
@@ -459,6 +461,13 @@ public sealed class MainWindow : Window
         _clipTimer.Tick += async (_, _) => await PollClipboardAsync();
         _clipTimer.Start();
 
+        // Presencia de las sesiones recientes: se repite mientras el panel está visible.
+        _presenceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _presenceTimer.Tick += (_, _) =>
+        {
+            if (_recentsPanel.IsVisible && _guest is null) _ = RefreshPresenceAsync(_recents);
+        };
+
         _host = new LinuxHost(cfg)
         {
             IncomingConsent = OnHostIncomingConsent
@@ -542,6 +551,7 @@ public sealed class MainWindow : Window
     private void RefreshRecentsPanel()
     {
         var recents = ConfigStore.LoadRecents();
+        _recents = recents;
         _recentsWrap.Children.Clear();
         _recentsList.Children.Clear();
         _presenceDots.Clear();
@@ -564,7 +574,44 @@ public sealed class MainWindow : Window
         var show = _guest is null && recents.Count > 0;
         _recentsPanel.IsVisible = show;
         _hint.IsVisible = _guest is null && !show;
-        if (show) _ = RefreshPresenceAsync(recents);
+        if (show)
+        {
+            if (!_presenceTimer.IsEnabled) _presenceTimer.Start();
+            _ = RefreshPresenceAsync(recents);
+        }
+        else
+        {
+            _presenceTimer.Stop();
+        }
+    }
+
+    private static RecentView LoadRecentViewPreference()
+    {
+        try
+        {
+            var path = Path.Combine(ConfigStore.DataDir, "recents-view.txt");
+            if (File.Exists(path) &&
+                Enum.TryParse<RecentView>(File.ReadAllText(path).Trim(), true, out var view))
+                return view;
+        }
+        catch
+        {
+            // sin preferencia guardada: vista de tarjetas
+        }
+        return RecentView.Cards;
+    }
+
+    private void SaveRecentViewPreference()
+    {
+        try
+        {
+            Directory.CreateDirectory(ConfigStore.DataDir);
+            File.WriteAllText(Path.Combine(ConfigStore.DataDir, "recents-view.txt"), _recentView.ToString());
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Guardar vista de recientes: " + ex.Message);
+        }
     }
 
     private Button ViewButton(string text, RecentView view)
@@ -583,6 +630,7 @@ public sealed class MainWindow : Window
     {
         if (_recentView == view) return;
         _recentView = view;
+        SaveRecentViewPreference();
         RefreshRecentsPanel();
     }
 
@@ -1318,6 +1366,7 @@ public sealed class MainWindow : Window
     {
         _timer.Stop();
         _clipTimer.Stop();
+        _presenceTimer.Stop();
         CloseSessionTools();
         StopAudio();
         StopMicrophone();
