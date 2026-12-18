@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MiDesk</string>
+    <string name="share_title">MiDesk: compartiendo pantalla</string>
+    <string name="share_text">Tu pantalla se está enviando al equipo conectado</string>
+    <string name="accessibility_description">Permite que MiDesk inyecte toques, gestos y teclas cuando otro equipo controla este móvil.</string>
+</resources>

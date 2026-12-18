@@ -1,0 +1,623 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using MiDesk.Services;
+
+namespace MiDesk.Droid;
+
+public partial class MainView : UserControl
+{
+    private RelayPool? _relay;
+    private AndroidHost? _host;
+    private AndroidIncomingRequest? _incoming;
+    private RemoteGuest? _guest;
+    private bool _connecting;
+    private TaskCompletionSource<string?>? _passwordTcs;
+
+    // Vista: imagen centrada con zoom y desplazamiento.
+    private Size _viewSize;
+    private Size _frameSize;
+    private double _zoom = 1;
+    private double _panX;
+    private double _panY;
+
+    // Gestos.
+    private readonly Dictionary<int, Point> _pointers = new();
+    private double _pinchDistance = -1;
+    private Point _pinchCenter;
+    private bool _pressed;
+    private bool _trackpad = true;
+    private bool _moved;
+    private Point _pressPoint;
+    private Point _lastTouch;
+    private DateTime _pressTime;
+    private double _cursorX = 0.5;
+    private double _cursorY = 0.5;
+
+    public MainView()
+    {
+        InitializeComponent();
+        ConfigStore.Load();
+        var cfg = ConfigStore.Config;
+        _host = new AndroidHost(cfg);
+        _host.Incoming += OnIncoming;
+        _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+        _relay = new RelayPool(cfg, (stream, label) => _host.HandleStreamAsync(stream, label));
+        _relay.Start();
+        if (string.IsNullOrEmpty(cfg.DownloadDirectory))
+        {
+            var ext = global::Android.App.Application.Context.GetExternalFilesDir(null)?.AbsolutePath;
+            if (ext is not null)
+            {
+                cfg.DownloadDirectory = Path.Combine(ext, "MiDesk");
+                ConfigStore.Save();
+            }
+        }
+        RelayBox.Text = cfg.RelayHost.Length > 0 ? $"{cfg.RelayHost}:{cfg.RelayPort}" : "";
+        RefreshRecents();
+        ShareBtn.Click += (_, _) => MainActivity.Current?.RequestScreenShare();
+        StopShareBtn.Click += (_, _) => MainActivity.Current?.StopScreenShare();
+        AccessibilityBtn.Click += (_, _) => MainActivity.Current?.OpenAccessibilitySettings();
+        IncomingAccept.Click += (_, _) => ResolveIncoming(true);
+        IncomingDeny.Click += (_, _) => ResolveIncoming(false);
+
+        ConnectBtn.Click += async (_, _) => await ConnectAsync();
+        FloatDisconnect.Click += async (_, _) => await DisconnectAsync();
+        ModeBtn.Click += (_, _) =>
+        {
+            _trackpad = !_trackpad;
+            ModeBtn.Content = _trackpad ? "Modo: Trackpad" : "Modo: Toque";
+        };
+        PasswordOk.Click += (_, _) =>
+        {
+            PasswordPanel.IsVisible = false;
+            _passwordTcs?.TrySetResult(PasswordBox.Text);
+        };
+        ScreenArea.SizeChanged += (_, e) =>
+        {
+            _viewSize = e.NewSize;
+            ApplyLayout();
+        };
+        ScreenArea.PointerPressed += OnPointerPressed;
+        ScreenArea.PointerMoved += OnPointerMoved;
+        ScreenArea.PointerReleased += OnPointerReleased;
+        ScreenArea.PointerWheelChanged += OnWheel;
+        KeyboardBtn.Click += (_, _) =>
+        {
+            KeySink.IsVisible = true;
+            KeySink.Focus();
+        };
+        KeySink.TextChanged += OnSinkText;
+        KeySink.KeyDown += OnSinkKey;
+        ChatBtn.Click += (_, _) => ChatPanel.IsVisible = !ChatPanel.IsVisible;
+        ChatBtnHost.Click += (_, _) => ChatPanel.IsVisible = !ChatPanel.IsVisible;
+        SendChatBtn.Click += async (_, _) =>
+        {
+            var text = ChatBox.Text?.Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            ChatBox.Text = "";
+            if (_guest is not null)
+            {
+                await _guest.SendChat(text);
+                AddChat("Yo: " + text);
+            }
+            else if (_host?.SendChatAsync is { } sendHost)
+            {
+                await sendHost(text);
+                AddChat("Yo: " + text);
+            }
+        };
+        PasteBtn.Click += async (_, _) =>
+        {
+            if (_guest is null) return;
+            if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+            var text = await clipboard.GetTextAsync();
+            if (!string.IsNullOrEmpty(text)) await _guest.SendClipboard(text);
+        };
+        FileBtn.Click += async (_, _) =>
+        {
+            if (_guest is null) return;
+            if (TopLevel.GetTopLevel(this) is not { } top) return;
+            var files = await top.StorageProvider.OpenFilePickerAsync(
+                new Avalonia.Platform.Storage.FilePickerOpenOptions { AllowMultiple = false });
+            if (files.Count == 0) return;
+            var path = files[0].Path.LocalPath;
+            try
+            {
+                await _guest.SendFile(path);
+                AddChat("Enviado: " + Path.GetFileName(path));
+            }
+            catch (Exception ex)
+            {
+                AddChat("Error al enviar: " + ex.Message);
+            }
+        };
+    }
+
+    private void RefreshRecents()
+    {
+        RecentsStack.Children.Clear();
+        foreach (var recent in ConfigStore.LoadRecents().Take(8))
+        {
+            var button = new Avalonia.Controls.Button
+            {
+                Content = $"{recent.Display}   ·   {FormatId(recent.Id)}",
+                FontSize = 12,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left
+            };
+            var id = recent.Id;
+            button.Click += async (_, _) =>
+            {
+                IdBox.Text = id;
+                await ConnectAsync();
+            };
+            RecentsStack.Children.Add(button);
+        }
+    }
+
+    private void OnIncoming(AndroidIncomingRequest request) => Dispatcher.UIThread.Post(() =>
+    {
+        _incoming = request;
+        IncomingText.Text = $"Solicitud de conexión entrante de {request.RemoteAlias} (ID {request.RemoteId}) desde {request.Label}. ¿Aceptar?";
+        IncomingPanel.IsVisible = true;
+    });
+
+    private void ResolveIncoming(bool accept)
+    {
+        IncomingPanel.IsVisible = false;
+        _incoming?.Decision.TrySetResult(accept);
+        _incoming = null;
+    }
+
+    private void AddChat(string text)
+    {
+        ChatStack.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+        });
+        while (ChatStack.Children.Count > 200) ChatStack.Children.RemoveAt(0);
+    }
+
+    private void OnChatReceived(string text) => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+
+    private void OnFileReceived(string path) =>
+        Dispatcher.UIThread.Post(() => AddChat("Archivo recibido: " + Path.GetFileName(path) + " (" + path + ")"));
+
+    private void OnClipboardReceived(string text) => Dispatcher.UIThread.Post(async () =>
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(text);
+    });
+
+    // ---------- Teclado ----------
+
+    private const int VkShift = 0x10;
+
+    private static (int Vk, bool Shift)? CharToKey(char c) => c switch
+    {
+        >= 'a' and <= 'z' => (0x41 + (c - 'a'), false),
+        >= 'A' and <= 'Z' => (0x41 + (c - 'A'), true),
+        >= '0' and <= '9' => (0x30 + (c - '0'), false),
+        ' ' => (0x20, false),
+        '\n' or '\r' => (0x0D, false),
+        '\t' => (0x09, false),
+        '.' => (0xBE, false), ',' => (0xBC, false), '-' => (0xBD, false), '=' => (0xBB, false),
+        ';' => (0xBA, false), '\'' => (0xDE, false), '/' => (0xBF, false), '\\' => (0xDC, false),
+        '[' => (0xDB, false), ']' => (0xDD, false), '`' => (0xC0, false),
+        '!' => (0x31, true), '@' => (0x32, true), '#' => (0x33, true), '$' => (0x34, true),
+        '%' => (0x35, true), '^' => (0x36, true), '&' => (0x37, true), '*' => (0x38, true),
+        '(' => (0x39, true), ')' => (0x30, true), '_' => (0xBD, true), '+' => (0xBB, true),
+        ':' => (0xBA, true), '"' => (0xDE, true), '?' => (0xBF, true), '<' => (0xBC, true),
+        '>' => (0xBE, true), '|' => (0xDC, true), '{' => (0xDB, true), '}' => (0xDD, true),
+        '~' => (0xC0, true),
+        _ => null
+    };
+
+    private async void OnSinkText(object? sender, TextChangedEventArgs e)
+    {
+        var text = KeySink.Text ?? "";
+        if (text.Length == 0 || _guest is null) return;
+        KeySink.Text = "";
+        foreach (var c in text)
+        {
+            if (CharToKey(c) is not { } mapped) continue;
+            var (vk, shift) = mapped;
+            if (shift) await _guest.SendKey(VkShift, true);
+            await _guest.SendKey(vk, true);
+            await _guest.SendKey(vk, false);
+            if (shift) await _guest.SendKey(VkShift, false);
+        }
+    }
+
+    private async void OnSinkKey(object? sender, KeyEventArgs e)
+    {
+        if (_guest is null) return;
+        int vk = e.Key switch
+        {
+            Key.Enter => 0x0D,
+            Key.Back => 0x08,
+            Key.Tab => 0x09,
+            Key.Escape => 0x1B,
+            Key.Delete => 0x2E,
+            Key.Up => 0x26,
+            Key.Down => 0x28,
+            Key.Left => 0x25,
+            Key.Right => 0x27,
+            Key.Home => 0x24,
+            Key.End => 0x23,
+            Key.PageUp => 0x21,
+            Key.PageDown => 0x22,
+            >= Key.F1 and <= Key.F12 => 0x70 + (e.Key - Key.F1),
+            _ => 0
+        };
+        if (vk == 0) return;
+        e.Handled = true;
+        await _guest.SendKey(vk, true);
+        await _guest.SendKey(vk, false);
+    }
+
+    private static string FormatId(string id) =>
+        id.Length <= 3 ? id : id.Insert(id.Length - 3, " ");
+
+    // ---------- Conexión ----------
+
+    private async Task ConnectAsync()
+    {
+        if (_connecting) return;
+        if (_guest is not null)
+        {
+            await DisconnectAsync();
+            return;
+        }
+
+        var id = IdentityService.NormalizeId(IdBox.Text ?? "");
+        if (!IdentityService.IsValidId(id))
+        {
+            StatusText.Text = "ID no válido: introduce el ID numérico del equipo (6-12 dígitos).";
+            return;
+        }
+
+        _connecting = true;
+        ConnectBtn.IsEnabled = false;
+        ConnectBtn.Content = "Conectando…";
+        StatusText.Text = $"Conectando con {FormatId(id)}…";
+        try
+        {
+            ApplyRelaySetting();
+            if (_relay is null)
+            {
+                _relay = new RelayPool(ConfigStore.Config, (_, _) => Task.CompletedTask);
+                _relay.Start();
+            }
+            var wait = DateTime.UtcNow.AddSeconds(8);
+            while (!_relay.Connected && DateTime.UtcNow < wait)
+                await Task.Delay(150);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+            var (stream, fingerprint) = await _relay.ConnectAsync(id, cts.Token);
+            var guest = await RemoteGuest.ConnectStreamAsync(
+                stream, fingerprint, AskPasswordAsync, null, cts.Token);
+            _guest = guest;
+            guest.FrameData += OnFrameData;
+            guest.Disconnected += OnGuestDisconnected;
+            guest.ChatReceived += OnChatReceived;
+            guest.ClipboardReceived += OnClipboardReceived;
+            guest.FileReceived += OnFileReceived;
+            ConnectBtn.Content = "Desconectar";
+            StatusText.Text = "Conectado a " + (string.IsNullOrWhiteSpace(guest.HostName) ? FormatId(guest.HostId) : guest.HostName);
+            ConfigStore.AddRecent(guest.HostId, guest.HostName);
+            _zoom = 1;
+            _panX = 0;
+            _panY = 0;
+            SetSessionChrome(true);
+            ApplyLayout();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "No se pudo conectar: " + ex.Message;
+            ConnectBtn.Content = "Conectar";
+        }
+        finally
+        {
+            _connecting = false;
+            ConnectBtn.IsEnabled = true;
+        }
+    }
+
+    private void ApplyRelaySetting()
+    {
+        var relayText = (RelayBox.Text ?? "").Trim();
+        if (relayText.Length == 0) return;
+        var host = relayText;
+        var port = 7080;
+        var idx = relayText.LastIndexOf(':');
+        if (idx > 0 && int.TryParse(relayText[(idx + 1)..], out var parsed))
+        {
+            host = relayText[..idx];
+            port = parsed;
+        }
+        if (host != ConfigStore.Config.RelayHost || port != ConfigStore.Config.RelayPort)
+        {
+            ConfigStore.Config.RelayHost = host;
+            ConfigStore.Config.RelayPort = port;
+            ConfigStore.Save();
+        }
+    }
+
+    private Task<string?> AskPasswordAsync()
+    {
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() =>
+        {
+            _passwordTcs = tcs;
+            PasswordBox.Text = "";
+            PasswordPanel.IsVisible = true;
+            PasswordBox.Focus();
+        });
+        return tcs.Task;
+    }
+
+    private void OnGuestDisconnected() => Dispatcher.UIThread.Post(() =>
+    {
+        StatusText.Text = "Se ha perdido la conexión.";
+        CleanupGuest();
+        ConnectBtn.Content = "Conectar";
+    });
+
+    private async Task DisconnectAsync()
+    {
+        var guest = _guest;
+        CleanupGuest();
+        ConnectBtn.Content = "Conectar";
+        StatusText.Text = "Desconectado.";
+        if (guest is not null) await guest.DisposeAsync();
+    }
+
+    private void CleanupGuest()
+    {
+        if (_guest is null) return;
+        _guest.FrameData -= OnFrameData;
+        _guest.Disconnected -= OnGuestDisconnected;
+        _guest.ChatReceived -= OnChatReceived;
+        _guest.ClipboardReceived -= OnClipboardReceived;
+        _guest.FileReceived -= OnFileReceived;
+        _guest = null;
+        ScreenImage.Source = null;
+        SetSessionChrome(false);
+        RefreshRecents();
+    }
+
+    private void SetSessionChrome(bool active)
+    {
+        TopBar.IsVisible = !active;
+        StatusText.IsVisible = !active;
+        FloatDisconnect.IsVisible = active;
+        KeyboardBtn.IsVisible = active;
+        SessionButtons.IsVisible = active;
+        if (!active) { KeySink.IsVisible = false; ChatPanel.IsVisible = false; }
+        try
+        {
+            if (MainActivity.Current is { } activity)
+                activity.RequestedOrientation = active
+                    ? global::Android.Content.PM.ScreenOrientation.Landscape
+                    : global::Android.Content.PM.ScreenOrientation.Unspecified;
+        }
+        catch { /* sin sesión gráfica */ }
+        MainActivity.Current?.SetImmersive(active);
+        if (MainActivity.Current is { } main)
+            main.BackRequested = active ? () => _ = DisconnectAsync() : null;
+    }
+
+    // ---------- Fotogramas y disposición ----------
+
+    private void OnFrameData(byte[] data, FrameInfo info)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                var bitmap = new Bitmap(new MemoryStream(data));
+                ScreenImage.Source = bitmap;
+                var size = new Size(bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+                if (size != _frameSize)
+                {
+                    _frameSize = size;
+                    ApplyLayout();
+                }
+            }
+            catch { /* fotograma incompleto */ }
+        });
+    }
+
+    private void ApplyLayout()
+    {
+        if (_viewSize.Width <= 0 || _viewSize.Height <= 0 || _frameSize.Width <= 0 || _frameSize.Height <= 0) return;
+        var aspect = _frameSize.Width / _frameSize.Height;
+        double baseW, baseH;
+        if (_viewSize.Width / _viewSize.Height > aspect)
+        {
+            baseH = _viewSize.Height;
+            baseW = baseH * aspect;
+        }
+        else
+        {
+            baseW = _viewSize.Width;
+            baseH = baseW / aspect;
+        }
+
+        var w = baseW * _zoom;
+        var h = baseH * _zoom;
+        var maxPanX = Math.Max(0, (w - _viewSize.Width) / 2);
+        var maxPanY = Math.Max(0, (h - _viewSize.Height) / 2);
+        _panX = Math.Clamp(_panX, -maxPanX, maxPanX);
+        _panY = Math.Clamp(_panY, -maxPanY, maxPanY);
+
+        ScreenImage.Width = w;
+        ScreenImage.Height = h;
+        ScreenImage.Margin = new Thickness(
+            (_viewSize.Width - w) / 2 + _panX,
+            (_viewSize.Height - h) / 2 + _panY,
+            0, 0);
+    }
+
+    /// <summary>Posición normalizada (0..1) del toque sobre la imagen, o null si está fuera.</summary>
+    private (double X, double Y)? Map(Point p)
+    {
+        if (ScreenImage.Width <= 0 || ScreenImage.Height <= 0) return null;
+        if (p.X < 0 || p.Y < 0 || p.X > ScreenImage.Width || p.Y > ScreenImage.Height) return null;
+        return (Math.Clamp(p.X / ScreenImage.Width, 0, 1), Math.Clamp(p.Y / ScreenImage.Height, 0, 1));
+    }
+
+    // ---------- Gestos ----------
+
+    private async void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is not Image) return;
+        var p = e.GetPosition(ScreenArea);
+        _pointers[e.Pointer.Id] = p;
+
+        if (_pointers.Count == 2)
+        {
+            // Dos dedos: zoom/desplazamiento de la vista; se cancela el gesto de cursor.
+            if (_pressed && _guest is not null)
+            {
+                await _guest.SendButton("left", false, _cursorX, _cursorY);
+                _pressed = false;
+            }
+            BeginPinch();
+            return;
+        }
+        if (_pointers.Count > 2 || _guest is null) return;
+
+        var local = e.GetPosition(ScreenImage);
+        if (Map(local) is not { } mapped) return;
+        _pressed = true;
+        _moved = false;
+        _pressPoint = local;
+        _lastTouch = local;
+        _pressTime = DateTime.Now;
+        e.Pointer.Capture(ScreenArea);
+        if (!_trackpad)
+        {
+            var (x, y) = mapped;
+            _cursorX = x;
+            _cursorY = y;
+            await _guest.SendMove(x, y);
+            await _guest.SendButton("left", true, x, y);
+        }
+    }
+
+    private void BeginPinch()
+    {
+        var points = new List<Point>(_pointers.Values);
+        _pinchDistance = Distance(points[0], points[1]);
+        _pinchCenter = new Point((points[0].X + points[1].X) / 2, (points[0].Y + points[1].Y) / 2);
+    }
+
+    private static double Distance(Point a, Point b)
+    {
+        var dx = a.X - b.X;
+        var dy = a.Y - b.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    private async void OnPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_pointers.ContainsKey(e.Pointer.Id)) return;
+        _pointers[e.Pointer.Id] = e.GetPosition(ScreenArea);
+
+        if (_pointers.Count >= 2)
+        {
+            var points = new List<Point>(_pointers.Values);
+            var distance = Distance(points[0], points[1]);
+            var center = new Point((points[0].X + points[1].X) / 2, (points[0].Y + points[1].Y) / 2);
+            if (_pinchDistance > 0)
+            {
+                // Desplazar con el centroide y hacer zoom alrededor de él.
+                _panX += center.X - _pinchCenter.X;
+                _panY += center.Y - _pinchCenter.Y;
+                var k = Math.Clamp(distance / _pinchDistance, 0.5, 2.0);
+                var newZoom = Math.Clamp(_zoom * k, 1, 4);
+                k = newZoom / _zoom;
+                var dx = center.X - _viewSize.Width / 2;
+                var dy = center.Y - _viewSize.Height / 2;
+                _panX = dx - (dx - _panX) / k;
+                _panY = dy - (dy - _panY) / k;
+                _zoom = newZoom;
+                ApplyLayout();
+            }
+            _pinchDistance = distance;
+            _pinchCenter = center;
+            return;
+        }
+
+        if (_guest is null || !_pressed) return;
+        var p = e.GetPosition(ScreenImage);
+        var ddx = p.X - _pressPoint.X;
+        var ddy = p.Y - _pressPoint.Y;
+        if (Math.Sqrt(ddx * ddx + ddy * ddy) > 12) _moved = true;
+
+        if (_trackpad)
+        {
+            var delta = p - _lastTouch;
+            _lastTouch = p;
+            if (ScreenImage.Width <= 0 || ScreenImage.Height <= 0) return;
+            _cursorX = Math.Clamp(_cursorX + delta.X / ScreenImage.Width, 0, 1);
+            _cursorY = Math.Clamp(_cursorY + delta.Y / ScreenImage.Height, 0, 1);
+            await _guest.SendMove(_cursorX, _cursorY);
+        }
+        else if (Map(p) is { } mapped)
+        {
+            var (x, y) = mapped;
+            _cursorX = x;
+            _cursorY = y;
+            await _guest.SendMove(x, y);
+        }
+    }
+
+    private async void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _pointers.Remove(e.Pointer.Id);
+        if (_pointers.Count < 2) _pinchDistance = -1;
+        if (_guest is null) return;
+
+        if (_pointers.Count == 0 && _pressed)
+        {
+            _pressed = false;
+            if (_trackpad)
+            {
+                if (_moved) return;
+                var held = DateTime.Now - _pressTime > TimeSpan.FromMilliseconds(600);
+                var button = held ? "right" : "left";
+                await _guest.SendButton(button, true, _cursorX, _cursorY);
+                await _guest.SendButton(button, false, _cursorX, _cursorY);
+                return;
+            }
+
+            var point = _moved ? e.GetPosition(ScreenImage) : _pressPoint;
+            if (Map(point) is not { } released) return;
+            var (rx, ry) = released;
+            await _guest.SendButton("left", false, rx, ry);
+        }
+    }
+
+    private async void OnWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (_guest is null) return;
+        if (e.KeyModifiers == KeyModifiers.None)
+        {
+            await _guest.SendWheel(e.Delta.Y > 0 ? 120 : -120);
+        }
+    }
+}

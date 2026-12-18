@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+using Android.App;
+using Avalonia.Threading;
+using MiDesk;
+using MiDesk.Services;
+
+namespace MiDesk.Droid;
+
+/// <summary>Solicitud de conexión entrante que el usuario debe aceptar en el móvil.</summary>
+public sealed class AndroidIncomingRequest
+{
+    public string RemoteId { get; init; } = "";
+    public string RemoteAlias { get; init; } = "";
+    public string Label { get; init; } = "";
+    public TaskCompletionSource<bool> Decision { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
+
+/// <summary>
+/// Lado host para Android: acepta invitados por el relay, envía la captura de
+/// MediaProjection e inyecta la entrada con el servicio de accesibilidad.
+/// Mismo protocolo en el cable que RemoteHost (Windows).
+/// </summary>
+public sealed class AndroidHost
+{
+    private readonly AppConfig _config;
+
+    public event Action<AndroidIncomingRequest>? Incoming;
+    public event Action<string>? ChatReceived;
+    public event Action<string>? ClipboardReceived;
+
+    /// <summary>Envía un mensaje de chat al invitado durante la sesión (null si no hay).</summary>
+    public Func<string, Task>? SendChatAsync { get; private set; }
+
+    public AndroidHost(AppConfig config) => _config = config;
+
+    public async Task HandleStreamAsync(Stream stream, string label, CancellationToken outer = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        var sendLock = new SemaphoreSlim(1, 1);
+        Channel<(byte[] Jpeg, int Width, int Height)>? frames = null;
+        Action<byte[], int, int>? onFrame = null;
+        try
+        {
+            using (var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
+            {
+                tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
+                stream = await SecureTransport.ServerAsync(stream, tlsCts.Token);
+            }
+            cts.CancelAfter(TimeSpan.FromSeconds(150));
+
+            var hello = await Protocol.ReceiveAsync(stream, maxJson: 16 * 1024, maxBinary: 0, ct: cts.Token);
+            if (hello.Type != "hello")
+            {
+                await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "protocolo" }, ct: cts.Token);
+                return;
+            }
+            var hi = hello.Get<HelloInfo>() ?? new HelloInfo();
+
+            await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
+            {
+                Salt = _config.PasswordSalt,
+                NeedPassword = IdentityService.HasPassword(_config),
+                NeedTwoFactor = false
+            }, ct: cts.Token);
+
+            var auth = await Protocol.ReceiveAsync(stream, maxJson: 8 * 1024, maxBinary: 0, ct: cts.Token);
+            var ah = auth.Get<AuthInfo>() ?? new AuthInfo();
+            if (IdentityService.HasPassword(_config))
+            {
+                bool ok;
+                try
+                {
+                    ok = CryptographicOperations.FixedTimeEquals(
+                        Convert.FromBase64String(ah.Hash),
+                        Convert.FromBase64String(_config.PasswordHash));
+                }
+                catch { ok = false; }
+                if (!ok)
+                {
+                    await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
+                    return;
+                }
+            }
+
+            var handler = Incoming;
+            if (handler is null)
+            {
+                await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "sin interfaz" }, ct: cts.Token);
+                return;
+            }
+            if (ScreenShareService.Current is null)
+            {
+                await Protocol.SendAsync(stream, "rejected",
+                    new RejectInfo { Reason = "el móvil no está compartiendo la pantalla" }, ct: cts.Token);
+                return;
+            }
+            var request = new AndroidIncomingRequest { RemoteId = hi.Id, RemoteAlias = hi.Alias, Label = label };
+            handler(request);
+            bool accept;
+            try { accept = await request.Decision.Task.WaitAsync(TimeSpan.FromSeconds(120), cts.Token); }
+            catch { accept = false; }
+            if (!accept)
+            {
+                await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "rechazado" }, ct: cts.Token);
+                return;
+            }
+
+            var perms = _config.DefaultPermissions.Clone();
+            // El tiempo límite era solo para el handshake; una vez aceptada, la sesión queda abierta.
+            cts.CancelAfter(Timeout.Infinite);
+            await Protocol.SendAsync(stream, "accepted", new AcceptedInfo
+            {
+                Permissions = perms,
+                Id = _config.Id,
+                Alias = _config.Alias,
+                Name = global::Android.OS.Build.Model ?? "Android"
+            }, ct: cts.Token);
+
+            var metrics = (MainActivity.Current?.Resources?.DisplayMetrics) ?? null;
+            var width = metrics?.WidthPixels ?? 1080;
+            var height = metrics?.HeightPixels ?? 2400;
+            await Protocol.SendAsync(stream, "monitors",
+                new List<MonitorDto> { new() { Index = 0, Name = "Pantalla", Width = width, Height = height } },
+                ct: cts.Token);
+
+            // Fotogramas de la proyección (se descartan si el envío va lento).
+            frames = Channel.CreateBounded<(byte[], int, int)>(
+                new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
+            var queue = frames;
+            onFrame = (jpeg, w, h) => queue.Writer.TryWrite((jpeg, w, h));
+            ScreenShareService.FrameReady += onFrame;
+
+            _ = Task.Run(async () =>
+            {
+                await foreach (var (jpeg, w, h) in frames.Reader.ReadAllAsync(cts.Token))
+                {
+                    try
+                    {
+                        await sendLock.WaitAsync(cts.Token);
+                        try
+                        {
+                            await Protocol.SendAsync(stream, "frame",
+                                new FrameInfo { Monitor = 0, Width = w, Height = h }, jpeg, cts.Token);
+                        }
+                        finally { sendLock.Release(); }
+                    }
+                    catch { break; }
+                }
+            }, cts.Token);
+
+            // Entrada y mensajes del invitado.
+            SendChatAsync = async text =>
+            {
+                await sendLock.WaitAsync(cts.Token);
+                try { await Protocol.SendAsync(stream, "chat", new ChatMsg { Text = text }, ct: cts.Token); }
+                finally { sendLock.Release(); }
+            };
+            while (!cts.IsCancellationRequested)
+            {
+                var msg = await Protocol.ReceiveAsync(stream, maxJson: 64 * 1024, maxBinary: 4 * 1024 * 1024, ct: cts.Token);
+                switch (msg.Type)
+                {
+                    case "input":
+                        if (msg.Get<InputEvent>() is { } input) ApplyInput(input, width, height);
+                        break;
+                    case "chat":
+                        if (msg.Get<ChatMsg>() is { } chat)
+                            Dispatcher.UIThread.Post(() => ChatReceived?.Invoke(chat.Text));
+                        break;
+                    case "clipboard":
+                        if (msg.Get<ChatMsg>() is { } clip)
+                        {
+                            SetClipboard(clip.Text);
+                            Dispatcher.UIThread.Post(() => ClipboardReceived?.Invoke(clip.Text));
+                        }
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Log.Write("Host Android: " + ex.Message);
+        }
+        finally
+        {
+            SendChatAsync = null;
+            if (onFrame is not null) ScreenShareService.FrameReady -= onFrame;
+            frames?.Writer.TryComplete();
+            sendLock.Dispose();
+        }
+    }
+
+    private double _downX, _downY;
+    private bool _isDown;
+
+    private void ApplyInput(InputEvent e, int width, int height)
+    {
+        var service = MiDeskAccessibilityService.Instance;
+        if (service is null) return;
+        var x = (float)Math.Round(Math.Clamp(e.X, 0, 1) * (width - 1));
+        var y = (float)Math.Round(Math.Clamp(e.Y, 0, 1) * (height - 1));
+        switch (e.Kind)
+        {
+            case "down":
+                _downX = x; _downY = y; _isDown = true;
+                break;
+            case "up":
+                if (_isDown && Math.Abs(x - _downX) + Math.Abs(y - _downY) > 20)
+                    service.Swipe((float)_downX, (float)_downY, x, y, 200);
+                else
+                    service.Tap(x, y);
+                _isDown = false;
+                break;
+            case "move":
+                if (_isDown) { /* el arrastre se resuelve al soltar */ }
+                break;
+            case "key":
+                service.PerformGlobalActionForKey(e.Vk);
+                break;
+        }
+    }
+
+    private void SetClipboard(string text)
+    {
+        try
+        {
+            var context = global::Android.App.Application.Context;
+            var manager = (global::Android.Content.ClipboardManager?)context.GetSystemService(global::Android.Content.Context.ClipboardService);
+            manager?.PrimaryClip = global::Android.Content.ClipData.NewPlainText("MiDesk", text);
+        }
+        catch { }
+    }
+}

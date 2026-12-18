@@ -1,0 +1,95 @@
+using Avalonia;
+using Avalonia.Android;
+
+namespace MiDesk.Droid;
+
+[Activity(
+    Label = "@string/app_name",
+    Theme = "@style/MyTheme.NoActionBar",
+    MainLauncher = true,
+    ConfigurationChanges = global::Android.Content.PM.ConfigChanges.Orientation
+        | global::Android.Content.PM.ConfigChanges.ScreenSize
+        | global::Android.Content.PM.ConfigChanges.UiMode)]
+public class MainActivity : AvaloniaMainActivity<App>
+{
+    public static MainActivity? Current { get; private set; }
+
+    /// <summary>Acción a ejecutar con el gesto Atrás (terminar la sesión remota).</summary>
+    public Action? BackRequested { get; set; }
+
+    public override void OnBackPressed()
+    {
+        if (BackRequested is { } action)
+        {
+            action();
+            return;
+        }
+        base.OnBackPressed();
+    }
+
+    /// <summary>Pide permiso de proyección de pantalla (diálogo del sistema).</summary>
+    public void RequestScreenShare()
+    {
+        var manager = (global::Android.Media.Projection.MediaProjectionManager)GetSystemService(MediaProjectionService)!;
+        StartActivityForResult(manager.CreateScreenCaptureIntent(), 1001);
+    }
+
+    public void StopScreenShare() =>
+        StopService(new global::Android.Content.Intent(this, typeof(ScreenShareService)));
+
+    public void OpenAccessibilitySettings() =>
+        StartActivity(new global::Android.Content.Intent(global::Android.Provider.Settings.ActionAccessibilitySettings));
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, global::Android.Content.Intent? data)
+    {
+        if (requestCode == 1001 && resultCode == Result.Ok && data is not null)
+        {
+            var intent = new global::Android.Content.Intent(this, typeof(ScreenShareService));
+            intent.PutExtra(ScreenShareService.ExtraResultCode, (int)resultCode);
+            intent.PutExtra(ScreenShareService.ExtraData, data);
+            if (global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.O)
+                StartForegroundService(intent);
+            else
+                StartService(intent);
+        }
+        base.OnActivityResult(requestCode, resultCode, data);
+    }
+
+    protected override void OnCreate(global::Android.OS.Bundle? savedInstanceState)
+    {
+        Current = this;
+        base.OnCreate(savedInstanceState);
+    }
+
+    protected override void OnDestroy()
+    {
+        if (ReferenceEquals(Current, this)) Current = null;
+        base.OnDestroy();
+    }
+
+    protected override AppBuilder CustomizeAppBuilder(AppBuilder builder) =>
+        base.CustomizeAppBuilder(builder).WithInterFont();
+
+    /// <summary>Oculta o restaura las barras de estado y navegación.</summary>
+    public void SetImmersive(bool on)
+    {
+        try
+        {
+            if (global::Android.OS.Build.VERSION.SdkInt < global::Android.OS.BuildVersionCodes.R) return;
+            var controller = Window!.InsetsController;
+            if (controller is null) return;
+            if (on)
+            {
+                controller.Hide(global::Android.Views.WindowInsets.Type.StatusBars()
+                    | global::Android.Views.WindowInsets.Type.NavigationBars());
+                controller.SystemBarsBehavior = 1; // BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            else
+            {
+                controller.Show(global::Android.Views.WindowInsets.Type.StatusBars()
+                    | global::Android.Views.WindowInsets.Type.NavigationBars());
+            }
+        }
+        catch (Exception ex) { global::Android.Util.Log.Error("MiDesk", "SetImmersive: " + ex); }
+    }
+}
