@@ -214,8 +214,23 @@ public sealed class AndroidHost
         var real = ScreenShareService.RealMetrics();
         width = real.WidthPixels;
         height = real.HeightPixels;
-        var x = (float)Math.Round(Math.Clamp(e.X, 0, 1) * (width - 1));
-        var y = (float)Math.Round(Math.Clamp(e.Y, 0, 1) * (height - 1));
+        // El fotograma mostrado puede ser de otra orientación (el espejo se congela
+        // mientras el móvil gira): se ajusta la rotación antes de escalar.
+        var nx = Math.Clamp(e.X, 0, 1);
+        var ny = Math.Clamp(e.Y, 0, 1);
+        if (ScreenShareService.FrameWidth > 0)
+        {
+            var delta = ((ScreenShareService.CurrentRotationDegrees() - ScreenShareService.FrameRotation) % 360 + 360) % 360;
+            (nx, ny) = delta switch
+            {
+                90 => (1 - ny, nx),
+                180 => (1 - nx, 1 - ny),
+                270 => (ny, 1 - nx),
+                _ => (nx, ny)
+            };
+        }
+        var x = (float)Math.Round(nx * (width - 1));
+        var y = (float)Math.Round(ny * (height - 1));
         global::Android.Util.Log.Info("MiDesk",
             $"input kind={e.Kind} norm=({e.X:F3},{e.Y:F3}) real={width}x{height} frame={ScreenShareService.FrameWidth}x{ScreenShareService.FrameHeight} -> ({x},{y})");
         switch (e.Kind)
@@ -226,7 +241,7 @@ public sealed class AndroidHost
             case "up":
                 if (_isDown && Math.Abs(x - _downX) + Math.Abs(y - _downY) > 20)
                     service.Swipe((float)_downX, (float)_downY, x, y, 200);
-                else
+                else if (!service.ClickAt((int)x, (int)y))
                     service.Tap(x, y);
                 _isDown = false;
                 break;

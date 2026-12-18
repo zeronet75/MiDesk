@@ -80,4 +80,38 @@ public class MiDeskAccessibilityService : AccessibilityService
         };
         if (action is { } a) PerformGlobalAction(a);
     }
+
+    /// <summary>
+    /// Hace clic sobre el elemento clicable que está en ese punto usando el árbol
+    /// de accesibilidad (ACTION_CLICK). Devuelve false si no hay ningún elemento.
+    /// </summary>
+    public bool ClickAt(int x, int y)
+    {
+        var root = RootInActiveWindow;
+        if (root is null) return false;
+        var node = FindClickable(root, x, y);
+        if (node is null) return false;
+        var ok = node.PerformAction(global::Android.Views.Accessibility.Action.Click);
+        global::Android.Util.Log.Info("MiDesk",
+            $"nodo ({x},{y}) clase={node.ClassName} clic={ok}");
+        return ok;
+    }
+
+    private static AccessibilityNodeInfo? FindClickable(AccessibilityNodeInfo node, int x, int y)
+    {
+        var rect = new Android.Graphics.Rect();
+        node.GetBoundsInScreen(rect);
+        if (!rect.Contains(x, y)) return null;
+
+        AccessibilityNodeInfo? deepest = null;
+        for (var i = 0; i < node.ChildCount; i++)
+        {
+            var child = node.GetChild(i);
+            if (child is null) continue;
+            deepest = FindClickable(child, x, y);
+            if (deepest is not null) break;
+        }
+        if (deepest is not null) return deepest;
+        return node.Clickable ? node : null;
+    }
 }

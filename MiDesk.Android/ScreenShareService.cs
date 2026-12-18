@@ -33,6 +33,9 @@ public class ScreenShareService : Service
     public static int FrameWidth { get; private set; }
     public static int FrameHeight { get; private set; }
 
+    /// <summary>Rotación (grados) del display cuando se capturó el fotograma.</summary>
+    public static int FrameRotation { get; private set; }
+
     private MediaProjection? _projection;
     private VirtualDisplay? _display;
     private ImageReader? _reader;
@@ -40,6 +43,19 @@ public class ScreenShareService : Service
     private int _height;
     private int _density;
     private global::Android.Hardware.Display.DisplayManager.IDisplayListener? _displayListener;
+
+    /// <summary>Rotación actual del display en grados (0/90/180/270).</summary>
+    public static int CurrentRotationDegrees()
+    {
+        try
+        {
+            var context = (global::Android.Content.Context?)Current ?? global::Android.App.Application.Context;
+            var dm = (global::Android.Hardware.Display.DisplayManager?)context.GetSystemService(global::Android.Content.Context.DisplayService);
+            var display = dm?.GetDisplay(global::Android.Views.Display.DefaultDisplay);
+            return display is null ? 0 : (int)display.Rotation * 90;
+        }
+        catch { return 0; }
+    }
 
     public override IBinder? OnBind(Intent? intent) => null;
 
@@ -127,9 +143,18 @@ public class ScreenShareService : Service
         try { _reader?.Close(); } catch { }
         _reader = ImageReader.NewInstance(_width, _height, (ImageFormatType)1 /* PixelFormat.Rgba8888 */, 2);
         _reader.SetOnImageAvailableListener(new ImageListener(this), null);
-        _display = _projection.CreateVirtualDisplay("MiDesk", _width, _height, density,
-            (DisplayFlags)16 /* AUTO_MIRROR */, _reader.Surface, null, null);
-        global::Android.Util.Log.Info("MiDesk", $"captura creada {_width}x{_height}");
+        try
+        {
+            _display = _projection.CreateVirtualDisplay("MiDesk", _width, _height, density,
+                (DisplayFlags)16 /* AUTO_MIRROR */, _reader.Surface, null, null);
+            global::Android.Util.Log.Info("MiDesk", $"captura creada {_width}x{_height}");
+        }
+        catch (Exception ex)
+        {
+            // La proyección pudo ser revocada: no tumbar la app.
+            global::Android.Util.Log.Warn("MiDesk", "captura: " + ex.Message);
+            _display = null;
+        }
     }
 
     public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
@@ -199,6 +224,7 @@ public class ScreenShareService : Service
                 using var jpeg = cropped.Encode(SKEncodedImageFormat.Jpeg, 55);
                 FrameWidth = cropped.Width;
                 FrameHeight = cropped.Height;
+                FrameRotation = CurrentRotationDegrees();
                 FrameReady?.Invoke(jpeg.ToArray(), cropped.Width, cropped.Height);
                 if (++_frames % 60 == 0)
                     global::Android.Util.Log.Info("MiDesk", $"captura: frames={_frames}");
