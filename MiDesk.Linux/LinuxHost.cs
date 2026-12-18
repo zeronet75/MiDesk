@@ -467,6 +467,8 @@ public sealed class LinuxHost : IAsyncDisposable
         var reverseListeners = new Dictionary<string, TcpListener>();
         Process? shell = null;
         var shellGate = new object();
+        TaskCompletionSource<long>? fileGetDecision = null;
+        var fileGetDecisionGate = new object();
 
         async Task PumpTunnelAsync(TcpClient target, string id)
         {
@@ -622,6 +624,18 @@ public sealed class LinuxHost : IAsyncDisposable
                         }
                         break;
                     }
+                    case "file_ok":
+                    {
+                        lock (fileGetDecisionGate) fileGetDecision?.TrySetResult(0);
+                        break;
+                    }
+                    case "file_resume":
+                    {
+                        var resume = env.Get<FileChunkDto>();
+                        lock (fileGetDecisionGate)
+                            fileGetDecision?.TrySetResult(Math.Max(0, resume?.Offset ?? 0));
+                        break;
+                    }
                     case "file_cancel":
                     {
                         incoming?.Abort(keepPartial: false);
@@ -677,32 +691,78 @@ public sealed class LinuxHost : IAsyncDisposable
                     {
                         var request = env.Get<FileRequestDto>();
                         if (request is null || !perms.FileManager || !File.Exists(request.Path)) break;
-                        try
+                        var requestPath = request.Path;
+                        // En segundo plano: la respuesta (file_ok/file_resume) llega por este
+                        // mismo bucle de recepción y no se puede esperar de forma síncrona.
+                        _ = Task.Run(async () =>
                         {
-                            var info = new FileInfo(request.Path);
-                            await SendAsync(stream, sendLock, "file_start", new FileStartDto
+                            var decision = new TaskCompletionSource<long>(
+                                TaskCreationOptions.RunContinuationsAsynchronously);
+                            lock (fileGetDecisionGate) fileGetDecision = decision;
+                            var started = false;
+                            try
                             {
-                                Name = info.Name,
-                                Size = info.Length
-                            }, ct: ct);
-                            await using var file = File.OpenRead(request.Path);
-                            var buffer = new byte[512 * 1024];
-                            long offset = 0;
-                            int read;
-                            while ((read = await file.ReadAsync(buffer, ct)) > 0)
-                            {
-                                var slice = new byte[read];
-                                Buffer.BlockCopy(buffer, 0, slice, 0, read);
-                                await SendAsync(stream, sendLock, "file_chunk",
-                                    new FileChunkDto { Offset = offset }, slice, ct);
-                                offset += read;
+                                var info = new FileInfo(requestPath);
+                                await SendAsync(stream, sendLock, "file_start", new FileStartDto
+                                {
+                                    Name = info.Name,
+                                    Size = info.Length,
+                                    ResumeKey = FileNames.ResumeKey(requestPath)
+                                }, ct: ct);
+                                started = true;
+                                long startOffset;
+                                try
+                                {
+                                    startOffset = await decision.Task.WaitAsync(
+                                        TimeSpan.FromMilliseconds(800), ct);
+                                }
+                                catch (TimeoutException)
+                                {
+                                    // Invitado antiguo que no responde: se empieza de cero.
+                                    startOffset = 0;
+                                }
+                                startOffset = Math.Clamp(startOffset, 0, info.Length);
+                                await using var file = File.OpenRead(requestPath);
+                                if (startOffset > 0) file.Seek(startOffset, SeekOrigin.Begin);
+                                var buffer = new byte[512 * 1024];
+                                long offset = startOffset;
+                                int read;
+                                while ((read = await file.ReadAsync(buffer, ct)) > 0)
+                                {
+                                    var slice = new byte[read];
+                                    Buffer.BlockCopy(buffer, 0, slice, 0, read);
+                                    await SendAsync(stream, sendLock, "file_chunk",
+                                        new FileChunkDto { Offset = offset }, slice, ct);
+                                    offset += read;
+                                }
+                                await SendAsync(stream, sendLock, "file_end", new { }, ct: ct);
                             }
-                            await SendAsync(stream, sendLock, "file_end", new { }, ct: ct);
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            Log.Write("Host Linux envío de archivo: " + ex.Message);
-                        }
+                            catch (OperationCanceledException)
+                            {
+                                if (started)
+                                {
+                                    try { await SendAsync(stream, sendLock, "file_cancel", new { }, ct: CancellationToken.None); } catch { }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Log.Write("Host Linux envío de archivo: " + ex.Message);
+                                try
+                                {
+                                    if (started)
+                                        await SendAsync(stream, sendLock, "file_cancel", new { }, ct: CancellationToken.None);
+                                }
+                                catch { }
+                            }
+                            finally
+                            {
+                                lock (fileGetDecisionGate)
+                                {
+                                    if (ReferenceEquals(fileGetDecision, decision))
+                                        fileGetDecision = null;
+                                }
+                            }
+                        }, CancellationToken.None);
                         break;
                     }
                     case "system_action":

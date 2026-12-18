@@ -105,7 +105,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     }
 
     private TcpClient? _tcp;
-    private FileStream? _incoming;
+    private IncomingFileTransfer? _incoming;
     private string? _incomingPath;
     private string _incomingName = "";
     private long _incomingTotal;
@@ -327,16 +327,21 @@ public sealed class RemoteGuest : IAsyncDisposable
                                 : ConfigStore.Config.DownloadDirectory;
                             Directory.CreateDirectory(directory);
 
-                            var stream = FileNames.OpenUnique(directory, start.Name, out var path);
-                            _incomingPath = path;
+                            var stream = IncomingFileTransfer.Begin(directory, start, out var offset);
+                            _incoming = stream;
+                            _incomingPath = stream.Path;
                             _incomingName = start.Name;
                             _incomingTotal = start.Size;
-                            _incomingTransferred = 0;
-                            _incoming = stream;
+                            _incomingTransferred = offset;
                             FileProgress?.Invoke(new FileProgressInfo
                             {
-                                Name = _incomingName, Incoming = true, Transferred = 0, Total = _incomingTotal
+                                Name = _incomingName, Incoming = true, Transferred = offset, Total = _incomingTotal
                             });
+                            // Con parte previa se indica el desplazamiento; si no, se acepta.
+                            if (offset > 0)
+                                await SendRawAsync("file_resume", new FileChunkDto { Offset = offset }, null);
+                            else
+                                await SendRawAsync("file_ok", new { }, null);
                         }
                         catch (Exception ex)
                         {
@@ -399,8 +404,7 @@ public sealed class RemoteGuest : IAsyncDisposable
                             }
                             try
                             {
-                                _incoming.Position = chunk.Offset;
-                                await _incoming.WriteAsync(env.Binary, ct);
+                                await _incoming.WriteAsync(env.Binary, chunk.Offset, ct);
                                 _incomingTransferred = chunk.Offset + length;
                                 FileProgress?.Invoke(new FileProgressInfo
                                 {
@@ -421,8 +425,8 @@ public sealed class RemoteGuest : IAsyncDisposable
                     }
                     case "file_end":
                     {
-                        if (_incoming is null) break;
-                        var path = _incomingPath;
+                        var incoming = _incoming;
+                        if (incoming is null) break;
                         var name = _incomingName;
                         var total = _incomingTotal;
                         if (_incomingTransferred != total)
@@ -432,10 +436,10 @@ public sealed class RemoteGuest : IAsyncDisposable
                             try { await SendRawAsync("file_cancel", new { }, null); } catch { }
                             break;
                         }
+                        string path;
                         try
                         {
-                            await _incoming.FlushAsync(ct);
-                            _incoming.Dispose();
+                            path = await incoming.CompleteAsync(ct);
                         }
                         catch (OperationCanceledException) { throw; }
                         catch (Exception ex)
@@ -489,15 +493,14 @@ public sealed class RemoteGuest : IAsyncDisposable
 
     private void DiscardIncoming()
     {
-        var stream = _incoming;
-        var path = _incomingPath;
+        var transfer = _incoming;
         _incoming = null;
         _incomingPath = null;
         _incomingName = "";
         _incomingTotal = 0;
         _incomingTransferred = 0;
-        try { stream?.Dispose(); } catch { }
-        try { if (path is not null && File.Exists(path)) File.Delete(path); } catch { }
+        // Una parte incompleta se conserva para poder reanudar la descarga.
+        transfer?.Abort(keepPartial: true);
     }
 
     private void AbortIncomingProgress(string? name, long total)

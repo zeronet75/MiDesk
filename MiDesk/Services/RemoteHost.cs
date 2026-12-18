@@ -604,6 +604,8 @@ public sealed class RemoteHost : IAsyncDisposable
             var incomingPrint = false;
             var fileSendGate = new SemaphoreSlim(1, 1);
             CancellationTokenSource? fileGetCts = null;
+            TaskCompletionSource<long>? fileGetDecision = null;
+            var fileGetDecisionGate = new object();
             const int maxFileChunk = 4 * 1024 * 1024;
 
             void ClearIncoming(bool deletePartial)
@@ -829,6 +831,18 @@ public sealed class RemoteHost : IAsyncDisposable
                             }
                             break;
                         }
+                        case "file_ok":
+                        {
+                            lock (fileGetDecisionGate) fileGetDecision?.TrySetResult(0);
+                            break;
+                        }
+                        case "file_resume":
+                        {
+                            var resume = env.Get<FileChunkDto>();
+                            lock (fileGetDecisionGate)
+                                fileGetDecision?.TrySetResult(Math.Max(0, resume?.Offset ?? 0));
+                            break;
+                        }
                         case "file_get":
                         {
                             var request = env.Get<FileRequestDto>();
@@ -860,6 +874,9 @@ public sealed class RemoteHost : IAsyncDisposable
                                 var token = getCts.Token;
                                 var started = false;
                                 var acquired = false;
+                                var decision = new TaskCompletionSource<long>(
+                                    TaskCreationOptions.RunContinuationsAsynchronously);
+                                lock (fileGetDecisionGate) fileGetDecision = decision;
                                 try
                                 {
                                     await fileSendGate.WaitAsync(token);
@@ -870,11 +887,25 @@ public sealed class RemoteHost : IAsyncDisposable
                                     await SendAsync("file_start", new FileStartDto
                                     {
                                         Name = info.Name,
-                                        Size = info.Length
+                                        Size = info.Length,
+                                        ResumeKey = FileNames.ResumeKey(requestPath)
                                     }, ct: token);
                                     started = true;
+                                    long startOffset;
+                                    try
+                                    {
+                                        startOffset = await decision.Task.WaitAsync(
+                                            TimeSpan.FromMilliseconds(800), token);
+                                    }
+                                    catch (TimeoutException)
+                                    {
+                                        // Invitado antiguo que no responde: se empieza de cero.
+                                        startOffset = 0;
+                                    }
+                                    startOffset = Math.Clamp(startOffset, 0, info.Length);
+                                    if (startOffset > 0) file.Seek(startOffset, SeekOrigin.Begin);
                                     var buffer = new byte[512 * 1024];
-                                    long offset = 0;
+                                    long offset = startOffset;
                                     int read;
                                     while ((read = await file.ReadAsync(buffer, token)) > 0)
                                     {
@@ -908,6 +939,11 @@ public sealed class RemoteHost : IAsyncDisposable
                                 }
                                 finally
                                 {
+                                    lock (fileGetDecisionGate)
+                                    {
+                                        if (ReferenceEquals(fileGetDecision, decision))
+                                            fileGetDecision = null;
+                                    }
                                     if (acquired) fileSendGate.Release();
                                     Interlocked.CompareExchange(ref fileGetCts, null, getCts);
                                     getCts.Dispose();
