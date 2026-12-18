@@ -134,10 +134,12 @@ public static class SecureTransport
         {
             if (certificate is null) return false;
             if ((errors & SslPolicyErrors.RemoteCertificateNotAvailable) != 0) return false;
-            if ((errors & SslPolicyErrors.RemoteCertificateNameMismatch) != 0) return false;
+            // No se rechaza por RemoteCertificateNameMismatch del proveedor: algunos
+            // (Android) exigen SAN y rechazarían el certificado autofirmado CN=MiDesk.
+            // El nombre se comprueba explícitamente justo debajo.
 
             // Ventana de validez explícita (no depender solo del proveedor).
-            if (certificate is not X509Certificate2 cert2) return false;
+            var cert2 = certificate as X509Certificate2 ?? new X509Certificate2(certificate);
             var now = DateTime.Now;
             if (now < cert2.NotBefore.ToLocalTime() || now > cert2.NotAfter.ToLocalTime())
                 return false;
