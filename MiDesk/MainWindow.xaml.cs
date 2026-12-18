@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Ellipse = System.Windows.Shapes.Ellipse;
 using MiDesk.Services;
 using MiDesk.Services.Recording;
@@ -25,6 +26,9 @@ public partial class MainWindow : Window
     private List<RecentSession> _recents = new();
     private readonly Dictionary<string, Ellipse> _presenceDots = new();
     private int _presenceGeneration;
+    private bool _presenceRefreshing;
+    private bool _presenceRefreshPending;
+    private readonly DispatcherTimer _presenceTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private ScreenRecorder? _screenRecorder;
     private bool _exiting;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
@@ -49,9 +53,15 @@ public partial class MainWindow : Window
         UpdateStatus();
 
         App.Host.Incoming += Host_Incoming;
+        App.Host.SessionClosed += OnHostSessionClosed;
         App.Relay.StatusChanged += OnRelayStatusChanged;
         App.Relay.InvitationReceived += OnInvitationReceived;
         App.Discovery.PeerSeen += OnPeerSeen;
+
+        // Presencia de «Sesiones recientes»: se sondea cada 30 s mientras la pestaña
+        // está a la vista y no hay sesión remota, y al volver a la ventana.
+        _presenceTimer.Tick += (_, _) => RefreshPresenceIfIdle();
+        Activated += (_, _) => OnPresenceContextChanged(refresh: true);
 
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
@@ -63,6 +73,9 @@ public partial class MainWindow : Window
             if (ConfigStore.Config.CheckUpdates) _ = CheckUpdatesAsync(false);
         };
     }
+
+    private void OnHostSessionClosed() =>
+        Dispatcher.BeginInvoke(new Action(() => OnPresenceContextChanged(refresh: true)));
 
     private void OnRelayStatusChanged() =>
         Dispatcher.BeginInvoke(new Action(() =>
@@ -492,35 +505,103 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Única puerta del sondeo de presencia: pestaña de recientes a la vista, ventana
+    /// visible, sin salir y sin sesión remota en curso.
+    /// </summary>
+    private bool CanRefreshPresence() =>
+        !_exiting && IsVisible && TabRecent?.IsChecked == true && !HasActiveRemoteSession();
+
+    /// <summary>
     /// Pregunta al relay si cada equipo de «Sesiones recientes» está conectado y
     /// colorea el indicador de su tarjeta (verde en línea, gris si no).
     /// </summary>
     private async Task RefreshPresenceAsync()
     {
-        var generation = ++_presenceGeneration;
-        var ids = _recents.Select(r => r.Id).Where(id => id.Length > 0).Distinct().ToList();
-        foreach (var id in ids)
+        if (!CanRefreshPresence()) return;
+        if (_presenceRefreshing)
         {
-            bool? online = null;
-            try
-            {
-                online = await App.Relay.IsOnlineAsync(id, CancellationToken.None);
-            }
-            catch
-            {
-                // sin relay disponible: queda como desconocido
-            }
-            if (generation != _presenceGeneration || _exiting) return;
-            if (!_presenceDots.TryGetValue(id, out var dot)) continue;
-            var (color, tip) = online switch
-            {
-                true => (Color.FromRgb(0x2E, 0xCC, 0x71), LocalizationService.T("En línea")),
-                false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
-                _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
-            };
-            dot.Fill = new SolidColorBrush(color);
-            dot.ToolTip = tip;
+            // Ya hay un sondeo en vuelo: se encola uno nuevo en vez de acumular consultas.
+            _presenceRefreshPending = true;
+            return;
         }
+
+        _presenceRefreshing = true;
+        try
+        {
+            do
+            {
+                _presenceRefreshPending = false;
+                var generation = ++_presenceGeneration;
+                var ids = _recents.Select(r => r.Id).Where(id => id.Length > 0).Distinct().ToList();
+                foreach (var id in ids)
+                {
+                    bool? online = null;
+                    try
+                    {
+                        online = await App.Relay.IsOnlineAsync(id, CancellationToken.None);
+                    }
+                    catch
+                    {
+                        // sin relay disponible: queda como desconocido
+                    }
+                    if (generation != _presenceGeneration || _exiting) return;
+                    if (!_presenceDots.TryGetValue(id, out var dot)) continue;
+                    var (color, tip) = online switch
+                    {
+                        true => (Color.FromRgb(0x2E, 0xCC, 0x71), LocalizationService.T("En línea")),
+                        false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
+                        _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
+                    };
+                    dot.Fill = new SolidColorBrush(color);
+                    dot.ToolTip = tip;
+                }
+            }
+            while (_presenceRefreshPending && CanRefreshPresence());
+        }
+        finally
+        {
+            _presenceRefreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// Reevalúa si el sondeo de presencia debe estar activo y, si procede, arranca
+    /// el temporizador y (opcionalmente) refresca al momento.
+    /// </summary>
+    private void OnPresenceContextChanged(bool refresh)
+    {
+        if (!CanRefreshPresence())
+        {
+            _presenceTimer.Stop();
+            return;
+        }
+        _presenceTimer.Start();
+        if (refresh) _ = RefreshPresenceAsync();
+    }
+
+    private void RefreshPresenceIfIdle()
+    {
+        if (!CanRefreshPresence())
+        {
+            _presenceTimer.Stop();
+            return;
+        }
+        _ = RefreshPresenceAsync();
+    }
+
+    /// <summary>
+    /// Sesión remota abierta. La entrante se detecta con <c>App.Host.ActiveSession</c>
+    /// (se fija al aceptar y se limpia al cerrar); la saliente, con su SessionWindow,
+    /// que solo existe mientras la sesión está abierta. No se usa
+    /// <c>IncomingWindow.IsAccepted</c> porque no vuelve a false al terminar.
+    /// </summary>
+    private static bool HasActiveRemoteSession()
+    {
+        if (App.Host.ActiveSession is not null) return true;
+        if (Application.Current is null) return false;
+        foreach (Window window in Application.Current.Windows)
+            if (window is SessionWindow) return true;
+        return false;
     }
 
     private Border RecentCard(RecentSession r)
@@ -873,6 +954,9 @@ public partial class MainWindow : Window
         DiscoveredPanel.Visibility = tag == "discovered" ? Visibility.Visible : Visibility.Collapsed;
         InvitationsPanel.Visibility = tag == "invitations" ? Visibility.Visible : Visibility.Collapsed;
         if (tag == "discovered") _ = RefreshDiscoveredAsync();
+
+        if (tag == "recents") OnPresenceContextChanged(refresh: true);
+        else _presenceTimer.Stop();
     }
 
     /// <summary>Pregunta a la red quién está disponible y repinta la lista de Descubierto.</summary>
@@ -957,7 +1041,11 @@ public partial class MainWindow : Window
             LoadRecents();
             var win = new SessionWindow(guest, address.Trim(), guest.HostName);
             win.ReconnectRequested += target => _ = ReconnectAsync(target);
+            win.Closed += (_, _) =>
+                Dispatcher.BeginInvoke(new Action(() => OnPresenceContextChanged(refresh: true)));
             win.Show();
+            // Con la sesión abierta no se sondea la presencia: se para el temporizador.
+            OnPresenceContextChanged(refresh: false);
             onConnected?.Invoke(win);
             return true;
         }
@@ -1276,6 +1364,9 @@ public partial class MainWindow : Window
 
             var w = new IncomingWindow(req);
             if (IsVisible) w.Owner = this;
+            // Al cerrarse (sesión terminada) se puede reanudar el sondeo de presencia.
+            w.Closed += (_, _) =>
+                Dispatcher.BeginInvoke(new Action(() => OnPresenceContextChanged(refresh: true)));
             w.Show();
         });
     }
@@ -1393,8 +1484,10 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _presenceTimer.Stop();
         if (ReferenceEquals(Instance, this)) Instance = null;
         App.Host.Incoming -= Host_Incoming;
+        App.Host.SessionClosed -= OnHostSessionClosed;
         App.Relay.StatusChanged -= OnRelayStatusChanged;
         App.Relay.InvitationReceived -= OnInvitationReceived;
         App.Discovery.PeerSeen -= OnPeerSeen;
@@ -1528,6 +1621,7 @@ public partial class MainWindow : Window
     public void ExitApplication()
     {
         _exiting = true;
+        _presenceTimer.Stop();
         Application.Current.Shutdown();
     }
 
@@ -1552,6 +1646,7 @@ public partial class MainWindow : Window
         if (!_exiting)
         {
             e.Cancel = true;
+            _presenceTimer.Stop();
             Hide();
             App.Tray?.ShowBalloon("MiDesk sigue en segundo plano",
                 "Use el icono de la bandeja para volver a abrir MiDesk.");
