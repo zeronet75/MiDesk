@@ -214,6 +214,7 @@ public sealed class MainWindow : Window
         tools.Children.Add(ToolButton("Invitar", () => _ = InviteAsync(), 8));
         tools.Children.Add(ToolButton("Acciones", OpenActions, 8));
         tools.Children.Add(ToolButton("Manual", OpenManual, 8));
+        tools.Children.Add(ToolButton("Actualizar", () => _ = CheckForUpdatesAsync(), 8));
         _qualityBox = new ComboBox { Width = 200, Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
         _qualityBox.Items.Add("Rápida (40 %, 20 fps)");
         _qualityBox.Items.Add("Equilibrado (60 %, 15 fps)");
@@ -541,7 +542,6 @@ public sealed class MainWindow : Window
     }
 
     // ---------- Sesiones recientes ----------
-
     private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
 
     /// <summary>
@@ -1393,6 +1393,41 @@ public sealed class MainWindow : Window
         }
         _bitmap?.Dispose();
         _bitmap = null;
+    }
+
+    /// <summary>
+    /// Busca una versión nueva y, si existe, descarga e instala el paquete .deb
+    /// (el escritorio pide la contraseña del administrador).
+    /// </summary>
+    private async Task CheckForUpdatesAsync()
+    {
+        SetStatus("Buscando actualizaciones…");
+        var release = await LinuxUpdateCheck.LatestReleaseAsync();
+        var latest = LinuxUpdateCheck.ParseVersion(release?.Tag);
+        var current = LinuxUpdateCheck.CurrentVersion;
+        if (release is null || latest is null || current is null || latest <= current)
+        {
+            SetStatus("Ya tienes la última versión de MiDesk Linux (" + current + ").");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(release.DebUrl))
+        {
+            SetStatus("Hay una versión nueva (" + release.Tag + ") pero el release no incluye el paquete .deb.");
+            return;
+        }
+
+        var confirm = new ConfirmDialog("MiDesk",
+            $"Hay una versión nueva ({release.Tag}). ¿Descargar e instalar ahora?");
+        if (!await confirm.ShowDialog<bool>(this)) return;
+
+        SetStatus("Descargando " + release.Tag + "…");
+        var deb = await LinuxUpdateCheck.DownloadDebAsync(release);
+        if (deb is null)
+        {
+            SetStatus("No se pudo descargar la actualización.");
+            return;
+        }
+        SetStatus(LinuxUpdateCheck.InstallDeb(deb));
     }
 
     /// <summary>Abre el manual de uso (mismo HTML que la versión de Windows).</summary>
