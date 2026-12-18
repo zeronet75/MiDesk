@@ -90,6 +90,11 @@ public sealed class FileStartDto
     public long Size { get; set; }
     public bool Clipboard { get; set; }
     public bool Print { get; set; }
+    /// <summary>
+    /// Clave estable del contenido (nombre, tamaño y primeros 64 KiB) para reanudar
+    /// una transferencia cortada. Vacía en clientes antiguos: se transfiere desde cero.
+    /// </summary>
+    public string ResumeKey { get; set; } = "";
 }
 public sealed class FileChunkDto { public long Offset { get; set; } }
 public sealed class FileRequestDto { public string Path { get; set; } = ""; }

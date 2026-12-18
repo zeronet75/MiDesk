@@ -597,9 +597,7 @@ public sealed class RemoteHost : IAsyncDisposable
                 }
             }
 
-            FileStream? incoming = null;
-            string? incomingName = null;
-            string? incomingPath = null;
+            IncomingFileTransfer? incoming = null;
             long incomingTotal = 0;
             long incomingTransferred = 0;
             var incomingClipboard = false;
@@ -610,15 +608,9 @@ public sealed class RemoteHost : IAsyncDisposable
 
             void ClearIncoming(bool deletePartial)
             {
-                var path = incomingPath;
-                try { incoming?.Dispose(); } catch { }
+                var transfer = incoming;
                 incoming = null;
-                if (deletePartial && path is not null)
-                {
-                    try { if (File.Exists(path)) File.Delete(path); } catch { }
-                }
-                incomingName = null;
-                incomingPath = null;
+                if (transfer is not null) transfer.Abort(keepPartial: !deletePartial);
                 incomingTotal = 0;
                 incomingTransferred = 0;
                 incomingClipboard = false;
@@ -690,7 +682,7 @@ public sealed class RemoteHost : IAsyncDisposable
                         {
                             var start = env.Get<FileStartDto>();
                             if (start is null) break;
-                            ClearIncoming(true);
+                            ClearIncoming(false);
                             if (!perms.FileManager)
                             {
                                 await SendAsync("file_error",
@@ -706,15 +698,17 @@ public sealed class RemoteHost : IAsyncDisposable
                                         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                                         "Downloads", "MiDesk")
                                     : _config.DownloadDirectory;
-                                Directory.CreateDirectory(dir);
-                                var incomingStream = FileNames.OpenUnique(dir, start.Name, out var path);
-                                incoming = incomingStream;
-                                incomingPath = path;
-                                incomingName = Path.GetFileName(path);
+                                var transfer = IncomingFileTransfer.Begin(dir, start, out var offset);
+                                incoming = transfer;
                                 incomingTotal = start.Size;
-                                incomingTransferred = 0;
+                                incomingTransferred = offset;
                                 incomingClipboard = start.Clipboard;
                                 incomingPrint = start.Print;
+                                // Con parte previa se indica el desplazamiento; si no, se acepta.
+                                if (offset > 0)
+                                    await SendAsync("file_resume", new FileChunkDto { Offset = offset });
+                                else
+                                    await SendAsync("file_ok", new { });
                             }
                             catch (Exception ex)
                             {
@@ -731,8 +725,8 @@ public sealed class RemoteHost : IAsyncDisposable
                         }
                         case "file_chunk":
                         {
-                            if (incoming is null || env.Binary is not { Length: > 0 }) break;
                             var activeFile = incoming;
+                            if (activeFile is null || env.Binary is not { Length: > 0 }) break;
                             var chunkInfo = env.Get<FileChunkDto>();
                             if (chunkInfo is null) break;
                             var length = env.Binary.Length;
@@ -753,15 +747,14 @@ public sealed class RemoteHost : IAsyncDisposable
                             }
                             try
                             {
-                                activeFile.Position = chunkInfo.Offset;
-                                await activeFile.WriteAsync(env.Binary, sessionCts.Token);
-                                incomingTransferred += length;
+                                await activeFile.WriteAsync(env.Binary, chunkInfo.Offset, sessionCts.Token);
+                                incomingTransferred = chunkInfo.Offset + length;
                             }
                             catch (OperationCanceledException) { throw; }
                             catch (Exception ex)
                             {
                                 Log.Write("Archivo entrante: " + ex.Message);
-                                ClearIncoming(true);
+                                ClearIncoming(false);
                                 try
                                 {
                                     await SendAsync("file_error",
@@ -779,17 +772,12 @@ public sealed class RemoteHost : IAsyncDisposable
                         }
                         case "file_end":
                         {
-                            if (incoming is null) break;
                             var activeIncoming = incoming;
-                            var path = incomingPath ?? Path.Combine(
-                                string.IsNullOrWhiteSpace(_config.DownloadDirectory)
-                                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MiDesk")
-                                    : _config.DownloadDirectory,
-                                incomingName ?? "archivo");
+                            if (activeIncoming is null) break;
                             if (incomingTransferred != incomingTotal)
                             {
                                 Log.Write("Archivo entrante: tamaño incompleto.");
-                                ClearIncoming(true);
+                                ClearIncoming(false);
                                 try
                                 {
                                     await SendAsync("file_error",
@@ -798,16 +786,16 @@ public sealed class RemoteHost : IAsyncDisposable
                                 catch { }
                                 break;
                             }
+                            string path;
                             try
                             {
-                                await activeIncoming.FlushAsync(sessionCts.Token);
-                                activeIncoming.Dispose();
+                                path = await activeIncoming.CompleteAsync(sessionCts.Token);
                             }
                             catch (OperationCanceledException) { throw; }
                             catch (Exception ex)
                             {
                                 Log.Write("Archivo entrante: " + ex.Message);
-                                ClearIncoming(true);
+                                ClearIncoming(false);
                                 try
                                 {
                                     await SendAsync("file_error",
@@ -819,8 +807,6 @@ public sealed class RemoteHost : IAsyncDisposable
                             var clipboard = incomingClipboard;
                             var print = incomingPrint;
                             incoming = null;
-                            incomingPath = null;
-                            incomingName = null;
                             incomingTotal = 0;
                             incomingTransferred = 0;
                             incomingClipboard = false;
@@ -1288,7 +1274,7 @@ public sealed class RemoteHost : IAsyncDisposable
                 sessionCts.Cancel();
                 try { fileGetCts?.Cancel(); } catch { }
                 try { await capture; } catch { }
-                ClearIncoming(true);
+                ClearIncoming(false);
                 try { audio?.Dispose(); } catch { }
                 try { micPlayer?.Dispose(); } catch { }
                 micPlayer = null;

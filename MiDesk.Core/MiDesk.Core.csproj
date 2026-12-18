@@ -18,9 +18,9 @@
     <Compile Include="..\MiDesk\ProtocolModels.cs" Link="ProtocolModels.cs" />
     <Compile Include="..\MiDesk\Services\ConfigStore.cs" Link="ConfigStore.cs" />
     <Compile Include="..\MiDesk\Services\FileNames.cs" Link="FileNames.cs" />
+    <Compile Include="..\MiDesk\Services\IncomingFileTransfer.cs" Link="IncomingFileTransfer.cs" />
     <Compile Include="..\MiDesk\Services\DiscoveryService.cs" Link="DiscoveryService.cs" />
-    <Compile Include="..\MiDesk\Services\IdentityService.cs" Link="IdentityService.cs" />
-    <Compile Include="..\MiDesk\Services\KnownHosts.cs" Link="KnownHosts.cs" />
+    <Compile Include="..\MiDesk\Services\IdentityService.cs" Link="IdentityService.cs" />    <Compile Include="..\MiDesk\Services\KnownHosts.cs" Link="KnownHosts.cs" />
     <Compile Include="..\MiDesk\Services\Log.cs" Link="Log.cs" />
     <Compile Include="..\MiDesk\Services\NewsService.cs" Link="NewsService.cs" />
     <Compile Include="..\MiDesk\Services\NtlmClient.cs" Link="NtlmClient.cs" />

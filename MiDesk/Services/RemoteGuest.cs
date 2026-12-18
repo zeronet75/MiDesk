@@ -114,11 +114,11 @@ public sealed class RemoteGuest : IAsyncDisposable
     private CancellationTokenSource? _activeFileCts;
     private Task? _receiveTask;
     private readonly object _decisionGate = new();
-    private TaskCompletionSource<bool>? _fileStartDecision;
+    private TaskCompletionSource<long>? _fileStartDecision;
     private volatile bool _hostRejectedFile;
     private const int MaxFileChunkBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan FileStartDecisionTimeout = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan FileStartDecisionTimeout = TimeSpan.FromMilliseconds(800);
 
     /// <summary>Cancela la transferencia de archivo saliente en curso.</summary>
     public void CancelFileTransfer()
@@ -350,7 +350,16 @@ public sealed class RemoteGuest : IAsyncDisposable
                     {
                         lock (_decisionGate)
                         {
-                            _fileStartDecision?.TrySetResult(true);
+                            _fileStartDecision?.TrySetResult(0);
+                        }
+                        break;
+                    }
+                    case "file_resume":
+                    {
+                        var resume = env.Get<FileChunkDto>();
+                        lock (_decisionGate)
+                        {
+                            _fileStartDecision?.TrySetResult(Math.Max(0, resume?.Offset ?? 0));
                         }
                         break;
                     }
@@ -366,7 +375,7 @@ public sealed class RemoteGuest : IAsyncDisposable
                             var total = _incomingTotal;
                             AbortIncomingProgress(name, total);
                         }
-                        lock (_decisionGate) _fileStartDecision?.TrySetResult(false);
+                        lock (_decisionGate) _fileStartDecision?.TrySetResult(-1);
                         try { _activeFileCts?.Cancel(); } catch { }
                         break;
                     }
@@ -459,7 +468,7 @@ public sealed class RemoteGuest : IAsyncDisposable
                         else
                         {
                             _hostRejectedFile = true;
-                            lock (_decisionGate) _fileStartDecision?.TrySetResult(false);
+                            lock (_decisionGate) _fileStartDecision?.TrySetResult(-1);
                             try { _activeFileCts?.Cancel(); } catch { }
                         }
                         break;
@@ -652,7 +661,7 @@ public sealed class RemoteGuest : IAsyncDisposable
         using var fileCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _activeFileCts = fileCts;
         _hostRejectedFile = false;
-        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decision = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_decisionGate) _fileStartDecision = decision;
         var token = fileCts.Token;
         try
@@ -663,25 +672,21 @@ public sealed class RemoteGuest : IAsyncDisposable
                 Name = info.Name,
                 Size = info.Length,
                 Clipboard = clipboard,
-                Print = print
+                Print = print,
+                ResumeKey = FileNames.ResumeKey(path)
             }, null, token);
 
-            FileProgress?.Invoke(new FileProgressInfo
-            {
-                Name = info.Name, Incoming = false, Transferred = 0, Total = info.Length
-            });
-
-            bool accepted;
+            long startOffset;
             try
             {
-                accepted = await decision.Task.WaitAsync(FileStartDecisionTimeout, token);
+                startOffset = await decision.Task.WaitAsync(FileStartDecisionTimeout, token);
             }
             catch (TimeoutException)
             {
                 // Host antiguo que no responde al inicio: se mantiene la compatibilidad.
-                accepted = true;
+                startOffset = 0;
             }
-            if (!accepted)
+            if (startOffset < 0)
             {
                 FileProgress?.Invoke(new FileProgressInfo
                 {
@@ -689,11 +694,18 @@ public sealed class RemoteGuest : IAsyncDisposable
                 });
                 return;
             }
+            startOffset = Math.Min(startOffset, info.Length);
+
+            FileProgress?.Invoke(new FileProgressInfo
+            {
+                Name = info.Name, Incoming = false, Transferred = startOffset, Total = info.Length
+            });
 
             const int chunk = 512 * 1024;
             var buffer = new byte[chunk];
-            long offset = 0;
+            long offset = startOffset;
             await using var fs = File.OpenRead(path);
+            if (startOffset > 0) fs.Seek(startOffset, SeekOrigin.Begin);
             while (true)
             {
                 token.ThrowIfCancellationRequested();

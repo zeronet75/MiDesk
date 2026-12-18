@@ -89,4 +89,29 @@ public static class FileNames
         var stream = OpenUnique(directory, fileName, out var path);
         return (path, stream);
     }
+
+    /// <summary>
+    /// Clave estable del contenido de un archivo para reanudar transferencias:
+    /// nombre, tamaño y hash de los primeros 64 KiB (16 caracteres hex).
+    /// </summary>
+    public static string ResumeKey(string path)
+    {
+        var info = new FileInfo(path);
+        using var file = File.OpenRead(path);
+        var head = new byte[(int)Math.Min(64 * 1024, info.Length)];
+        var read = file.Read(head, 0, head.Length);
+        var prefix = Encoding.UTF8.GetBytes(info.Name + "|" + info.Length + "|");
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        sha.TransformBlock(prefix, 0, prefix.Length, null, 0);
+        sha.TransformFinalBlock(head, 0, read);
+        return Convert.ToHexString(sha.Hash!).Substring(0, 16);
+    }
+
+    /// <summary>Ruta estable del fichero parcial de una transferencia reanudable.</summary>
+    public static string PartPath(string directory, string? fileName, long size, string resumeKey)
+    {
+        var name = string.IsNullOrWhiteSpace(fileName) ? "archivo" : Path.GetFileName(fileName);
+        var key = new string((resumeKey ?? "").Where(char.IsLetterOrDigit).ToArray());
+        return Path.Combine(directory, $".{name}.{size}.{key}.midesk-part");
+    }
 }

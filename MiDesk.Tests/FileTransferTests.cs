@@ -229,6 +229,78 @@ public sealed class FileTransferTests
         }
     }
 
+    [Fact]
+    public async Task Send_File_Resumes_From_Partial()
+    {
+        var cfg = ConfigStore.Config;
+        var port = FreePort();
+        var downloadDirectory = Path.Combine(Path.GetTempPath(), "midesk-resume-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(downloadDirectory);
+        var source = Path.Combine(Path.GetTempPath(), $"midesk-resume-src-{Guid.NewGuid():N}.bin");
+        var content = new byte[300 * 1024];
+        new Random(42).NextBytes(content);
+        await File.WriteAllBytesAsync(source, content);
+
+        var saved = (cfg.ListenPort, cfg.Unattended, cfg.AccessMode,
+            cfg.PasswordHash, cfg.PasswordSalt, cfg.DownloadDirectory);
+        var savedPermissions = cfg.DefaultPermissions;
+
+        try
+        {
+            cfg.ListenPort = port;
+            cfg.Unattended = true;
+            cfg.AccessMode = "always";
+            cfg.DownloadDirectory = downloadDirectory;
+            cfg.DefaultPermissions = new Permissions { FileManager = true };
+            IdentityService.SetPassword(cfg, "test1234");
+
+            // Parte previa: la primera mitad ya estaba recibida.
+            var half = content.Length / 2;
+            var partPath = FileNames.PartPath(downloadDirectory, Path.GetFileName(source),
+                content.Length, FileNames.ResumeKey(source));
+            await File.WriteAllBytesAsync(partPath, content[..half]);
+
+            await using var host = new RemoteHost(cfg);
+            host.Start();
+            await Task.Delay(300);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await using var guest = await RemoteGuest.ConnectDirectAsync(
+                "127.0.0.1", port, SecureTransport.LocalFingerprint,
+                () => Task.FromResult<string?>("test1234"), null, cts.Token);
+
+            var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.FilesReceived += (path, _) => received.TrySetResult(path);
+            var offsets = new List<long>();
+            guest.FileProgress += info =>
+            {
+                if (!info.Incoming && !info.Done && !info.Cancelled)
+                    lock (offsets) offsets.Add(info.Transferred);
+            };
+
+            await guest.SendFile(source);
+            var finalPath = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+
+            Assert.Equal(content, await File.ReadAllBytesAsync(finalPath, cts.Token));
+            Assert.False(File.Exists(partPath));
+            lock (offsets) Assert.Contains(half, offsets);
+            await guest.Bye();
+        }
+        finally
+        {
+            cfg.ListenPort = saved.ListenPort;
+            cfg.Unattended = saved.Unattended;
+            cfg.AccessMode = saved.AccessMode;
+            cfg.PasswordHash = saved.PasswordHash;
+            cfg.PasswordSalt = saved.PasswordSalt;
+            cfg.DownloadDirectory = saved.DownloadDirectory;
+            cfg.DefaultPermissions = savedPermissions;
+
+            try { File.Delete(source); } catch { }
+            try { Directory.Delete(downloadDirectory, true); } catch { }
+        }
+    }
+
     private static int FreePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);

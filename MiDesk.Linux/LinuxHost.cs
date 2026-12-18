@@ -458,8 +458,9 @@ public sealed class LinuxHost : IAsyncDisposable
     private async Task ReceiveLoopAsync(Stream stream, SemaphoreSlim sendLock,
         MonitorDto monitor, Permissions perms, CancellationToken ct)
     {
-        FileStream? incoming = null;
-        string? incomingPath = null;
+        IncomingFileTransfer? incoming = null;
+        long incomingTotal = 0;
+        long incomingTransferred = 0;
         LinuxAudioPlayback? micPlayer = null;
         LinuxAudioCapture? audioCapture = null;
         var tunnels = new ConcurrentDictionary<string, TcpClient>();
@@ -584,24 +585,49 @@ public sealed class LinuxHost : IAsyncDisposable
                     {
                         var start = env.Get<FileStartDto>();
                         if (start is null) break;
+                        incoming?.Abort(keepPartial: false);
+                        incoming = null;
+                        if (!perms.FileManager)
+                        {
+                            await SendAsync(stream, sendLock, "file_error",
+                                new RejectInfo { Reason = "permiso de archivos no concedido" }, ct: ct);
+                            break;
+                        }
                         var dir = string.IsNullOrWhiteSpace(_config.DownloadDirectory)
                             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MiDesk")
                             : _config.DownloadDirectory;
-                        Directory.CreateDirectory(dir);
-                        incoming?.Dispose();
-                        incomingPath = FileNames.UniquePath(dir, start.Name);
-                        incoming = new FileStream(incomingPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                        try
+                        {
+                            var transfer = IncomingFileTransfer.Begin(dir, start, out var offset);
+                            incoming = transfer;
+                            incomingTotal = start.Size;
+                            incomingTransferred = offset;
+                            // Con parte previa se indica el desplazamiento; si no, se acepta.
+                            if (offset > 0)
+                                await SendAsync(stream, sendLock, "file_resume",
+                                    new FileChunkDto { Offset = offset }, ct: ct);
+                            else
+                                await SendAsync(stream, sendLock, "file_ok", new { }, ct: ct);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Write("Host Linux archivo entrante: " + ex.Message);
+                            incoming = null;
+                            try
+                            {
+                                await SendAsync(stream, sendLock, "file_error",
+                                    new RejectInfo { Reason = ex.Message }, ct: ct);
+                            }
+                            catch { }
+                        }
                         break;
                     }
                     case "file_cancel":
                     {
-                        if (incoming is not null)
-                        {
-                            incoming.Dispose();
-                            incoming = null;
-                            try { if (incomingPath is not null && File.Exists(incomingPath)) File.Delete(incomingPath); } catch { }
-                            incomingPath = null;
-                        }
+                        incoming?.Abort(keepPartial: false);
+                        incoming = null;
+                        incomingTotal = 0;
+                        incomingTransferred = 0;
                         break;
                     }
                     case "file_chunk":
@@ -609,17 +635,42 @@ public sealed class LinuxHost : IAsyncDisposable
                         var chunk = env.Get<FileChunkDto>();
                         if (incoming is not null && chunk is not null && env.Binary is { Length: > 0 })
                         {
-                            incoming.Position = chunk.Offset;
-                            await incoming.WriteAsync(env.Binary, ct);
+                            if (chunk.Offset != incomingTransferred ||
+                                (incomingTotal >= 0 && chunk.Offset > incomingTotal - env.Binary.Length))
+                            {
+                                Log.Write("Host Linux archivo entrante: fragmento no válido.");
+                                incoming.Abort(keepPartial: false);
+                                incoming = null;
+                                break;
+                            }
+                            await incoming.WriteAsync(env.Binary, chunk.Offset, ct);
+                            incomingTransferred = chunk.Offset + env.Binary.Length;
                         }
                         break;
                     }
                     case "file_end":
                     {
-                        incoming?.Dispose();
+                        if (incoming is null) break;
+                        if (incomingTransferred != incomingTotal)
+                        {
+                            Log.Write("Host Linux archivo entrante: tamaño incompleto.");
+                            incoming.Abort(keepPartial: true);
+                            incoming = null;
+                            break;
+                        }
+                        try
+                        {
+                            var path = await incoming.CompleteAsync(ct);
+                            Status?.Invoke("Archivo recibido: " + path);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            Log.Write("Host Linux archivo entrante: " + ex.Message);
+                            incoming.Abort(keepPartial: true);
+                        }
                         incoming = null;
-                        if (incomingPath is not null) Status?.Invoke("Archivo recibido: " + incomingPath);
-                        incomingPath = null;
+                        incomingTotal = 0;
+                        incomingTransferred = 0;
                         break;
                     }
                     case "file_get":
@@ -879,13 +930,8 @@ public sealed class LinuxHost : IAsyncDisposable
         }
         finally
         {
-            var partial = incoming is not null && incomingPath is not null ? incomingPath : null;
-            incoming?.Dispose();
+            incoming?.Abort(keepPartial: true);
             incoming = null;
-            if (partial is not null)
-            {
-                try { if (File.Exists(partial)) File.Delete(partial); } catch { }
-            }
             micPlayer?.Dispose();
             audioCapture?.Dispose();
             lock (shellGate)
