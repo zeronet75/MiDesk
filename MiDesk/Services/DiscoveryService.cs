@@ -161,6 +161,9 @@ public sealed class DiscoveryService : IAsyncDisposable
         var udp = _udp;
         if (udp is null) return null;
         var tcs = new TaskCompletionSource<PeerInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Si había otra resolución pendiente del mismo ID, se libera ya (antes esperaba
+        // el timeout completo porque su entrada se sobrescribía).
+        if (_pending.TryRemove(id, out var previous)) previous.TrySetResult(null!);
         _pending[id] = tcs;
         var msg = Encoding.UTF8.GetBytes($"MIDESK_WHO {id}");
         await SendBroadcastAsync(udp, msg).ConfigureAwait(false);
