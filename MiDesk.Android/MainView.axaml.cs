@@ -181,6 +181,13 @@ public partial class MainView : UserControl
 
     private void OnIncoming(AndroidIncomingRequest request) => Dispatcher.UIThread.Post(() =>
     {
+        // Una sola solicitud a la vez: si ya hay una pendiente, la nueva se rechaza
+        // (antes se pisaba y la primera se quedaba esperando).
+        if (_incoming is not null)
+        {
+            request.Decision.TrySetResult(false);
+            return;
+        }
         _incoming = request;
         IncomingText.Text = $"Solicitud de conexión entrante de {request.RemoteAlias} (ID {request.RemoteId}) desde {request.Label}. ¿Aceptar?";
         IncomingPanel.IsVisible = true;
