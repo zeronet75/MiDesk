@@ -317,6 +317,18 @@ public static class ConfigStore
         }
     }
 
+    /// <summary>Borra el historial de chat guardado: todo, o solo el de un equipo.</summary>
+    public static void ClearChatHistory(string? peerId = null)
+    {
+        lock (Gate)
+        {
+            var list = LoadChatHistory();
+            SaveChatHistory(peerId is null
+                ? new List<ChatMessageRecord>()
+                : list.Where(item => item.PeerId != peerId));
+        }
+    }
+
     private static readonly char[] TrustedSeparators = { ',', ';', '\n', '\r', '\t' };
 
     /// <summary>True si el ID está en la lista de confianza o marcado como confiable en la libreta.</summary>

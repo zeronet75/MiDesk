@@ -67,7 +67,12 @@
                     BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0" Visibility="Collapsed"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True">
                 <DockPanel Margin="8">
-                    <TextBlock DockPanel.Dock="Top" Text="Chat" Style="{StaticResource H2}" Margin="0,0,0,6" />
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBlock Text="Chat" Style="{StaticResource H2}" VerticalAlignment="Center" />
+                        <Button Style="{StaticResource LinkBtn}" Content="Borrar historial" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" ToolTip="Borrar el historial de chat con este equipo"
+                                Click="ChatClear_Click" />
+                    </DockPanel>
                     <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

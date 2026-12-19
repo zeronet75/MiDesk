@@ -529,6 +529,15 @@ public partial class SessionWindow : Window
         }
     }
 
+    private void ChatClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChatList.Items.Count == 0) return;
+        if (Ui.Alert(this, "¿Borrar el historial de chat con este equipo?", "MiDesk",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        ChatList.Items.Clear();
+        ConfigStore.ClearChatHistory(_guest.HostId);
+    }
+
     // ---------- Archivos ----------
 
     private void Files_Click(object sender, RoutedEventArgs e)

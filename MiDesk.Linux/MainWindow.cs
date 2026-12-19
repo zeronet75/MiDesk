@@ -405,10 +405,21 @@ public sealed class MainWindow : Window
         {
             Text = "Chat",
             FontWeight = FontWeight.SemiBold,
-            Margin = new Thickness(10, 8, 10, 4)
+            VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetRow(chatTitle, 0);
-        chatGrid.Children.Add(chatTitle);
+        var clearChat = new Button
+        {
+            Content = "Borrar historial",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        clearChat.Click += async (_, _) => await ClearChatHistoryAsync();
+        var chatHeader = new DockPanel { Margin = new Thickness(10, 8, 10, 4) };
+        DockPanel.SetDock(chatTitle, Dock.Left);
+        chatHeader.Children.Add(chatTitle);
+        chatHeader.Children.Add(clearChat);
+        Grid.SetRow(chatHeader, 0);
+        chatGrid.Children.Add(chatHeader);
         Grid.SetRow(_chatScroll, 1);
         chatGrid.Children.Add(_chatScroll);
         Grid.SetRow(chatBottom, 2);
@@ -1572,6 +1583,20 @@ public sealed class MainWindow : Window
         block.ContextMenu = menu;
         _chatStack.Children.Add(block);
         _chatScroll.ScrollToEnd();
+    }
+
+    private async Task ClearChatHistoryAsync()
+    {
+        var confirm = new ConfirmDialog("MiDesk", "¿Borrar el historial de chat?");
+        if (!await confirm.ShowDialog<bool>(this)) return;
+        _chatStack.Children.Clear();
+        string? peer = _guest?.HostId;
+        if (string.IsNullOrEmpty(peer))
+        {
+            var incoming = _host?.IncomingState;
+            if (incoming is not null) peer = incoming.Value.Id;
+        }
+        ConfigStore.ClearChatHistory(string.IsNullOrEmpty(peer) ? null : peer);
     }
 
     private void OnChatReceived(string text)

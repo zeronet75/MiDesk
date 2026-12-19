@@ -292,4 +292,13 @@ public partial class IncomingWindow : Window
         ChatList.Items.Add("Yo: " + text);
         ChatInput.Clear();
     }
+
+    private void ChatClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChatList.Items.Count == 0) return;
+        if (Ui.Alert(this, "¿Borrar el historial de chat con este equipo?", "MiDesk",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        ChatList.Items.Clear();
+        ConfigStore.ClearChatHistory(_request.RemoteId);
+    }
 }

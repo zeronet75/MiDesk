@@ -32,7 +32,12 @@
                 <CheckBox x:Name="TrustBox" Content="Confiar siempre en este equipo (no volver a preguntar)"
                           Style="{StaticResource Chk}" Margin="0,2,0,8" />
 
-                <TextBlock Text="Chat" Style="{StaticResource H2}" Margin="0,14,0,6" />
+                <DockPanel Margin="0,14,0,6">
+                    <TextBlock Text="Chat" Style="{StaticResource H2}" VerticalAlignment="Center" />
+                    <Button Style="{StaticResource LinkBtn}" Content="Borrar historial" HorizontalAlignment="Right"
+                            VerticalAlignment="Center" ToolTip="Borrar el historial de chat con este equipo"
+                            Click="ChatClear_Click" />
+                </DockPanel>
                 <ListBox x:Name="ChatList" Style="{StaticResource ListB}" Height="110" />
                 <Grid Margin="0,6,0,0">
                     <Grid.ColumnDefinitions>

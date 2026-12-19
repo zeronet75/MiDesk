@@ -99,6 +99,7 @@ public partial class MainView : UserControl
         KeySink.KeyDown += OnSinkKey;
         ChatBtn.Click += (_, _) => ChatPanel.IsVisible = !ChatPanel.IsVisible;
         ChatBtnHost.Click += (_, _) => ChatPanel.IsVisible = !ChatPanel.IsVisible;
+        ClearChatBtn.Click += (_, _) => ChatStack.Children.Clear();
         SendChatBtn.Click += async (_, _) =>
         {
             var text = ChatBox.Text?.Trim();

@@ -342,6 +342,8 @@ public static class LocalizationService
         ["Audio remoto silenciado"] = "Remote audio muted",
         ["Sesión aceptada. Puede chatear con el usuario remoto."] =
             "Session accepted. You can chat with the remote user.",
+        ["Borrar el historial de chat con este equipo"] = "Delete the chat history with this computer",
+        ["¿Borrar el historial de chat con este equipo?"] = "Delete the chat history with this computer?",
         ["No se pudo grabar la sesión:"] = "Could not record the session:",
         ["No se pudieron listar las grabaciones:"] = "Could not list recordings:",
         ["Reproduciendo"] = "Playing",
