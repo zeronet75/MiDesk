@@ -151,10 +151,11 @@ try {
     if (-not $SkipAndroid) {
         Step 'Despliegue Android (si hay móvil conectado)'
         $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-        # La salida de adb se redirige a un archivo: si arranca el demonio, este heredaría
-        # el pipe y el script se quedaría esperando para siempre.
+        # -PassThru + WaitForExit con plazo: -Wait espera también al demonio de adb,
+        # que nunca termina y deja el script colgado (pasó con la 1.0.14).
         $devicesFile = Join-Path $env:TEMP 'adb-devices.txt'
-        Start-Process $adb -ArgumentList 'devices' -NoNewWindow -Wait -RedirectStandardOutput $devicesFile
+        $proc = Start-Process $adb -ArgumentList 'devices' -NoNewWindow -PassThru -RedirectStandardOutput $devicesFile
+        if (-not $proc.WaitForExit(15000)) { try { $proc.Kill() } catch { } }
         if ((Get-Content $devicesFile -Raw -ErrorAction SilentlyContinue) -match '\tdevice') {
             & $adb install -r $apk
             if ($LASTEXITCODE -ne 0) { $deployFailures += 'Android: la instalación no se completó (acepta el aviso en el móvil)' }
