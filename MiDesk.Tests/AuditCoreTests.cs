@@ -47,6 +47,52 @@ public sealed class AuditCoreTests
     }
 
     [Fact]
+    public void ConfigStore_ClearChatHistory_Only_Removes_Requested_Peer()
+    {
+        var path = ConfigStore.ChatHistoryPath;
+        var directory = Path.GetDirectoryName(path)!;
+        var hadFile = File.Exists(path);
+        var backup = hadFile ? File.ReadAllBytes(path) : null;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            if (File.Exists(path)) File.Delete(path);
+
+            ConfigStore.AddChatMessage("peer-a", "out", "hola a");
+            ConfigStore.AddChatMessage("peer-b", "out", "hola b");
+            ConfigStore.ClearChatHistory("peer-a");
+
+            var history = ConfigStore.LoadChatHistory();
+            Assert.DoesNotContain(history, item => item.PeerId == "peer-a");
+            Assert.Contains(history, item => item.PeerId == "peer-b");
+        }
+        finally
+        {
+            Directory.CreateDirectory(directory);
+            if (hadFile && backup is not null) File.WriteAllBytes(path, backup);
+            else
+            {
+                try { if (File.Exists(path)) File.Delete(path); } catch { }
+            }
+        }
+    }
+
+    [Fact]
+    public void Permissions_Elevate_Is_Independent_From_LockAccount()
+    {
+        var perms = new Permissions { LockAccount = true };
+        Assert.False(perms.Elevate);
+
+        perms.Set(nameof(Permissions.Elevate), true);
+        Assert.True(perms.Get(nameof(Permissions.Elevate)));
+
+        Assert.Contains(Permissions.All, item => item.Key == nameof(Permissions.Elevate));
+        Assert.Contains(Permissions.All,
+            item => item.Key == nameof(Permissions.LockAccount) &&
+                    item.Label == "Autorizado para bloquear el puesto al finalizar");
+    }
+
+    [Fact]
     public void ConfigStore_Writes_Atomically_And_Backs_Up_Corrupt_Config()
     {
         var dir = Path.Combine(Path.GetTempPath(), "midesk-cfg-" + Guid.NewGuid().ToString("N"));

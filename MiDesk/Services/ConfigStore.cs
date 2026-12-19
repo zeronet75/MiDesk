@@ -312,10 +312,18 @@ public static class ConfigStore
         {
             var list = LoadChatHistory();
             list.Add(new ChatMessageRecord { PeerId = peerId, Direction = direction, Text = text });
-            if (list.Count > 1000) list = list.Skip(list.Count - 1000).ToList();
+            // Se acota por equipo (no global): cada conversación conserva las suyas.
+            if (list.Count(item => item.PeerId == peerId) > MaxChatMessagesPerPeer)
+            {
+                var first = list.FindIndex(item => item.PeerId == peerId);
+                list.RemoveAt(first);
+            }
             SaveChatHistory(list);
         }
     }
+
+    /// <summary>Mensajes conservados por cada equipo en el historial de chat.</summary>
+    public const int MaxChatMessagesPerPeer = 200;
 
     /// <summary>Borra el historial de chat guardado: todo, o solo el de un equipo.</summary>
     public static void ClearChatHistory(string? peerId = null)

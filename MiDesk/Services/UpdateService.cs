@@ -21,6 +21,8 @@ public sealed class UpdateInfo
     public string Name { get; init; } = "";
     public string Url { get; init; } = "";
     public string Sha256 { get; init; } = "";
+    /// <summary>URL del asset «.sha256» si la API no publica el digest del instalador.</summary>
+    public string Sha256Url { get; init; } = "";
     public long Size { get; init; }
 }
 
@@ -115,6 +117,14 @@ public static class UpdateService
             var sha = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
                 ? digest[7..]
                 : "";
+            // Respaldo: un asset «<nombre>.sha256» junto al instalador.
+            var shaUrl = "";
+            foreach (var extra in assets.EnumerateArray())
+            {
+                var extraName = extra.TryGetProperty("name", out var en) ? en.GetString() ?? "" : "";
+                if (!extraName.Equals(name + ".sha256", StringComparison.OrdinalIgnoreCase)) continue;
+                shaUrl = extra.TryGetProperty("browser_download_url", out var eu) ? eu.GetString() ?? "" : "";
+            }
             return new UpdateInfo
             {
                 Version = tag.TrimStart('v', 'V'),
@@ -122,7 +132,8 @@ public static class UpdateService
                 Name = name,
                 Url = url,
                 Size = size,
-                Sha256 = sha
+                Sha256 = sha,
+                Sha256Url = shaUrl
             };
         }
         return null;
@@ -175,12 +186,20 @@ public static class UpdateService
 
         if (info.Size > 0 && new FileInfo(path).Length != info.Size)
             throw new InvalidOperationException("La descarga no tiene el tamaño esperado.");
-        if (info.Sha256.Length > 0)
+        // La firma viene del digest del asset o, si la API no lo da, del .sha256 publicado.
+        var expected = info.Sha256;
+        if (expected.Length == 0 && info.Sha256Url.Length > 0)
+        {
+            var text = await Http.GetStringAsync(info.Sha256Url, ct).ConfigureAwait(false);
+            expected = text.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault() ?? "";
+        }
+        if (expected.Length > 0)
         {
             using var file = File.OpenRead(path);
             var hash = Convert.ToHexString(await System.Security.Cryptography.SHA256
                 .HashDataAsync(file, ct).ConfigureAwait(false));
-            if (!hash.Equals(info.Sha256, StringComparison.OrdinalIgnoreCase))
+            if (!hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("La descarga no coincide con la firma SHA-256 publicada.");
         }
         return path;

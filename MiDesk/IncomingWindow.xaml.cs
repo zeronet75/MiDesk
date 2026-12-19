@@ -127,6 +127,16 @@ public partial class IncomingWindow : Window
 
     private void Accept_Click(object sender, RoutedEventArgs e)
     {
+        // Carrera: si otra solicitud ya fue aceptada, esta se rechaza.
+        if (App.Host.ActiveSession is not null)
+        {
+            _request.Reject();
+            Ui.Alert(this, "Ya hay una sesión remota en curso.",
+                "MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            Close();
+            return;
+        }
+
         var perms = new Permissions();
         foreach (var (key, _) in Permissions.All)
             perms.Set(key, _checks[key].IsChecked == true);

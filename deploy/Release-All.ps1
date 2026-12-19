@@ -135,9 +135,25 @@ if (-not $SkipRelease) {
     if (-not $SkipWindows) {
         $assets += Join-Path $root "publish\installer\MiDesk-$Version-win-x64-setup.exe"
         $assets += Join-Path $root "publish\portable\MiDesk-$Version-win-x64-portable.zip"
+        # Firma SHA-256 junto a cada asset, por si la API no publica el digest.
+        foreach ($file in @($assets)) {
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $file -Leaf)" | Set-Content "$file.sha256" -Encoding ASCII
+            $assets += "$file.sha256"
+        }
     }
     $notesFile = Join-Path $env:TEMP "midesk-$Version-notes.md"
-    "## MiDesk $Version`n`nCambios desde $prev.`n" | Set-Content $notesFile -Encoding UTF8
+    $prevTag = (git -C $root describe --tags --abbrev=0 2>$null)
+    $range = if ($prevTag) { "$prevTag..HEAD" } else { 'HEAD' }
+    $changes = (git -C $root log $range --pretty=format:'- %s' --reverse |
+        Where-Object { $_ -notmatch 'Subir la version' }) -join "`n"
+    @"
+## MiDesk $Version
+
+Cambios desde ${prev}:
+
+$changes
+"@ | Set-Content $notesFile -Encoding UTF8
     gh release create "v$Version" --title "MiDesk $Version" --notes-file $notesFile --target main @assets
 }
 

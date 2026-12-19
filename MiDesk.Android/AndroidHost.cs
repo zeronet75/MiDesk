@@ -206,6 +206,7 @@ public sealed class AndroidHost
     private double _downX, _downY;
     private bool _isDown;
     private bool _shift;
+    private float _lastX, _lastY;
 
     private void ApplyInput(InputEvent e, int width, int height)
     {
@@ -237,7 +238,7 @@ public sealed class AndroidHost
         switch (e.Kind)
         {
             case "down":
-                _downX = x; _downY = y; _isDown = true;
+                _downX = x; _downY = y; _isDown = true; _lastX = x; _lastY = y;
                 break;
             case "up":
                 if (_isDown && Math.Abs(x - _downX) + Math.Abs(y - _downY) > 20)
@@ -245,9 +246,14 @@ public sealed class AndroidHost
                 else if (!service.ClickAt((int)x, (int)y))
                     service.Tap(x, y);
                 _isDown = false;
+                _lastX = x; _lastY = y;
                 break;
             case "move":
-                if (_isDown) { /* el arrastre se resuelve al soltar */ }
+                _lastX = x; _lastY = y;
+                break;
+            case "wheel":
+                // La rueda no trae coordenadas: se desplaza donde está el puntero.
+                service.ScrollAt((int)_lastX, (int)_lastY, forward: e.Delta < 0);
                 break;
             case "key":
                 if (e.Vk is 0x10 or 0xA0 or 0xA1) { _shift = e.Down; break; } // Mayúsculas

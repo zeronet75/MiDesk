@@ -110,8 +110,41 @@ public class MiDeskAccessibilityService : AccessibilityService
         return ok;
     }
 
-    private static AccessibilityNodeInfo? FindFocusedEditable(AccessibilityNodeInfo node)
+    /// <summary>
+    /// Desplaza la lista que esté bajo ese punto con ACTION_SCROLL, ascendiendo
+    /// desde el nodo más profundo hasta encontrar uno desplazable.
+    /// </summary>
+    public bool ScrollAt(int x, int y, bool forward)
     {
+        var root = RootInActiveWindow;
+        if (root is null) return false;
+        var node = FindDeepest(root, x, y);
+        while (node is not null && !node.Scrollable) node = node.Parent;
+        if (node is null) return false;
+        var ok = node.PerformAction(forward
+            ? global::Android.Views.Accessibility.Action.ScrollForward
+            : global::Android.Views.Accessibility.Action.ScrollBackward);
+        global::Android.Util.Log.Info("MiDesk", $"scroll ({x},{y}) fwd={forward} ok={ok}");
+        return ok;
+    }
+
+    private static AccessibilityNodeInfo? FindDeepest(AccessibilityNodeInfo node, int x, int y)
+    {
+        var rect = new Android.Graphics.Rect();
+        node.GetBoundsInScreen(rect);
+        if (!rect.Contains(x, y)) return null;
+        AccessibilityNodeInfo? deepest = node;
+        for (var i = 0; i < node.ChildCount; i++)
+        {
+            var child = node.GetChild(i);
+            if (child is null) continue;
+            var found = FindDeepest(child, x, y);
+            if (found is not null) deepest = found;
+        }
+        return deepest;
+    }
+
+    private static AccessibilityNodeInfo? FindFocusedEditable(AccessibilityNodeInfo node)    {
         if (node.Editable && node.Focused) return node;
         for (var i = 0; i < node.ChildCount; i++)
         {
