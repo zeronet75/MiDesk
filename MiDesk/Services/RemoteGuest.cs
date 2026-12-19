@@ -535,12 +535,13 @@ public sealed class RemoteGuest : IAsyncDisposable
         linked.CancelAfter(SendTimeout);
         var token = linked.Token;
         var acquired = false;
+        Task? sendTask = null;
         try
         {
             await _send.WaitAsync(token).ConfigureAwait(false);
             acquired = true;
-            await AwaitSendAsync(Protocol.SendAsync(s, type, payload, binary, token), token)
-                .ConfigureAwait(false);
+            sendTask = Protocol.SendAsync(s, type, payload, binary, token);
+            await AwaitSendAsync(sendTask, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!throwOnError)
         {
@@ -554,6 +555,12 @@ public sealed class RemoteGuest : IAsyncDisposable
         {
             if (acquired)
             {
+                // No se libera el turno de envío hasta que la escritura haya terminado,
+                // aunque sea con error: dos escrituras a la vez corrompen la trama.
+                if (sendTask is not null)
+                {
+                    try { await sendTask.ConfigureAwait(false); } catch { }
+                }
                 try { _send.Release(); } catch (ObjectDisposedException) { }
             }
         }
@@ -588,7 +595,7 @@ public sealed class RemoteGuest : IAsyncDisposable
         }
     }
 
-    private static async Task AwaitSendAsync(Task send, CancellationToken token)
+    private async Task AwaitSendAsync(Task send, CancellationToken token)
     {
         try
         {
@@ -596,6 +603,10 @@ public sealed class RemoteGuest : IAsyncDisposable
         }
         catch (OperationCanceledException) when (!send.IsCompleted)
         {
+            // Una escritura cancelada a medias deja la trama incompleta: la sesión
+            // se da por rota y no se vuelve a usar el stream.
+            try { _cts?.Cancel(); } catch { }
+            try { _stream?.Dispose(); } catch { }
             _ = send.ContinueWith(static task => { _ = task.Exception; }, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
