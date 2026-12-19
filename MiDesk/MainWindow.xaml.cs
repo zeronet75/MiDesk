@@ -599,7 +599,7 @@ public partial class MainWindow : Window
     /// que solo existe mientras la sesión está abierta. No se usa
     /// <c>IncomingWindow.IsAccepted</c> porque no vuelve a false al terminar.
     /// </summary>
-    private static bool HasActiveRemoteSession()
+    internal static bool HasActiveRemoteSession()
     {
         if (App.Host.ActiveSession is not null) return true;
         if (Application.Current is null) return false;

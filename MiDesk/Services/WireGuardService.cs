@@ -61,9 +61,16 @@ public static class WireGuardService
         return (priv.Trim(), pub.Trim());
     }
 
+    /// <summary>Clave pública de WireGuard válida: 32 bytes en base64 (44 caracteres, acaba en «=»).</summary>
+    private static bool IsValidKey(string? key) =>
+        key is { Length: 44 } && key.EndsWith('=') &&
+        key.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=');
+
     /// <summary>Escribe el .conf del host y lo deja como servicio. Devuelve la clave pública.</summary>
     public static string ConfigureHost(int port, string guestPublicKey)
     {
+        if (!IsValidKey(guestPublicKey))
+            throw new InvalidOperationException("La clave pública del invitado no es válida.");
         var (priv, pub) = NewKeyPair();
         var conf = string.Join(Environment.NewLine,
             "[Interface]",
@@ -83,6 +90,8 @@ public static class WireGuardService
     /// <summary>Escribe el .conf del invitado y lo deja como servicio.</summary>
     public static void ConfigureGuest(string hostPublicKey, string endpoint, int port, string privateKey)
     {
+        if (!IsValidKey(hostPublicKey))
+            throw new InvalidOperationException("La clave pública del host no es válida.");
         var conf = string.Join(Environment.NewLine,
             "[Interface]",
             $"PrivateKey = {privateKey}",

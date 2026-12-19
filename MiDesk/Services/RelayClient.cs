@@ -94,7 +94,10 @@ public sealed class RelayClient : IAsyncDisposable
             {
                 s = await ProxyService.ConnectAsync(Host, Port, _config, ct);
                 var advertisedPort = !AdvertiseCandidate ? 0 : (AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort);
-                var reg = $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}";
+                // Los campos vacíos van como «-» para que el certificado no se desplace de posición.
+                var lan = NetUtil.LocalIPv4();
+                var pub = System.Net.IPAddress.TryParse(AdvertisedPublicIp, out _) ? AdvertisedPublicIp : "-";
+                var reg = $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {(lan.Length > 0 ? lan : "-")} {pub}";
                 await NetUtil.WriteLineAsync(s,
                     _legacyRegistration ? reg : reg + " " + SecureTransport.PublicCertificateBase64, ct);
                 if (!_legacyRegistration)
@@ -102,10 +105,23 @@ public sealed class RelayClient : IAsyncDisposable
                     // Prueba de identidad: el relay manda un nonce y el equipo lo firma.
                     using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     handshake.CancelAfter(TimeSpan.FromSeconds(8));
-                    var challenge = (await NetUtil.ReadLineAsync(s, ControlLineLimit, handshake.Token)).Trim();
+                    string challenge;
+                    try
+                    {
+                        challenge = (await NetUtil.ReadLineAsync(s, ControlLineLimit, handshake.Token)).Trim();
+                    }
+                    catch (Exception ex) when (ex is System.IO.IOException or OperationCanceledException)
+                    {
+                        // Relay antiguo (cierra la conexión o no responde): se reintenta sin prueba.
+                        _legacyRegistration = true;
+                        Log.Write("Relay sin prueba de identidad; se reintenta en modo clásico: " + ex.Message);
+                        throw;
+                    }
                     if (!challenge.StartsWith("NONCE ", StringComparison.Ordinal))
                     {
-                        // Relay antiguo (no entiende el certificado): se reintenta clásico.
+                        // Un ERROR explícito no se degrada: es un rechazo real del relay.
+                        if (challenge.StartsWith("ERROR ", StringComparison.Ordinal))
+                            throw new InvalidOperationException("El relay rechazó el registro: " + challenge);
                         _legacyRegistration = true;
                         throw new InvalidOperationException("El relay no pidió prueba de identidad.");
                     }
@@ -225,7 +241,7 @@ public sealed class RelayClient : IAsyncDisposable
     /// </summary>
     public async Task<P2pCandidate?> GetCandidateAsync(string id, CancellationToken ct)
     {
-        if (!Enabled) return null;
+        if (!Enabled || !IsSafeId(id)) return null;
 
         using var signal = new BufferedStream(await ProxyService.ConnectAsync(Host, Port, _config, ct), 8192);
         await NetUtil.WriteLineAsync(signal, $"CANDIDATES {id}", ct);
@@ -256,6 +272,7 @@ public sealed class RelayClient : IAsyncDisposable
     /// </summary>
     public async Task<(Stream Stream, string Fingerprint)> ConnectAsync(string id, CancellationToken ct)
     {
+        if (!IsSafeId(id)) throw new ArgumentException("ID no válido.", nameof(id));
         using var signal = new BufferedStream(await ProxyService.ConnectAsync(Host, Port, _config, ct), 8192);
         await NetUtil.WriteLineAsync(signal, $"CONNECT {id}", ct);
         var line = await NetUtil.ReadLineAsync(signal, ControlLineLimit, ct);

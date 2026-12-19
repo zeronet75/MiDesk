@@ -109,7 +109,8 @@ function L(`$m) { Add-Content `$log "`$(Get-Date -f 'HH:mm:ss') `$m" }
 try {
   Get-Process MiDesk -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep -Seconds 2
-  robocopy '$root\publish\win-x64' 'C:\Program Files\MiDesk' /E /NFL /NDL /NJH /NJS /NP | Out-Null
+  robocopy '$root\publish\win-x64' 'C:\Program Files\MiDesk' /E /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  if (`$LASTEXITCODE -ge 8) { throw "robocopy fallo (exit=`$LASTEXITCODE)" }
   L "Version: `$((Get-Item 'C:\Program Files\MiDesk\MiDesk.exe').VersionInfo.ProductVersion)"
   L 'OK'
 } catch { L "ERROR: `$(`$_.Exception.Message)" }
@@ -119,6 +120,7 @@ try {
             if (-not (Select-String -Path $localLog -Pattern 'OK' -Quiet -ErrorAction SilentlyContinue)) {
                 $deployFailures += 'Este PC: la actualización local no se completó'
             }
+            Start-Process 'C:\Program Files\MiDesk\MiDesk.exe'
         }
     }
     if (-not $SkipWindows) {
@@ -149,7 +151,11 @@ try {
     if (-not $SkipAndroid) {
         Step 'Despliegue Android (si hay móvil conectado)'
         $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-        if ((& $adb devices) -match '\tdevice$') {
+        # La salida de adb se redirige a un archivo: si arranca el demonio, este heredaría
+        # el pipe y el script se quedaría esperando para siempre.
+        $devicesFile = Join-Path $env:TEMP 'adb-devices.txt'
+        Start-Process $adb -ArgumentList 'devices' -NoNewWindow -Wait -RedirectStandardOutput $devicesFile
+        if ((Get-Content $devicesFile -Raw -ErrorAction SilentlyContinue) -match '\tdevice') {
             & $adb install -r $apk
             if ($LASTEXITCODE -ne 0) { $deployFailures += 'Android: la instalación no se completó (acepta el aviso en el móvil)' }
             # El demonio adb hereda la salida del script y deja la tubería abierta:
@@ -169,7 +175,9 @@ Push-Location $root
 try {
     git add $windowsProj $linuxProj $androidProj
     git commit -m "Subir la version a $Version"
+    if ($LASTEXITCODE -ne 0) { throw 'git commit falló' }
     git push origin main
+    if ($LASTEXITCODE -ne 0) { throw 'git push falló: no se publica la release sobre un main desactualizado' }
 }
 finally { Pop-Location }
 
@@ -187,6 +195,7 @@ if (-not $SkipRelease) {
         }
     }
     $notesFile = Join-Path $env:TEMP "midesk-$Version-notes.md"
+    git -C $root fetch --tags --force 2>$null | Out-Null
     $prevTag = (git -C $root describe --tags --abbrev=0 2>$null)
     $range = if ($prevTag) { "$prevTag..HEAD" } else { 'HEAD' }
     $changes = (git -C $root log $range --pretty=format:'- %s' --reverse |
@@ -199,6 +208,7 @@ Cambios desde ${prev}:
 $changes
 "@ | Set-Content $notesFile -Encoding UTF8
     gh release create "v$Version" --title "MiDesk $Version" --notes-file $notesFile --target main @assets
+    if ($LASTEXITCODE -ne 0) { throw 'gh release create falló' }
 }
 
 Step "Listo: MiDesk $Version"

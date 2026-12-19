@@ -7,6 +7,7 @@ name: release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -53,6 +54,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v', 'V')
+          if (-not (gh release view $env:GITHUB_REF_NAME 2>$null)) {
+            gh release create $env:GITHUB_REF_NAME --title "MiDesk $version" --notes "Compilado por CI." --target main
+          }
           gh release upload $env:GITHUB_REF_NAME `
             "publish\installer\MiDesk-$version-win-x64-setup.exe" `
             "publish\MiDesk-$version-win-x64-portable.zip" --clobber

@@ -42,7 +42,8 @@ try {
   New-Item -ItemType Directory -Path `$backup -Force | Out-Null
   Copy-Item "`$dest\*" `$backup -Recurse -Force
   L "Copia de seguridad en `$backup"
-  robocopy '$src' `$dest /E /NFL /NDL /NJH /NJS /NP | Out-Null
+  robocopy '$src' `$dest /E /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  if (`$LASTEXITCODE -ge 8) { throw "robocopy fallo (exit=`$LASTEXITCODE)" }
   L "robocopy exit=`$LASTEXITCODE"
   Start-Service MiDeskRelay -ErrorAction Stop
   Start-Sleep -Seconds 3
@@ -64,8 +65,8 @@ if (-not $SkipZorin) {
     if (Test-Path $tar) { Remove-Item $tar -Force }
     tar -czf $tar -C $src .
     $pass = Read-Host -AsSecureString 'Contrasena de sudo en Zorin'
-    $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR(
-        [Runtime.InteropServices.Marshal]::SecureStringToBSTR($pass))
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($pass)
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
     try {
         scp -i $Key -o BatchMode=yes $tar "${Zorin}:/tmp/relay-linux-x64.tar.gz"
         $remote = 'rm -rf /tmp/relay-deploy && mkdir /tmp/relay-deploy && ' +
@@ -78,5 +79,5 @@ if (-not $SkipZorin) {
         $plain | ssh -i $Key -o BatchMode=yes $Zorin $remote
         ssh -i $Key -o BatchMode=yes $Zorin 'systemctl is-active midesk-relay; ss -ltnp 2>/dev/null | grep 7081'
     }
-    finally { $plain = $null }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr); $plain = $null }
 }

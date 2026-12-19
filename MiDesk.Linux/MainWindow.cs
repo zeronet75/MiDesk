@@ -1174,6 +1174,8 @@ public sealed class MainWindow : Window
 
             if (candidate is not null)
             {
+                // Igual que en Windows: la huella del candidato debe coincidir con la guardada.
+                KnownHosts.RequireUnchanged("id:" + id, candidate.Fingerprint);
                 var endpoints = BuildUdpEndpoints(candidate);
                 if (endpoints.Count > 0)
                 {

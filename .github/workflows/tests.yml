@@ -17,3 +17,6 @@ jobs:
 
       - name: Compilar y ejecutar los tests
         run: dotnet test MiDesk.Tests/MiDesk.Tests.csproj -nologo -v q
+
+      - name: Compilar el relay (no lo referencia el proyecto de tests)
+        run: dotnet build MiDesk.Relay/MiDesk.Relay.csproj -nologo -v q

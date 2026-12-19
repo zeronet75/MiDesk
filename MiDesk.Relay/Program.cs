@@ -156,6 +156,9 @@ async Task HandleAsync(TcpClient client)
                 }
                 var lanIp = parts.Length >= 5 ? parts[4] : "";
                 var advertisedIp = parts.Length >= 6 ? parts[5] : "";
+                // «-» es el marcador de campo vacío (los vacíos reales colapsarían el split).
+                if (lanIp == "-") lanIp = "";
+                if (advertisedIp == "-") advertisedIp = "";
                 if ((lanIp.Length > 0 && !IPAddress.TryParse(lanIp, out _)) ||
                     (advertisedIp.Length > 0 && !IPAddress.TryParse(advertisedIp, out _)))
                 {
@@ -165,8 +168,7 @@ async Task HandleAsync(TcpClient client)
 
                 // Prueba de identidad (opcional, 7o campo con el certificado en DER base64):
                 // el equipo firma un nonce con su clave y el relay lo verifica con su clave publica.
-                if (parts.Length == 7)
-                {
+                if (parts.Length == 7)                {
                     byte[] certDer;
                     try { certDer = Convert.FromBase64String(parts[6]); }
                     catch { client.Dispose(); return; }
@@ -207,6 +209,15 @@ async Task HandleAsync(TcpClient client)
                 }
                 if (hosts.Count >= MaxHosts && !hosts.ContainsKey(id))
                 {
+                    client.Dispose();
+                    return;
+                }
+                // Renovar un ID ya registrado exige la prueba de identidad: sin ella
+                // cualquiera que conozca la huella publica podria expulsar al equipo real.
+                if (parts.Length < 7 && hosts.ContainsKey(id))
+                {
+                    Console.WriteLine($"[REG] rechazado {id}: renovacion sin prueba de identidad");
+                    try { await WriteLineAsync(stream, "ERROR proof required"); } catch { }
                     client.Dispose();
                     return;
                 }

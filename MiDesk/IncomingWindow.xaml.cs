@@ -127,8 +127,9 @@ public partial class IncomingWindow : Window
 
     private void Accept_Click(object sender, RoutedEventArgs e)
     {
-        // Carrera: si otra solicitud ya fue aceptada, esta se rechaza.
-        if (App.Host.ActiveSession is not null)
+        // Carrera: si otra solicitud ya fue aceptada (o hay una sesión saliente),
+        // esta se rechaza.
+        if (App.Host.ActiveSession is not null || MainWindow.HasActiveRemoteSession())
         {
             _request.Reject();
             Ui.Alert(this, "Ya hay una sesión remota en curso.",
