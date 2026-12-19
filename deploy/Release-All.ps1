@@ -95,27 +95,46 @@ if (-not $SkipAndroid) {
 
 # ---------- Despliegue ----------
 if (-not $SkipDeploy) {
+    $deployFailures = @()
     if (-not $SkipWindows) {
         Step "Despliegue Windows en $WindowsLaptop"
         $zip = Join-Path $env:TEMP 'midesk-update.zip'
         if (Test-Path $zip) { Remove-Item $zip -Force }
         Compress-Archive -Path (Join-Path $root 'publish\win-x64\*') -DestinationPath $zip
         scp -i $Key -o BatchMode=yes $zip "${WindowsLaptop}:midesk-update.zip"
-        ssh -i $Key -o BatchMode=yes $WindowsLaptop 'schtasks /run /tn midesk_update' |
-            Where-Object { $_ -match 'CORRECTO|Correcto' }
+        if ($LASTEXITCODE -ne 0) { $deployFailures += "Windows ($WindowsLaptop): no se pudo copiar el paquete (¿apagado?)" }
+        else {
+            ssh -i $Key -o BatchMode=yes $WindowsLaptop 'schtasks /run /tn midesk_update' |
+                Where-Object { $_ -match 'CORRECTO|Correcto' }
+            if ($LASTEXITCODE -ne 0) { $deployFailures += "Windows ($WindowsLaptop): no se pudo lanzar la actualización" }
+        }
     }
     if (-not $SkipLinux) {
         Step "Despliegue Linux en $Zorin"
         scp -i $Key -o BatchMode=yes $linuxTar "${Zorin}:/tmp/linux-x64.tar.gz"
-        $remote = 'cd /tmp && rm -rf midesk-deploy && mkdir midesk-deploy && tar xzf linux-x64.tar.gz -C midesk-deploy && ' +
-            'rm -f /opt/midesk-linux/MiDesk.Linux && cp -a midesk-deploy/. /opt/midesk-linux/ && ' +
-            'chmod +x /opt/midesk-linux/MiDesk.Linux && rm -rf midesk-deploy linux-x64.tar.gz && echo DESPLEGADO'
-        ssh -i $Key -o BatchMode=yes $Zorin $remote
+        if ($LASTEXITCODE -ne 0) { $deployFailures += "Linux ($Zorin): no se pudo copiar el paquete" }
+        else {
+            $remote = 'cd /tmp && rm -rf midesk-deploy && mkdir midesk-deploy && tar xzf linux-x64.tar.gz -C midesk-deploy && ' +
+                'rm -f /opt/midesk-linux/MiDesk.Linux && cp -a midesk-deploy/. /opt/midesk-linux/ && ' +
+                'chmod +x /opt/midesk-linux/MiDesk.Linux && rm -rf midesk-deploy linux-x64.tar.gz && echo DESPLEGADO'
+            ssh -i $Key -o BatchMode=yes $Zorin $remote
+            if ($LASTEXITCODE -ne 0) { $deployFailures += "Linux ($Zorin): falló la actualización" }
+        }
     }
     if (-not $SkipAndroid) {
         Step 'Despliegue Android (si hay móvil conectado)'
         $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-        if ((& $adb devices) -match '\tdevice$') { & $adb install -r $apk } else { Write-Host 'Sin móvil conectado: se salta.' }
+        if ((& $adb devices) -match '\tdevice$') {
+            & $adb install -r $apk
+            if ($LASTEXITCODE -ne 0) { $deployFailures += 'Android: la instalación no se completó (acepta el aviso en el móvil)' }
+            # El demonio adb hereda la salida del script y deja la tubería abierta:
+            # se cierra para que el proceso no se quede esperando indefinidamente.
+            & $adb kill-server
+        }
+        else { Write-Host 'Sin móvil conectado: se salta.' }
+    }
+    if ($deployFailures.Count -gt 0) {
+        Write-Warning ("Despliegues pendientes:`n - " + ($deployFailures -join "`n - "))
     }
 }
 
