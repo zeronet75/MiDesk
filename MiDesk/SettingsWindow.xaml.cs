@@ -107,7 +107,8 @@ public partial class SettingsWindow : Window
                 Text = LocalizationService.T(text).ToUpperInvariant(),
                 FontSize = 10,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = (System.Windows.Media.Brush)FindResource("Muted"),
+                // Mismo rojo que el icono de MiDesk: son etiquetas de sección, no entradas.
+                Foreground = (System.Windows.Media.Brush)FindResource("Accent"),
                 Margin = new Thickness(0, 12, 0, 1)
             }
         });
