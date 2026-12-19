@@ -8,8 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MiDesk.Droid</RootNamespace>
     <ApplicationId>com.zerotools.midesk</ApplicationId>
-    <ApplicationVersion>13</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.15</ApplicationDisplayVersion>
+    <ApplicationVersion>14</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.16</ApplicationDisplayVersion>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- El recorte completo rompe el XAML por reflexión de Avalonia; parcial es lo recomendado. -->
     <TrimMode>partial</TrimMode>
