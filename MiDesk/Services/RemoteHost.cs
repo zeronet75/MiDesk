@@ -98,6 +98,8 @@ public sealed class HostSession
 public sealed class RemoteHost : IAsyncDisposable
 {
     private readonly AppConfig _config;
+    /// <summary>Sincroniza el arranque y el cierre del listener (evita dejar el puerto abierto).</summary>
+    private readonly object _listenerGate = new();
     private TcpListener? _listener;
     private UdpP2pListener? _udpListener;
     private CancellationTokenSource? _cts;
@@ -261,8 +263,17 @@ public sealed class RemoteHost : IAsyncDisposable
             try
             {
                 listener.Start();
-                _listener = listener;
-                _acceptTask = Task.Run(() => AcceptLoopAsync(ct), ct);
+                lock (_listenerGate)
+                {
+                    // Pudo cancelarse justo entre la comprobacion y el Start.
+                    if (ct.IsCancellationRequested)
+                    {
+                        try { listener.Stop(); } catch { }
+                        return;
+                    }
+                    _listener = listener;
+                    _acceptTask = Task.Run(() => AcceptLoopAsync(ct), ct);
+                }
                 Log.Write($"Host escuchando en {_config.ListenPort}");
                 return;
             }
@@ -1485,10 +1496,15 @@ public sealed class RemoteHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         try { ActiveSession?.Close(); } catch { }
-        _cts?.Cancel();
-        _listener?.Stop();
+        Task? acceptTask;
+        lock (_listenerGate)
+        {
+            _cts?.Cancel();
+            _listener?.Stop();
+            acceptTask = _acceptTask;
+        }
         if (_udpListener is not null) { try { await _udpListener.DisposeAsync(); } catch { } }
-        if (_acceptTask is not null) { try { await _acceptTask; } catch { } }
+        if (acceptTask is not null) { try { await acceptTask; } catch { } }
         _cts?.Dispose();
     }
 }
