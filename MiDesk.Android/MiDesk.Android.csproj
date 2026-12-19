@@ -25,5 +25,9 @@
   <ItemGroup>
     <ProjectReference Include="..\MiDesk.Core\MiDesk.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- El traductor automático de la UI es el mismo que el de la versión Linux. -->
+    <Compile Include="..\MiDesk.Linux\AvaloniaLocalization.cs" Link="AvaloniaLocalization.cs" />
+  </ItemGroup>
 
 </Project>

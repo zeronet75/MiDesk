@@ -48,6 +48,7 @@ public partial class MainView : UserControl
         InitializeComponent();
         ConfigStore.Load();
         LocalizationService.Initialize(ConfigStore.Config.Language);
+        AttachedToVisualTree += (_, _) => AvaloniaLocalization.Apply(this);
         var cfg = ConfigStore.Config;
         _host = new AndroidHost(cfg);
         _host.Incoming += OnIncoming;

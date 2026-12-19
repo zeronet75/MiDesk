@@ -100,6 +100,7 @@ public sealed class MainWindow : Window
     {
         ConfigStore.Load();
         LocalizationService.Initialize(ConfigStore.Config.Language);
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
         var cfg = ConfigStore.Config;
         var changed = false;
         if (string.IsNullOrWhiteSpace(cfg.RelayHost))
