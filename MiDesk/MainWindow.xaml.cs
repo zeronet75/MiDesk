@@ -1633,6 +1633,9 @@ public partial class MainWindow : Window
         finally
         {
             _updateChecking = false;
+            // Si se sale sin actualizar (última versión, cancelado o error) la barra
+            // vuelve a su estado normal en vez de quedarse en «Buscando…».
+            if (interactive && !_exiting) UpdateStatus();
         }
     }
 
