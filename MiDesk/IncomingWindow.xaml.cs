@@ -75,7 +75,16 @@ public partial class IncomingWindow : Window
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (_closed) return;
-                    if (_accepted) NotifySessionEnd();
+                    if (_accepted)
+                    {
+                        NotifySessionEnd();
+                        return;
+                    }
+                    // La solicitud pendiente terminó (timeout o cierre remoto): ya no se puede aceptar.
+                    _request.Reject();
+                    StatusMessage("La solicitud de conexión ha expirado o se ha cancelado.");
+                    AcceptButton.IsEnabled = false;
+                    RejectButton.IsEnabled = false;
                 }));
             }
             catch { }
