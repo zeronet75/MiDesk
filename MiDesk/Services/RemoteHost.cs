@@ -32,6 +32,9 @@ public sealed class HostSession
     public string RemoteAlias { get; set; } = "";
     public Permissions Permissions { get; set; } = new();
     public bool DrawCursor { get; set; } = true;
+    /// <summary>Calidad y FPS de esta sesión: el invitado los ajusta sin tocar la config global.</summary>
+    public int JpegQuality { get; set; } = 60;
+    public int Fps { get; set; } = 15;
     /// <summary>True si el invitado cerró la sesión voluntariamente (mensaje «bye»).</summary>
     public bool RemoteSaidBye { get; internal set; }
     public event Action<string>? ChatReceived;
@@ -415,7 +418,9 @@ public sealed class RemoteHost : IAsyncDisposable
             var session = new HostSession(stream, sendLock)
             {
                 RemoteId = hi.Id,
-                RemoteAlias = hi.Alias
+                RemoteAlias = hi.Alias,
+                JpegQuality = _config.JpegQuality,
+                Fps = _config.Fps
             };
             claimedSession = session;
 
@@ -679,8 +684,9 @@ public sealed class RemoteHost : IAsyncDisposable
                             var q = env.Get<QualityInfo>();
                             if (q is not null)
                             {
-                                _config.JpegQuality = Math.Clamp(q.JpegQuality, 10, 95);
-                                _config.Fps = Math.Clamp(q.Fps, 1, 30);
+                                // Solo afecta a esta sesión: la configuración global no se toca.
+                                session.JpegQuality = Math.Clamp(q.JpegQuality, 10, 95);
+                                session.Fps = Math.Clamp(q.Fps, 1, 30);
                             }
                             break;
                         case "cursor_visible":
@@ -1451,7 +1457,7 @@ public sealed class RemoteHost : IAsyncDisposable
                 }
                 var mon = monitor();
                 var bmp = ScreenCapturer.Capture(mon, session.DrawCursor);
-                var jpg = ScreenCapturer.EncodeJpeg(bmp, _config.JpegQuality);
+                var jpg = ScreenCapturer.EncodeJpeg(bmp, session.JpegQuality);
                 await sendLock.WaitAsync(ct);
                 try
                 {
@@ -1467,7 +1473,7 @@ public sealed class RemoteHost : IAsyncDisposable
                 await Task.Delay(200, ct);
             }
 
-            var fps = Math.Clamp(_config.Fps, 1, 30);
+            var fps = Math.Clamp(session.Fps, 1, 30);
             var wait = 1000 / fps - (int)(Environment.TickCount64 - started);
             if (wait > 0)
             {
