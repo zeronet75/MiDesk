@@ -326,8 +326,11 @@ public partial class MainView : UserControl
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
             var (stream, fingerprint) = await _relay.ConnectAsync(id, cts.Token);
+            // Fijado de huella: si el ID ya se usó con otro certificado, no se conecta.
+            KnownHosts.RequireUnchanged("id:" + id, fingerprint);
             var guest = await RemoteGuest.ConnectStreamAsync(
-                stream, fingerprint, AskPasswordAsync, null, cts.Token);
+                stream, fingerprint, AskPasswordAsync, AskTwoFactorAsync, cts.Token);
+            KnownHosts.Set("id:" + id, fingerprint);
             _guest = guest;
             guest.FrameData += OnFrameData;
             guest.Disconnected += OnGuestDisconnected;
@@ -384,6 +387,21 @@ public partial class MainView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             _passwordTcs = tcs;
+            PasswordTitle.Text = "Contraseña del equipo remoto";
+            PasswordBox.Text = "";
+            PasswordPanel.IsVisible = true;
+            PasswordBox.Focus();
+        });
+        return tcs.Task;
+    }
+
+    private Task<string?> AskTwoFactorAsync()
+    {
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() =>
+        {
+            _passwordTcs = tcs;
+            PasswordTitle.Text = "Código 2FA del equipo remoto";
             PasswordBox.Text = "";
             PasswordPanel.IsVisible = true;
             PasswordBox.Focus();
