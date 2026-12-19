@@ -289,8 +289,14 @@ public partial class MainView : UserControl
         await _guest.SendKey(vk, false);
     }
 
-    private static string FormatId(string id) =>
-        id.Length <= 3 ? id : id.Insert(id.Length - 3, " ");
+    private static string FormatId(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return "";
+        var parts = new List<string>();
+        for (var i = id.Length; i > 0; i -= 3)
+            parts.Insert(0, id.Substring(Math.Max(0, i - 3), Math.Min(3, i)));
+        return string.Join(" ", parts);
+    }
 
     // ---------- Conexión ----------
 
