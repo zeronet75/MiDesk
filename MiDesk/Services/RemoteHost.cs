@@ -1442,7 +1442,7 @@ public sealed class RemoteHost : IAsyncDisposable
         }
     }
 
-    private async Task CaptureLoopAsync(Stream stream, SemaphoreSlim sendLock, HostSession session,
+    private static async Task CaptureLoopAsync(Stream stream, SemaphoreSlim sendLock, HostSession session,
         Func<MonitorInfo> monitor, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
