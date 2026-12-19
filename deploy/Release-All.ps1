@@ -159,11 +159,11 @@ try {
         if ((Get-Content $devicesFile -Raw -ErrorAction SilentlyContinue) -match '\tdevice') {
             & $adb install -r $apk
             if ($LASTEXITCODE -ne 0) { $deployFailures += 'Android: la instalación no se completó (acepta el aviso en el móvil)' }
-            # El demonio adb hereda la salida del script y deja la tubería abierta:
-            # se cierra para que el proceso no se quede esperando indefinidamente.
-            & $adb kill-server
         }
         else { Write-Host 'Sin móvil conectado: se salta.' }
+        # El demonio adb hereda la salida del script y deja la tubería abierta:
+        # se cierra SIEMPRE (también sin móvil) para que el proceso no quede esperando.
+        & $adb kill-server
     }
     if ($deployFailures.Count -gt 0) {
         Write-Warning ("Despliegues pendientes:`n - " + ($deployFailures -join "`n - "))
