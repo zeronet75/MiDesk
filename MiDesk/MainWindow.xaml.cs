@@ -505,11 +505,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Única puerta del sondeo de presencia: pestaña de recientes a la vista, ventana
-    /// visible, sin salir y sin sesión remota en curso.
+    /// Única puerta del sondeo de presencia: ventana visible, sin salir, sin sesión
+    /// remota en curso y con tarjetas recientes que colorear. La tira de recientes
+    /// está a la vista en todas las pestañas, no solo en la de «Sesiones Recientes».
     /// </summary>
     private bool CanRefreshPresence() =>
-        !_exiting && IsVisible && TabRecent?.IsChecked == true && !HasActiveRemoteSession();
+        !_exiting && IsVisible && !HasActiveRemoteSession() && RecentCards?.Children.Count > 0;
 
     /// <summary>
     /// Pregunta al relay si cada equipo de «Sesiones recientes» está conectado y
@@ -955,8 +956,8 @@ public partial class MainWindow : Window
         InvitationsPanel.Visibility = tag == "invitations" ? Visibility.Visible : Visibility.Collapsed;
         if (tag == "discovered") _ = RefreshDiscoveredAsync();
 
-        if (tag == "recents") OnPresenceContextChanged(refresh: true);
-        else _presenceTimer.Stop();
+        // La tira de recientes se ve en todas las pestañas: el sondeo no depende de esta.
+        OnPresenceContextChanged(refresh: true);
     }
 
     /// <summary>Pregunta a la red quién está disponible y repinta la lista de Descubierto.</summary>
