@@ -92,7 +92,7 @@ public partial class SessionWindow : Window
         foreach (var item in history)
         {
             var prefix = item.Direction == "out" ? "Yo: " : RemoteName.Text + ": ";
-            AddChat(prefix + item.Text, scroll: false);
+            AddChat(prefix + item.Text, scroll: false, when: item.When);
         }
 
         var chatMenu = new ContextMenu();
@@ -509,10 +509,29 @@ public partial class SessionWindow : Window
         catch { }
     }
 
-    private void AddChat(string line, bool scroll = true)
+    private void AddChat(string line, bool scroll = true, DateTime? when = null)
     {
-        ChatList.Items.Add(line);
+        var stamp = when ?? DateTime.Now;
+        var prefix = stamp.Year > 2000 ? $"[{stamp:HH:mm}] " : "";
+        ChatList.Items.Add(prefix + line);
         if (scroll && ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
+    }
+
+    private void ChatSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var query = ChatSearch.Text.Trim();
+        if (query.Length == 0) return;
+        // Del más reciente al más antiguo: selecciona y muestra la primera coincidencia.
+        for (var i = ChatList.Items.Count - 1; i >= 0; i--)
+        {
+            if (ChatList.Items[i] is string line &&
+                line.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                ChatList.SelectedIndex = i;
+                ChatList.ScrollIntoView(ChatList.Items[i]);
+                break;
+            }
+        }
     }
 
     private void CopySelectedChat()

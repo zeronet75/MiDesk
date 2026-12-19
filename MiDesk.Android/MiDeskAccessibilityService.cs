@@ -67,9 +67,83 @@ public class MiDeskAccessibilityService : AccessibilityService
             $"gesto ({bounds.Left},{bounds.Top})-({bounds.Right},{bounds.Bottom}) dur={durationMs} enviado={ok}");
     }
 
-    /// <summary>Acciones globales de Android para teclas especiales del invitado.</summary>
-    public void PerformGlobalActionForKey(int vk)
+    private string _textBuffer = "";
+
+    /// <summary>
+    /// Escribe una tecla en el campo de texto enfocado con ACTION_SET_TEXT.
+    /// Devuelve false si no hay campo editable (entonces se prueba la acción global).
+    /// </summary>
+    public bool TypeKey(int vk, bool shift, bool down)
     {
+        if (!down) return false;
+        var root = RootInActiveWindow;
+        if (root is null) return false;
+        var node = FindFocusedEditable(root);
+        if (node is null) return false;
+
+        // En campos de contraseña el texto no se puede leer: se lleva un búfer propio.
+        var text = node.Password ? _textBuffer : node.Text ?? "";
+        if (vk == 0x08) // Retroceso
+        {
+            if (text.Length == 0) return true;
+            text = text[..^1];
+        }
+        else if (vk == 0x0D) // Intro
+        {
+            _textBuffer = "";
+            return false;
+        }
+        else if (VkToChar(vk, shift) is { } ch)
+        {
+            text += ch;
+        }
+        else
+        {
+            return false;
+        }
+
+        _textBuffer = node.Password ? text : "";
+        var args = new global::Android.OS.Bundle();
+        args.PutCharSequence("ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE", text);
+        var ok = node.PerformAction(global::Android.Views.Accessibility.Action.SetText, args);
+        global::Android.Util.Log.Info("MiDesk", $"texto vk=0x{vk:X2} len={text.Length} ok={ok}");
+        return ok;
+    }
+
+    private static AccessibilityNodeInfo? FindFocusedEditable(AccessibilityNodeInfo node)
+    {
+        if (node.Editable && node.Focused) return node;
+        for (var i = 0; i < node.ChildCount; i++)
+        {
+            var child = node.GetChild(i);
+            if (child is null) continue;
+            var found = FindFocusedEditable(child);
+            if (found is not null) return found;
+        }
+        return null;
+    }
+
+    private static char? VkToChar(int vk, bool shift) => vk switch
+    {
+        >= 0x41 and <= 0x5A => (char)(shift ? vk : vk + 32),                    // A-Z
+        >= 0x30 and <= 0x39 => shift ? ")!@#$%^&*("[vk - 0x30] : (char)vk,     // 0-9
+        0x20 => ' ',
+        0xBE => shift ? '>' : '.',
+        0xBC => shift ? '<' : ',',
+        0xBD => shift ? '_' : '-',
+        0xBB => shift ? '+' : '=',
+        0xBA => shift ? ':' : ';',
+        0xDE => shift ? '"' : '\'',
+        0xBF => shift ? '?' : '/',
+        0xC0 => shift ? '~' : '`',
+        0xDB => shift ? '{' : '[',
+        0xDD => shift ? '}' : ']',
+        0xDC => shift ? '|' : '\\',
+        _ => null
+    };
+
+    /// <summary>Acciones globales de Android para teclas especiales del invitado.</summary>
+    public void PerformGlobalActionForKey(int vk)    {
         GlobalAction? action = vk switch
         {
             0x1B or 0xA6 => GlobalAction.Back,   // Escape / Atrás

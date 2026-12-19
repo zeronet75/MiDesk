@@ -46,7 +46,7 @@ public partial class IncomingWindow : Window
                      .TakeLast(50))
         {
             var prefix = record.Direction == "out" ? "Yo: " : RemoteText.Text + ": ";
-            ChatList.Items.Add(prefix + record.Text);
+            AddChatLine(prefix + record.Text, record.When);
         }
 
         var chatMenu = new ContextMenu();
@@ -260,8 +260,7 @@ public partial class IncomingWindow : Window
             {
                 if (_closed) return;
                 ConfigStore.AddChatMessage(_request.RemoteId, "in", text);
-                ChatList.Items.Add(RemoteText.Text + ": " + text);
-                if (ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
+                AddChatLine(RemoteText.Text + ": " + text);
                 if (ConfigStore.Config.NotifyChat && !IsActive)
                 {
                     AlertSound.ChatMessage();
@@ -289,8 +288,17 @@ public partial class IncomingWindow : Window
         if (text.Length == 0) return;
         _ = _request.Session.SendChatAsync(text);
         ConfigStore.AddChatMessage(_request.RemoteId, "out", text);
-        ChatList.Items.Add("Yo: " + text);
+        AddChatLine("Yo: " + text);
         ChatInput.Clear();
+    }
+
+    /// <summary>Añade una línea al chat con la hora y se desplaza al final.</summary>
+    private void AddChatLine(string line, DateTime? when = null)
+    {
+        var stamp = when ?? DateTime.Now;
+        var prefix = stamp.Year > 2000 ? $"[{stamp:HH:mm}] " : "";
+        ChatList.Items.Add(prefix + line);
+        if (ChatList.Items.Count > 0) ChatList.ScrollIntoView(ChatList.Items[^1]);
     }
 
     private void ChatClear_Click(object sender, RoutedEventArgs e)

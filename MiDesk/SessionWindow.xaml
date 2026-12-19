@@ -79,6 +79,8 @@
                                 VerticalAlignment="Center" ToolTip="Borrar el historial de chat con este equipo"
                                 Click="ChatClear_Click" />
                     </DockPanel>
+                    <TextBox x:Name="ChatSearch" DockPanel.Dock="Top" Margin="0,0,0,4" TextChanged="ChatSearch_TextChanged"
+                             ToolTip="Buscar en el chat" AutomationProperties.AutomationId="ChatSearch" />
                     <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

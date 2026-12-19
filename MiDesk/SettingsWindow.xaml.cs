@@ -99,12 +99,16 @@ public partial class SettingsWindow : Window
         Sidebar.Items.Add(new ListBoxItem
         {
             IsEnabled = false,
+            IsHitTestVisible = false,
+            Focusable = false,
             Content = new TextBlock
             {
-                Text = LocalizationService.T(text),
-                FontSize = 11,
+                // En mayúsculas para que no se confunda con las páginas del menú.
+                Text = LocalizationService.T(text).ToUpperInvariant(),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
                 Foreground = (System.Windows.Media.Brush)FindResource("Muted"),
-                Margin = new Thickness(0, 10, 0, 2)
+                Margin = new Thickness(0, 12, 0, 1)
             }
         });
     }

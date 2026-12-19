@@ -553,7 +553,10 @@ public partial class MainWindow : Window
                         false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
                         _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
                     };
-                    dot.Fill = new SolidColorBrush(color);
+                    // Desconocido se dibuja como anillo hueco para no confundirlo con «sin conexión».
+                    dot.Fill = online is null ? System.Windows.Media.Brushes.Transparent : new SolidColorBrush(color);
+                    dot.Stroke = online is null ? new SolidColorBrush(color) : null;
+                    dot.StrokeThickness = online is null ? 1.5 : 0;
                     dot.ToolTip = tip;
                 }
             }

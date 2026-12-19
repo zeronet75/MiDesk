@@ -1131,7 +1131,7 @@ public sealed class MainWindow : Window
                          .TakeLast(200))
             {
                 var prefix = item.Direction == "out" ? "Yo: " : _hostLabel + ": ";
-                AddChat(prefix + item.Text);
+                AddChat(prefix + item.Text, item.When);
             }
             _frameWidth = 0;
             _frameHeight = 0;
@@ -1574,11 +1574,13 @@ public sealed class MainWindow : Window
 
     // ---------- Chat, archivos, portapapeles ----------
 
-    private void AddChat(string text)
+    private void AddChat(string text, DateTime? when = null)
     {
+        var stamp = when ?? DateTime.Now;
+        var prefix = stamp.Year > 2000 ? $"[{stamp:HH:mm}] " : "";
         var block = new TextBlock
         {
-            Text = text,
+            Text = prefix + text,
             TextWrapping = TextWrapping.Wrap
         };
         var menu = new ContextMenu();

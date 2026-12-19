@@ -205,6 +205,7 @@ public sealed class AndroidHost
 
     private double _downX, _downY;
     private bool _isDown;
+    private bool _shift;
 
     private void ApplyInput(InputEvent e, int width, int height)
     {
@@ -249,7 +250,8 @@ public sealed class AndroidHost
                 if (_isDown) { /* el arrastre se resuelve al soltar */ }
                 break;
             case "key":
-                service.PerformGlobalActionForKey(e.Vk);
+                if (e.Vk is 0x10 or 0xA0 or 0xA1) { _shift = e.Down; break; } // Mayúsculas
+                if (!service.TypeKey(e.Vk, _shift, e.Down)) service.PerformGlobalActionForKey(e.Vk);
                 break;
         }
     }

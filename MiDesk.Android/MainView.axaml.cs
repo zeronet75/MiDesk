@@ -66,6 +66,15 @@ public partial class MainView : UserControl
         ShareBtn.Click += (_, _) => MainActivity.Current?.RequestScreenShare();
         StopShareBtn.Click += (_, _) => MainActivity.Current?.StopScreenShare();
         AccessibilityBtn.Click += (_, _) => MainActivity.Current?.OpenAccessibilitySettings();
+        // MIUI desengancha el servicio de accesibilidad tras actualizar la app:
+        // el botón refleja su estado real y se refresca solo.
+        var accessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        accessTimer.Tick += (_, _) =>
+        {
+            var enabled = MainActivity.Current?.IsAccessibilityServiceEnabled() ?? false;
+            AccessibilityBtn.Content = enabled ? "Control permitido ✓" : "Permitir control";
+        };
+        accessTimer.Start();
         IncomingAccept.Click += (_, _) => ResolveIncoming(true);
         IncomingDeny.Click += (_, _) => ResolveIncoming(false);
 

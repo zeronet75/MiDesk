@@ -40,6 +40,18 @@ public class MainActivity : AvaloniaMainActivity<App>
     public void OpenAccessibilitySettings() =>
         StartActivity(new global::Android.Content.Intent(global::Android.Provider.Settings.ActionAccessibilitySettings));
 
+    /// <summary>
+    /// True si el servicio de accesibilidad de MiDesk está habilitado. MIUI lo
+    /// desengancha al actualizar o reiniciar la app, así que conviene comprobarlo.
+    /// </summary>
+    public bool IsAccessibilityServiceEnabled()
+    {
+        var enabled = global::Android.Provider.Settings.Secure.GetString(
+            ContentResolver, global::Android.Provider.Settings.Secure.EnabledAccessibilityServices) ?? "";
+        return enabled.Contains(PackageName ?? "com.zerotools.midesk", StringComparison.OrdinalIgnoreCase)
+               && enabled.Contains("Accessibility", StringComparison.OrdinalIgnoreCase);
+    }
+
     protected override void OnActivityResult(int requestCode, Result resultCode, global::Android.Content.Intent? data)
     {
         if (requestCode == 1001 && resultCode == Result.Ok && data is not null)

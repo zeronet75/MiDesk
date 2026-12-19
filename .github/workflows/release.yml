@@ -1,0 +1,58 @@
+# Compila y adjunta los assets de Windows a la release cuando se empuja un tag v*.
+# Si la release ya trae el instalador (p. ej. lo subió Release-All.ps1 desde el PC),
+# no se compila nada. La firma se omite: el certificado vive en el almacén del PC.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Comprobar si la release ya tiene el instalador
+        id: check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $names = gh release view $env:GITHUB_REF_NAME --json assets --jq '.assets[].name' 2>$null
+          if ($names -match 'setup\.exe') { "skip=1" >> $env:GITHUB_OUTPUT } else { "skip=0" >> $env:GITHUB_OUTPUT }
+
+      - name: Compilar instalador y portable
+        if: steps.check.outputs.skip != '1'
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v', 'V')
+          dotnet publish MiDesk\MiDesk.csproj -c Release -r win-x64 --self-contained true -o publish\win-x64 --nologo -v q
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish falló' }
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\publish\win-x64" "/DAppVersion=$version" deploy\windows\MiDesk.iss
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC falló' }
+          $zip = "publish\MiDesk-$version-win-x64-portable.zip"
+          Compress-Archive -Path publish\win-x64\* -DestinationPath $zip
+          'Versión portable de MiDesk. Se actualiza sola con el ZIP del release.' |
+            Set-Content portable.txt -Encoding UTF8
+          Compress-Archive -Path portable.txt -Update -DestinationPath $zip
+
+      - name: Adjuntar a la release
+        if: steps.check.outputs.skip != '1'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v', 'V')
+          gh release upload $env:GITHUB_REF_NAME `
+            "publish\installer\MiDesk-$version-win-x64-setup.exe" `
+            "publish\MiDesk-$version-win-x64-portable.zip" --clobber
