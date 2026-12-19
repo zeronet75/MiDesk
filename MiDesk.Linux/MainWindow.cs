@@ -200,21 +200,21 @@ public sealed class MainWindow : Window
 
         // Fila 1: herramientas
         var tools = new WrapPanel { Margin = new Thickness(12, 0, 12, 8) };
-        _soundCheck = new CheckBox { Content = "Sonido remoto", Margin = new Thickness(0, 0, 12, 0) };
+        _soundCheck = new CheckBox { Content = LocalizationService.T("Sonido remoto"), Margin = new Thickness(0, 0, 12, 0) };
         _soundCheck.IsCheckedChanged += (_, _) => UpdateAudio();
-        _micCheck = new CheckBox { Content = "Micrófono", Margin = new Thickness(0, 0, 12, 0) };
+        _micCheck = new CheckBox { Content = LocalizationService.T("Micrófono"), Margin = new Thickness(0, 0, 12, 0) };
         _micCheck.IsCheckedChanged += (_, _) => UpdateMicrophone();
         tools.Children.Add(_soundCheck);
         tools.Children.Add(_micCheck);
-        tools.Children.Add(ToolButton("Chat", () => _chatPanel!.IsVisible = !_chatPanel.IsVisible, 0));
-        tools.Children.Add(ToolButton("Archivo", () => _ = SendFileAsync(), 8));
-        tools.Children.Add(ToolButton("Portapapeles", () => _ = SendClipboardAsync(), 8));
-        tools.Children.Add(ToolButton("Noticias", () => _ = OpenNewsAsync(), 8));
-        _invitesButton = ToolButton("Invitaciones", () => _ = OpenInvitationsAsync(), 8);
+        tools.Children.Add(ToolButton(LocalizationService.T("Chat"), () => _chatPanel!.IsVisible = !_chatPanel.IsVisible, 0));
+        tools.Children.Add(ToolButton(LocalizationService.T("Archivo"), () => _ = SendFileAsync(), 8));
+        tools.Children.Add(ToolButton(LocalizationService.T("Portapapeles"), () => _ = SendClipboardAsync(), 8));
+        tools.Children.Add(ToolButton(LocalizationService.T("Noticias"), () => _ = OpenNewsAsync(), 8));
+        _invitesButton = ToolButton(LocalizationService.T("Invitaciones"), () => _ = OpenInvitationsAsync(), 8);
         tools.Children.Add(_invitesButton);
-        tools.Children.Add(ToolButton("Invitar", () => _ = InviteAsync(), 8));
-        tools.Children.Add(ToolButton("Acciones", OpenActions, 8));
-        tools.Children.Add(ToolButton("Manual", OpenManual, 8));
+        tools.Children.Add(ToolButton(LocalizationService.T("Invitar"), () => _ = InviteAsync(), 8));
+        tools.Children.Add(ToolButton(LocalizationService.T("Acciones"), OpenActions, 8));
+        tools.Children.Add(ToolButton(LocalizationService.T("Manual"), OpenManual, 8));
         tools.Children.Add(ToolButton("Actualizar", () => _ = CheckForUpdatesAsync(), 8));
         _qualityBox = new ComboBox { Width = 200, Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
         _qualityBox.Items.Add("Rápida (40 %, 20 fps)");
