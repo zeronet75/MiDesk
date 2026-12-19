@@ -112,7 +112,8 @@ public sealed class AndroidHost
                 return;
             }
 
-            var perms = _config.DefaultPermissions.Clone();
+            // Se usan los permisos recordados de ese equipo (como Windows y Linux).
+            var perms = (ConfigStore.LoadPermissionsFor(hi.Id) ?? _config.DefaultPermissions).Clone();
             // El tiempo límite era solo para el handshake; una vez aceptada, la sesión queda abierta.
             cts.CancelAfter(Timeout.Infinite);
             await Protocol.SendAsync(stream, "accepted", new AcceptedInfo

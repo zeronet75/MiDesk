@@ -64,6 +64,8 @@ public sealed class ConsentDialog : Window
         {
             var perms = new Permissions();
             foreach (var (key, box) in _checks) perms.Set(key, box.IsChecked == true);
+            // Igual que en Windows: se recuerdan los permisos concedidos a ese equipo.
+            if (_remoteId.Length > 0) ConfigStore.SavePermissionsFor(_remoteId, perms);
             if (TrustBox.IsChecked == true && _remoteId.Length > 0)
                 ConfigStore.SetTrusted(_remoteId, true);
             Close(perms);
@@ -80,7 +82,7 @@ public sealed class ConsentDialog : Window
             FontWeight = FontWeight.SemiBold,
             Margin = new Thickness(0, 0, 0, 4)
         });
-        var defaults = ConfigStore.Config.DefaultPermissions;
+        var defaults = ConfigStore.LoadPermissionsFor(_remoteId) ?? ConfigStore.Config.DefaultPermissions;
         foreach (var (key, label) in Permissions.All)
         {
             var box = new CheckBox { Content = label, IsChecked = defaults.Get(key) };
