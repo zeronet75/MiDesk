@@ -385,7 +385,7 @@ public partial class MainWindow : Window
         }
         if (FavoritesList.Items.Count == 0)
             AddRow(FavoritesList,
-                filter.Length > 0 ? "Sin resultados" : "Sin favoritos",
+                LocalizationService.T(filter.Length > 0 ? "Sin resultados" : "Sin favoritos"),
                 filter.Length > 0
                     ? "Ningún favorito coincide con la búsqueda."
                     : "Añada contactos desde la libreta de direcciones.",
@@ -437,13 +437,13 @@ public partial class MainWindow : Window
             if (_recentView == RecentView.Cards)
                 RecentsCardWrap.Children.Add(new TextBlock
                 {
-                    Text = empty ? "Ninguna sesión coincide con la búsqueda." : "Las conexiones recientes aparecerán aquí.",
+                    Text = LocalizationService.T(empty ? "Ninguna sesión coincide con la búsqueda." : "Las conexiones recientes aparecerán aquí."),
                     Foreground = (Brush)FindResource("Muted")
                 });
             else
                 AddRow(RecentsList,
                     empty ? "Sin resultados" : "Sin sesiones",
-                    empty ? "Ninguna sesión coincide con la búsqueda." : "Las conexiones recientes aparecerán aquí.",
+                    LocalizationService.T(empty ? "Ninguna sesión coincide con la búsqueda." : "Las conexiones recientes aparecerán aquí."),
                     new object());
         }
 

@@ -45,7 +45,7 @@ public partial class IncomingWindow : Window
                      .Where(item => item.PeerId == _request.RemoteId)
                      .TakeLast(50))
         {
-            var prefix = record.Direction == "out" ? "Yo: " : RemoteText.Text + ": ";
+            var prefix = record.Direction == "out" ? LocalizationService.T("Yo: ") : RemoteText.Text + ": ";
             AddChatLine(prefix + record.Text, record.When);
         }
 
@@ -308,7 +308,7 @@ public partial class IncomingWindow : Window
         if (text.Length == 0) return;
         _ = _request.Session.SendChatAsync(text);
         ConfigStore.AddChatMessage(_request.RemoteId, "out", text);
-        AddChatLine("Yo: " + text);
+        AddChatLine(LocalizationService.T("Yo: ") + text);
         ChatInput.Clear();
     }
 

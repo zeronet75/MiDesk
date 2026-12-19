@@ -91,7 +91,7 @@ public partial class SessionWindow : Window
             .ToList();
         foreach (var item in history)
         {
-            var prefix = item.Direction == "out" ? "Yo: " : RemoteName.Text + ": ";
+            var prefix = item.Direction == "out" ? LocalizationService.T("Yo: ") : RemoteName.Text + ": ";
             AddChat(prefix + item.Text, scroll: false, when: item.When);
         }
 
@@ -481,7 +481,7 @@ public partial class SessionWindow : Window
         var text = ChatInput.Text.Trim();
         if (text.Length == 0) return;
         _ = _guest.SendChat(text);
-        AddChat("Yo: " + text);
+        AddChat(LocalizationService.T("Yo: ") + text);
         ConfigStore.AddChatMessage(_guest.HostId, "out", text);
         ChatInput.Clear();
     }

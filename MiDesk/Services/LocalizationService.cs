@@ -507,6 +507,10 @@ public static class LocalizationService
         ["Permitir solicitar información del sistema"] = "Allow requesting system information",
         ["Permitir Ctrl+Alt+Del"] = "Allow Ctrl+Alt+Del",
         ["Permitir solicitar derechos ampliados"] = "Allow requesting elevated rights",
+        ["Yo: "] = "Me: ",
+        ["Sin favoritos"] = "No favorites",
+        ["Las conexiones recientes aparecerán aquí."] = "Recent connections will appear here.",
+        ["Ninguna sesión coincide con la búsqueda."] = "No session matches the search.",
         ["Autorizado para bloquear el puesto al finalizar"] =
             "Allowed to lock the workstation at the end",
         ["Imprimir archivo desde mi computadora"] = "Print file from my computer",
