@@ -93,8 +93,24 @@ while (true)
     });
 }
 
+// Detecta equipos caídos (suspensión, corte de red) sin esperar al timeout TCP
+// por defecto: sondas de mantener vivo cada 30 s, 3 reintentos.
+void EnableKeepAlive(TcpClient c)
+{
+    try
+    {
+        var socket = c.Client;
+        socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 10);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+    }
+    catch { }
+}
+
 async Task HandleAsync(TcpClient client)
 {
+    EnableKeepAlive(client);
     try
     {
         var stream = client.GetStream();

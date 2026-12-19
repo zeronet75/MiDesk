@@ -507,6 +507,8 @@ public static class LocalizationService
         ["Permitir solicitar información del sistema"] = "Allow requesting system information",
         ["Permitir Ctrl+Alt+Del"] = "Allow Ctrl+Alt+Del",
         ["Permitir solicitar derechos ampliados"] = "Allow requesting elevated rights",
+        ["Autorizado para bloquear el puesto al finalizar"] =
+            "Allowed to lock the workstation at the end",
         ["Imprimir archivo desde mi computadora"] = "Print file from my computer",
 
         // Cadenas escritas directamente en XAML

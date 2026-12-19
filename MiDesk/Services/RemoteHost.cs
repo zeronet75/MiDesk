@@ -993,7 +993,8 @@ public sealed class RemoteHost : IAsyncDisposable
 
                             var allowed = request.Action switch
                             {
-                                "lock" or "logoff" or "switch_user" or "elevate" => perms.LockAccount,
+                                "lock" or "logoff" or "switch_user" => perms.LockAccount,
+                                "elevate" => perms.Elevate,
                                 "restart" => perms.Restart,
                                 "sas" => perms.Sas,
                                 _ => false

@@ -110,6 +110,7 @@ public sealed class Permissions
     public bool SysInfo { get; set; } = true;
     public bool Sas { get; set; } = true;
     public bool LockAccount { get; set; }
+    public bool Elevate { get; set; }
     public bool Print { get; set; }
 
     public Permissions Clone() => (Permissions)MemberwiseClone();
@@ -132,7 +133,8 @@ public sealed class Permissions
         (nameof(Restart), "Permitir reiniciar el equipo"),
         (nameof(SysInfo), "Permitir solicitar información del sistema"),
         (nameof(Sas), "Permitir Ctrl+Alt+Del"),
-        (nameof(LockAccount), "Permitir solicitar derechos ampliados"),
+        (nameof(LockAccount), "Autorizado para bloquear el puesto al finalizar"),
+        (nameof(Elevate), "Permitir solicitar derechos ampliados"),
         (nameof(Print), "Imprimir archivo desde mi computadora"),
     };
 
@@ -155,6 +157,7 @@ public sealed class Permissions
         nameof(SysInfo) => SysInfo,
         nameof(Sas) => Sas,
         nameof(LockAccount) => LockAccount,
+        nameof(Elevate) => Elevate,
         nameof(Print) => Print,
         _ => false
     };
@@ -180,6 +183,7 @@ public sealed class Permissions
             case nameof(SysInfo): SysInfo = value; break;
             case nameof(Sas): Sas = value; break;
             case nameof(LockAccount): LockAccount = value; break;
+            case nameof(Elevate): Elevate = value; break;
             case nameof(Print): Print = value; break;
         }
     }

@@ -1365,6 +1365,16 @@ public partial class MainWindow : Window
                 existing.Close();
             }
 
+            // Una sola sesión remota a la vez: si ya hay una activa (saliente o
+            // entrante aceptada), se rechaza la nueva solicitud.
+            if (HasActiveRemoteSession())
+            {
+                req.Reject();
+                App.Tray?.ShowBalloon("Conexión rechazada",
+                    $"{req.RemoteAlias} ({FormatId(req.RemoteId)}) intentó conectarse, pero ya hay una sesión activa.");
+                return;
+            }
+
             AlertSound.IncomingRequest();
 
             if (ConfigStore.Config.NotifyInvitations)
