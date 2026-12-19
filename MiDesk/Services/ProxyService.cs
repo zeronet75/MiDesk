@@ -159,13 +159,19 @@ public static class ProxyService
     {
         var builder = new StringBuilder();
         var one = new byte[1];
-        while (builder.Length < 8192)
+        var overflow = false;
+        // Se consume la línea entera aunque sea larga: cortarla a 8192 dejaría el
+        // resto en el flujo y desincronizaría las respuestas siguientes del proxy.
+        while (true)
         {
             var read = await stream.ReadAsync(one, ct);
             if (read == 0) throw new IOException("El proxy cerró la conexión.");
             if (one[0] == (byte)'\n') break;
-            if (one[0] != (byte)'\r') builder.Append((char)one[0]);
+            if (one[0] == (byte)'\r') continue;
+            if (builder.Length < 8192) builder.Append((char)one[0]);
+            else overflow = true;
         }
+        if (overflow) throw new IOException("Respuesta del proxy demasiado larga.");
         return builder.ToString();
     }
 

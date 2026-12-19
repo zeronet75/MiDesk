@@ -851,6 +851,13 @@ public sealed class RemoteGuest : IAsyncDisposable
         {
             try { _cts?.Dispose(); } catch { }
         }
+        else
+        {
+            // No se puede disponer mientras el bucle la usa: se libera al terminarlo.
+            var cts = _cts;
+            _ = receive.ContinueWith(_ => { try { cts?.Dispose(); } catch { } },
+                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
         _cts = null;
     }
 }
