@@ -4,6 +4,8 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 // Modo servicio de Windows: el servicio arranca este mismo ejecutable como hijo.
@@ -123,7 +125,7 @@ async Task HandleAsync(TcpClient client)
             return;
         }
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0 || parts.Length > 6)
+        if (parts.Length == 0 || parts.Length > 7)
         {
             client.Dispose();
             return;
@@ -159,6 +161,49 @@ async Task HandleAsync(TcpClient client)
                 {
                     client.Dispose();
                     return;
+                }
+
+                // Prueba de identidad (opcional, 7o campo con el certificado en DER base64):
+                // el equipo firma un nonce con su clave y el relay lo verifica con su clave publica.
+                if (parts.Length == 7)
+                {
+                    byte[] certDer;
+                    try { certDer = Convert.FromBase64String(parts[6]); }
+                    catch { client.Dispose(); return; }
+                    X509Certificate2 cert;
+                    try { cert = X509CertificateLoader.LoadCertificate(certDer); }
+                    catch { client.Dispose(); return; }
+                    using (cert)
+                    {
+                        var certFp = Convert.ToHexString(SHA256.HashData(certDer)).ToLowerInvariant();
+                        if (!string.Equals(certFp, fingerprint, StringComparison.OrdinalIgnoreCase))
+                        {
+                            client.Dispose();
+                            return;
+                        }
+                        var nonce = RandomNumberGenerator.GetBytes(32);
+                        await WriteLineAsync(stream, "NONCE " + Convert.ToBase64String(nonce));
+                        string proofLine;
+                        try
+                        {
+                            using var proofCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                            proofLine = await ReadLineAsync(stream, proofCts.Token, MaxCommandLine);
+                        }
+                        catch { client.Dispose(); return; }
+                        var pp = proofLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        byte[] signature;
+                        try { signature = pp.Length == 2 && pp[0] == "PROOF" ? Convert.FromBase64String(pp[1]) : Array.Empty<byte>(); }
+                        catch { signature = Array.Empty<byte>(); }
+                        using var rsa = cert.GetRSAPublicKey();
+                        if (rsa is null || signature.Length == 0 ||
+                            !rsa.VerifyData(nonce, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+                        {
+                            Console.WriteLine($"[REG] prueba de identidad rechazada para {id}");
+                            try { await WriteLineAsync(stream, "ERROR proof"); } catch { }
+                            client.Dispose();
+                            return;
+                        }
+                    }
                 }
                 if (hosts.Count >= MaxHosts && !hosts.ContainsKey(id))
                 {

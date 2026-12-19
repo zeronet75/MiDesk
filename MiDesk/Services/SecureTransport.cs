@@ -91,6 +91,18 @@ public static class SecureTransport
 
     public static string LocalFingerprint => Fingerprint(Certificate);
 
+    /// <summary>Certificado público del equipo (DER en base64) para que el relay verifique la firma.</summary>
+    public static string PublicCertificateBase64 =>
+        Convert.ToBase64String(Certificate.Export(X509ContentType.Cert));
+
+    /// <summary>Firma datos con la clave privada del certificado del equipo (prueba de identidad).</summary>
+    public static byte[] Sign(byte[] data)
+    {
+        using var rsa = Certificate.GetRSAPrivateKey()
+            ?? throw new InvalidOperationException("El certificado del equipo no tiene clave privada RSA.");
+        return rsa.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    }
+
     public static string NormalizeFingerprint(string value) =>
         new string(value.Where(Uri.IsHexDigit).ToArray()).ToLowerInvariant();
 

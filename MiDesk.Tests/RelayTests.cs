@@ -219,6 +219,11 @@ public sealed class RelayTests
                 using var client = await listener.AcceptTcpClientAsync();
                 var stream = client.GetStream();
                 regSeen.TrySetResult(await ReadLineAsync(stream));
+                // Prueba de identidad: el relay manda un nonce y espera la firma.
+                var nonce = Convert.ToBase64String(new byte[32]);
+                await stream.WriteAsync(Encoding.UTF8.GetBytes($"NONCE {nonce}\n"));
+                var proof = await ReadLineAsync(stream);
+                if (!proof.StartsWith("PROOF ", StringComparison.Ordinal)) return;
                 await stream.WriteAsync("OK\n"u8.ToArray());
                 await stream.WriteAsync(Encoding.UTF8.GetBytes($"INVITE 536213629 {alias} {text}\n"));
                 await Task.Delay(1000);

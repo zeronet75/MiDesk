@@ -82,6 +82,9 @@ public sealed class RelayClient : IAsyncDisposable
             StatusChanged?.Invoke();
     }
 
+    /// <summary>Tras un relay que no entiende la prueba de identidad se vuelve al REG clásico.</summary>
+    private bool _legacyRegistration;
+
     private async Task ControlLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -91,8 +94,28 @@ public sealed class RelayClient : IAsyncDisposable
             {
                 s = await ProxyService.ConnectAsync(Host, Port, _config, ct);
                 var advertisedPort = !AdvertiseCandidate ? 0 : (AdvertisedPort > 0 ? AdvertisedPort : _config.ListenPort);
+                var reg = $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}";
                 await NetUtil.WriteLineAsync(s,
-                    $"REG {_config.Id} {SecureTransport.LocalFingerprint} {advertisedPort} {NetUtil.LocalIPv4()} {AdvertisedPublicIp}", ct);
+                    _legacyRegistration ? reg : reg + " " + SecureTransport.PublicCertificateBase64, ct);
+                if (!_legacyRegistration)
+                {
+                    // Prueba de identidad: el relay manda un nonce y el equipo lo firma.
+                    using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    handshake.CancelAfter(TimeSpan.FromSeconds(8));
+                    var challenge = (await NetUtil.ReadLineAsync(s, ControlLineLimit, handshake.Token)).Trim();
+                    if (!challenge.StartsWith("NONCE ", StringComparison.Ordinal))
+                    {
+                        // Relay antiguo (no entiende el certificado): se reintenta clásico.
+                        _legacyRegistration = true;
+                        throw new InvalidOperationException("El relay no pidió prueba de identidad.");
+                    }
+                    var nonce = Convert.FromBase64String(challenge[6..].Trim());
+                    await NetUtil.WriteLineAsync(s,
+                        "PROOF " + Convert.ToBase64String(SecureTransport.Sign(nonce)), ct);
+                    var answer = (await NetUtil.ReadLineAsync(s, ControlLineLimit, handshake.Token)).Trim();
+                    if (answer != "OK")
+                        throw new InvalidOperationException("El relay rechazó la prueba de identidad: " + answer);
+                }
                 await WriteUdpInfoAsync(s, ct);
                 _control = s;
                 SetStatus(true);
