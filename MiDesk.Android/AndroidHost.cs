@@ -18,6 +18,8 @@ public sealed class AndroidIncomingRequest
     public string RemoteId { get; init; } = "";
     public string RemoteAlias { get; init; } = "";
     public string Label { get; init; } = "";
+    /// <summary>Permisos elegidos por el usuario al aceptar (null = los predeterminados).</summary>
+    public Permissions? Granted { get; set; }
     public TaskCompletionSource<bool> Decision { get; } =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
@@ -112,8 +114,8 @@ public sealed class AndroidHost
                 return;
             }
 
-            // Se usan los permisos recordados de ese equipo (como Windows y Linux).
-            var perms = (ConfigStore.LoadPermissionsFor(hi.Id) ?? _config.DefaultPermissions).Clone();
+            // Permisos elegidos en el diálogo; si no hay, los recordados del equipo o los predeterminados.
+            var perms = (request.Granted ?? ConfigStore.LoadPermissionsFor(hi.Id) ?? _config.DefaultPermissions).Clone();
             // El tiempo límite era solo para el handshake; una vez aceptada, la sesión queda abierta.
             cts.CancelAfter(Timeout.Infinite);
             await Protocol.SendAsync(stream, "accepted", new AcceptedInfo

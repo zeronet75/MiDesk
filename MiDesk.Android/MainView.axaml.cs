@@ -21,6 +21,7 @@ public partial class MainView : UserControl
     private RemoteGuest? _guest;
     private bool _connecting;
     private TaskCompletionSource<string?>? _passwordTcs;
+    private readonly List<(string Key, Avalonia.Controls.CheckBox Box)> _incomingChecks = new();
 
     // Vista: imagen centrada con zoom y desplazamiento.
     private Size _viewSize;
@@ -190,13 +191,33 @@ public partial class MainView : UserControl
         }
         _incoming = request;
         IncomingText.Text = $"Solicitud de conexión entrante de {request.RemoteAlias} (ID {request.RemoteId}) desde {request.Label}. ¿Aceptar?";
+        // Permisos por equipo (recordados) o los predeterminados, editables antes de aceptar.
+        var initial = ConfigStore.LoadPermissionsFor(request.RemoteId) ?? ConfigStore.Config.DefaultPermissions;
+        IncomingPerms.Children.Clear();
+        _incomingChecks.Clear();
+        foreach (var (key, label) in Permissions.All)
+        {
+            var box = new Avalonia.Controls.CheckBox { Content = label, FontSize = 11, IsChecked = initial.Get(key) };
+            _incomingChecks.Add((key, box));
+            IncomingPerms.Children.Add(box);
+        }
         IncomingPanel.IsVisible = true;
     });
 
     private void ResolveIncoming(bool accept)
     {
         IncomingPanel.IsVisible = false;
-        _incoming?.Decision.TrySetResult(accept);
+        var request = _incoming;
+        if (accept && request is not null)
+        {
+            var perms = new Permissions();
+            foreach (var (key, box) in _incomingChecks) perms.Set(key, box.IsChecked == true);
+            request.Granted = perms;
+            if (request.RemoteId.Length > 0) ConfigStore.SavePermissionsFor(request.RemoteId, perms);
+        }
+        IncomingPerms.Children.Clear();
+        _incomingChecks.Clear();
+        request?.Decision.TrySetResult(accept);
         _incoming = null;
     }
 
