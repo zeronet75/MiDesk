@@ -22,7 +22,7 @@
     <Compile Include="..\MiDesk\Services\DiscoveryService.cs" Link="DiscoveryService.cs" />
     <Compile Include="..\MiDesk\Services\IdentityService.cs" Link="IdentityService.cs" />    <Compile Include="..\MiDesk\Services\KnownHosts.cs" Link="KnownHosts.cs" />
     <Compile Include="..\MiDesk\Services\Log.cs" Link="Log.cs" />
-    <Compile Include="..\MiDesk\Services\NewsService.cs" Link="NewsService.cs" />
+    <Compile Include="..\MiDesk\Services\LocalizationService.cs" Link="LocalizationService.cs" />    <Compile Include="..\MiDesk\Services\NewsService.cs" Link="NewsService.cs" />
     <Compile Include="..\MiDesk\Services\NtlmClient.cs" Link="NtlmClient.cs" />
     <Compile Include="..\MiDesk\Services\Protocol.cs" Link="Protocol.cs" />
     <Compile Include="..\MiDesk\Services\ProxyService.cs" Link="ProxyService.cs" />

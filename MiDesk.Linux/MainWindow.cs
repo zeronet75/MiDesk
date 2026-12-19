@@ -99,6 +99,7 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         ConfigStore.Load();
+        LocalizationService.Initialize(ConfigStore.Config.Language);
         var cfg = ConfigStore.Config;
         var changed = false;
         if (string.IsNullOrWhiteSpace(cfg.RelayHost))
@@ -377,7 +378,7 @@ public sealed class MainWindow : Window
                 await SendChatAsync();
             }
         };
-        var sendChat = new Button { Content = "Enviar", Margin = new Thickness(6, 0, 0, 0) };
+        var sendChat = new Button { Content = LocalizationService.T("Enviar"), Margin = new Thickness(6, 0, 0, 0) };
         sendChat.Click += async (_, _) => await SendChatAsync();
         var chatBottom = new Grid
         {
@@ -409,7 +410,7 @@ public sealed class MainWindow : Window
         };
         var clearChat = new Button
         {
-            Content = "Borrar historial",
+            Content = LocalizationService.T("Borrar historial"),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };

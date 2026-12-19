@@ -2,8 +2,10 @@
 // Licencia MIT. Ver el fichero LICENSE en la raiz del proyecto.
 
 using System.Runtime.CompilerServices;
+#if WINDOWS
 using System.Windows;
 using System.Windows.Controls;
+#endif
 
 namespace MiDesk.Services;
 
@@ -564,26 +566,32 @@ public static class LocalizationService
         return reverse;
     }
 
+#if WINDOWS
     private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Originals = new();
     private static readonly object Gate = new();
     private static bool _initialized;
+#endif
 
     public static string Language { get; private set; } = "es";
 
     public static void Initialize(string language)
     {
         Language = language == "en" ? "en" : "es";
+#if WINDOWS
         if (_initialized) return;
         _initialized = true;
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
             new RoutedEventHandler((sender, _) => Apply((Window)sender)));
+#endif
     }
 
     public static void SetLanguage(string language)
     {
         Language = language == "en" ? "en" : "es";
+#if WINDOWS
         if (Application.Current is null) return;
         foreach (Window window in Application.Current.Windows) Apply(window);
+#endif
     }
 
     public static string Format(string template, params object[] args) =>
@@ -624,6 +632,7 @@ public static class LocalizationService
         return text;
     }
 
+#if WINDOWS
     public static void Apply(Window window)
     {
         Translate(window, Window.TitleProperty, window.Title);
@@ -675,4 +684,5 @@ public static class LocalizationService
         var translated = T(original);
         if (!Equals(node.GetValue(property), translated)) node.SetValue(property, translated);
     }
+#endif
 }
