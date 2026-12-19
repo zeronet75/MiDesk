@@ -18,6 +18,7 @@ param(
     [switch]$SkipLinux,
     [switch]$SkipAndroid,
     [switch]$SkipDeploy,
+    [switch]$SkipLocal,
     [switch]$SkipRelease,
     [string]$WindowsLaptop = 'jose@192.168.1.50',
     [string]$Zorin = 'portatil',
@@ -96,6 +97,30 @@ if (-not $SkipAndroid) {
 # ---------- Despliegue ----------
 if (-not $SkipDeploy) {
     $deployFailures = @()
+    if (-not $SkipLocal) {
+        Step 'Despliegue en este PC (MiDesk instalado)'
+        $installed = 'C:\Program Files\MiDesk\MiDesk.exe'
+        if (Test-Path $installed) {
+            $localLog = Join-Path $env:TEMP 'local-update.log'
+            $localScript = Join-Path $env:TEMP 'deploy-local.ps1'
+            @"
+`$log = '$localLog'
+function L(`$m) { Add-Content `$log "`$(Get-Date -f 'HH:mm:ss') `$m" }
+try {
+  Get-Process MiDesk -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Seconds 2
+  robocopy '$root\publish\win-x64' 'C:\Program Files\MiDesk' /E /NFL /NDL /NJH /NJS /NP | Out-Null
+  L "Version: `$((Get-Item 'C:\Program Files\MiDesk\MiDesk.exe').VersionInfo.ProductVersion)"
+  L 'OK'
+} catch { L "ERROR: `$(`$_.Exception.Message)" }
+"@ | Set-Content $localScript -Encoding UTF8
+            Remove-Item $localLog -ErrorAction SilentlyContinue
+            Start-Process pwsh -Verb RunAs -Wait -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $localScript
+            if (-not (Select-String -Path $localLog -Pattern 'OK' -Quiet -ErrorAction SilentlyContinue)) {
+                $deployFailures += 'Este PC: la actualización local no se completó'
+            }
+        }
+    }
     if (-not $SkipWindows) {
         Step "Despliegue Windows en $WindowsLaptop"
         $zip = Join-Path $env:TEMP 'midesk-update.zip'
