@@ -327,17 +327,22 @@ public sealed class ReliableUdpStream : Stream
             {
                 if (seq == _nextRecvSeq)
                 {
-                    AppendLocked(payload);
-                    _nextRecvSeq++;
-                    while (_outOfOrder.Remove(_nextRecvSeq, out var next))
+                    // Se avanza solo si cabe: si no, no se ACKea y el emisor espera.
+                    if (AppendLocked(payload))
                     {
-                        AppendLocked(next);
                         _nextRecvSeq++;
+                        while (_outOfOrder.Remove(_nextRecvSeq, out var next))
+                        {
+                            // Si no cabe se devuelve a la cola: nada se pierde.
+                            if (!AppendLocked(next)) { _outOfOrder[_nextRecvSeq] = next; break; }
+                            _nextRecvSeq++;
+                        }
+                        // Contrapresión: con el consumidor retrasado no se confirma.
+                        needAck = _inLen - _inPos < AckHighWater;
+                        if (readTcs is null) readTcs = _readTcs;
+                        _readTcs = null;
+                        Monitor.PulseAll(_gate);
                     }
-                    needAck = true;
-                    if (readTcs is null) readTcs = _readTcs;
-                    _readTcs = null;
-                    Monitor.PulseAll(_gate);
                 }
                 else if (seq > _nextRecvSeq && seq - _nextRecvSeq < MaxOutOfOrder)
                 {
@@ -401,13 +406,20 @@ public sealed class ReliableUdpStream : Stream
         SignalPump();
     }
 
-    private void AppendLocked(byte[] data)
+    // Límite del búfer de recepción: sin tope, un peer podía agotar la memoria del host
+    // antes de TLS. Al llenarse no se ACKea (contrapresión) y el dato se descarta.
+    private const int MaxReceiveBuffer = 8 * 1024 * 1024;
+    private const int AckHighWater = 1024 * 1024;
+
+    /// <summary>Añade al búfer de entrada; false si no cabe (se descarta sin ACK).</summary>
+    private bool AppendLocked(byte[] data)
     {
         if (_inPos == _inLen)
         {
             _inPos = 0;
             _inLen = 0;
         }
+        if (_inLen - _inPos + data.Length > MaxReceiveBuffer) return false;
         if (_inBuf.Length - _inLen < data.Length)
         {
             var unread = _inLen - _inPos;
@@ -420,6 +432,7 @@ public sealed class ReliableUdpStream : Stream
         }
         Buffer.BlockCopy(data, 0, _inBuf, _inLen, data.Length);
         _inLen += data.Length;
+        return true;
     }
 
     internal void ResendSynAck()
