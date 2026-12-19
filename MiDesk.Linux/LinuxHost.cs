@@ -32,6 +32,10 @@ public sealed class LinuxHost : IAsyncDisposable
     private string _incomingId = "";
     private string _incomingAlias = "";
 
+    // Sesión entrante activa, para poder responder a su chat desde la ventana.
+    private Stream? _activeStream;
+    private SemaphoreSlim? _activeSendLock;
+
     /// <summary>Número de sesiones entrantes activas y datos del último invitado.</summary>
     public (int Count, string Id, string Alias) IncomingState
     {
@@ -63,9 +67,32 @@ public sealed class LinuxHost : IAsyncDisposable
             {
                 _incomingId = "";
                 _incomingAlias = "";
+                _activeStream = null;   // ya no hay sesión a la que responder
+                _activeSendLock = null;
             }
         }
         IncomingSessionChanged?.Invoke();
+    }
+
+    /// <summary>Envía un mensaje de chat al invitado de la sesión entrante activa.</summary>
+    public async Task<bool> SendChatAsync(string text)
+    {
+        Stream? stream;
+        SemaphoreSlim? sendLock;
+        lock (_incomingGate) { stream = _activeStream; sendLock = _activeSendLock; }
+        if (stream is null || sendLock is null) return false;
+        await sendLock.WaitAsync();
+        try
+        {
+            await Protocol.SendAsync(stream, "chat", new ChatMsg { Text = text });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Chat host Linux: " + ex.Message);
+            return false;
+        }
+        finally { sendLock.Release(); }
     }
 
     private static string AuthKey(string label, string id)
@@ -372,6 +399,7 @@ public sealed class LinuxHost : IAsyncDisposable
                     Name = Environment.MachineName
                 }, ct: cts.Token);
                 await SendAsync(stream, sendLock, "monitors", new List<MonitorDto> { monitor }, ct: cts.Token);
+                lock (_incomingGate) { _activeStream = stream; _activeSendLock = sendLock; }
 
                 // Fondo de escritorio del equipo, para la miniatura de «Sesiones recientes».
                 try

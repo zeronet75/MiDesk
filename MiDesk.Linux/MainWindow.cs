@@ -1633,13 +1633,27 @@ public sealed class MainWindow : Window
 
     private async Task SendChatAsync()
     {
-        if (_guest is null) return;
         var text = (_chatInput.Text ?? "").Trim();
         if (text.Length == 0) return;
+
+        var guest = _guest;
+        if (guest is not null)
+        {
+            _chatInput.Text = "";
+            ConfigStore.AddChatMessage(guest.HostId, "out", text);
+            AddChat("Yo: " + text);
+            await guest.SendChat(text);
+            return;
+        }
+
+        // Sesión entrante (host): se responde por la sesión activa.
+        var host = _host;
+        if (host is null) return;
+        var st = host.IncomingState;
+        if (st.Id.Length == 0 || !await host.SendChatAsync(text)) return;
         _chatInput.Text = "";
-        ConfigStore.AddChatMessage(_guest.HostId, "out", text);
+        ConfigStore.AddChatMessage(st.Id, "out", text);
         AddChat("Yo: " + text);
-        await _guest.SendChat(text);
     }
 
     private async Task SendFileAsync()
