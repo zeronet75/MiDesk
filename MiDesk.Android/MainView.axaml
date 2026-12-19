@@ -87,7 +87,10 @@
         <StackPanel Spacing="10">
           <TextBlock x:Name="PasswordTitle" Text="Contraseña del equipo remoto" Foreground="#222222" TextWrapping="Wrap" />
           <TextBox x:Name="PasswordBox" PasswordChar="•" />
-          <Button x:Name="PasswordOk" Content="Aceptar" HorizontalAlignment="Right" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="PasswordCancel" Content="Cancelar" />
+            <Button x:Name="PasswordOk" Content="Aceptar" />
+          </StackPanel>
         </StackPanel>
       </Border>
     </Grid>

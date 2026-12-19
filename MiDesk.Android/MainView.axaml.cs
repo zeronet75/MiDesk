@@ -90,6 +90,11 @@ public partial class MainView : UserControl
             PasswordPanel.IsVisible = false;
             _passwordTcs?.TrySetResult(PasswordBox.Text);
         };
+        PasswordCancel.Click += (_, _) =>
+        {
+            PasswordPanel.IsVisible = false;
+            _passwordTcs?.TrySetResult(null);
+        };
         ScreenArea.SizeChanged += (_, e) =>
         {
             _viewSize = e.NewSize;
@@ -347,6 +352,9 @@ public partial class MainView : UserControl
         {
             _connecting = false;
             ConnectBtn.IsEnabled = true;
+            // El panel de contraseña puede quedar abierto si la conexión falla o expira.
+            PasswordPanel.IsVisible = false;
+            _passwordTcs?.TrySetResult(null);
         }
     }
 
