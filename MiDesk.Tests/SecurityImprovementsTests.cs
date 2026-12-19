@@ -19,7 +19,7 @@ public sealed class SecurityImprovementsTests
     }
 
     [Fact]
-    public async Task TrustedId_AutoAccepts_Without_Incoming_Prompt()
+    public async Task TrustedId_With_Password_AutoAccepts_Without_Incoming_Prompt()
     {
         var cfg = ConfigStore.Config;
         var port = FreePort();
@@ -33,8 +33,7 @@ public sealed class SecurityImprovementsTests
             cfg.ListenPort = port;
             cfg.Unattended = false;
             cfg.AccessMode = "always";
-            cfg.PasswordHash = "";
-            cfg.PasswordSalt = "";
+            IdentityService.SetPassword(cfg, "clave-de-prueba");
             cfg.TrustedIds = cfg.Id; // el invitado usa el mismo ID en la prueba
 
             await using var host = new RemoteHost(cfg);
@@ -49,9 +48,9 @@ public sealed class SecurityImprovementsTests
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await using var guest = await RemoteGuest.ConnectDirectAsync(
                 "127.0.0.1", port, SecureTransport.LocalFingerprint,
-                () => Task.FromResult<string?>(null), null, cts.Token);
+                () => Task.FromResult<string?>("clave-de-prueba"), null, cts.Token);
 
-            Assert.False(incomingCalled, "un ID de confianza no debe mostrar ventana de aceptación");
+            Assert.False(incomingCalled, "un ID de confianza con contraseña no debe mostrar ventana de aceptación");
             Assert.True(guest.Permissions.Screen);
             await guest.Bye();
         }
