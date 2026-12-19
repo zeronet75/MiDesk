@@ -1,0 +1,144 @@
+# Publica una versión nueva de MiDesk en todas las plataformas:
+# sube la versión, compila Windows (instalador + portable), Linux y Android,
+# despliega en los equipos disponibles y crea la release en GitHub.
+#
+#   .\Release-All.ps1                    # sube el patch (1.0.4 -> 1.0.5) y hace todo
+#   .\Release-All.ps1 -Version 1.1.0      # versión concreta
+#   .\Release-All.ps1 -Bump minor         # 1.0.4 -> 1.1.0
+#   .\Release-All.ps1 -SkipDeploy         # solo compila y publica la release
+#   .\Release-All.ps1 -SkipRelease        # compila y despliega, sin tocar GitHub
+#   .\Release-All.ps1 -SkipAndroid -SkipLinux
+#
+# Requisitos: Inno Setup, gh autenticado, SSH a los equipos y adb si hay móvil.
+
+param(
+    [string]$Version,
+    [ValidateSet('none', 'patch', 'minor', 'major')][string]$Bump = 'patch',
+    [switch]$SkipWindows,
+    [switch]$SkipLinux,
+    [switch]$SkipAndroid,
+    [switch]$SkipDeploy,
+    [switch]$SkipRelease,
+    [string]$WindowsLaptop = 'jose@192.168.1.50',
+    [string]$Zorin = 'portatil',
+    [string]$Key = "$env:USERPROFILE\.ssh\id_ed25519"
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$windowsProj = Join-Path $root 'MiDesk\MiDesk.csproj'
+$linuxProj = Join-Path $root 'MiDesk.Linux\MiDesk.Linux.csproj'
+$androidProj = Join-Path $root 'MiDesk.Android\MiDesk.Android.csproj'
+
+function Get-CurrentVersion {
+    $m = Select-String -Path $windowsProj -Pattern '<Version>([\d.]+)</Version>'
+    return [version]$m.Matches[0].Groups[1].Value
+}
+
+function Set-ProjectVersion([version]$v) {
+    $text = $v.ToString(3)
+    foreach ($proj in @($windowsProj, $linuxProj)) {
+        $c = Get-Content $proj -Raw
+        $c = $c -replace '<Version>[\d.]+</Version>', "<Version>$text</Version>"
+        Set-Content -Path $proj -Value $c -NoNewline
+    }
+    # Android: versionCode entero que debe crecer en cada publicación.
+    $c = Get-Content $androidProj -Raw
+    $code = [int][regex]::Match($c, '<ApplicationVersion>(\d+)</ApplicationVersion>').Groups[1].Value
+    $c = $c -replace '<ApplicationVersion>\d+</ApplicationVersion>', "<ApplicationVersion>$($code + 1)</ApplicationVersion>"
+    $c = $c -replace '<ApplicationDisplayVersion>[\d.]+</ApplicationDisplayVersion>', "<ApplicationDisplayVersion>$text</ApplicationDisplayVersion>"
+    Set-Content -Path $androidProj -Value $c -NoNewline
+}
+
+function Step($name) { Write-Host "`n=== $name ===" -ForegroundColor Cyan }
+
+# ---------- Versión ----------
+$current = Get-CurrentVersion
+if (-not $Version) {
+    $next = switch ($Bump) {
+        'patch' { "$($current.Major).$($current.Minor).$($current.Build + 1)" }
+        'minor' { "$($current.Major).$($current.Minor + 1).0" }
+        'major' { "$($current.Major + 1).0.0" }
+        default { $current.ToString(3) }
+    }
+    $Version = $next
+}
+$prev = $current.ToString(3)
+Step "Versión $prev -> $Version"
+Set-ProjectVersion ([version]$Version)
+
+# ---------- Compilación ----------
+if (-not $SkipWindows) {
+    Step 'Windows: instalador y portable'
+    & (Join-Path $PSScriptRoot 'windows\Build-Installer.ps1') -Version $Version
+    & (Join-Path $PSScriptRoot 'windows\Build-Portable.ps1') -Version $Version
+}
+
+$linuxTar = Join-Path $root 'publish\linux-x64.tar.gz'
+if (-not $SkipLinux) {
+    Step 'Linux: publicación'
+    $linuxOut = Join-Path $root 'publish\linux-x64'
+    if (Test-Path $linuxOut) { Remove-Item $linuxOut -Recurse -Force }
+    dotnet publish (Join-Path $root 'MiDesk.Linux\MiDesk.Linux.csproj') -c Release -r linux-x64 --self-contained true -o $linuxOut --nologo -v q
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish Linux falló' }
+    if (Test-Path $linuxTar) { Remove-Item $linuxTar -Force }
+    tar -czf $linuxTar -C $linuxOut .
+}
+
+$apk = Join-Path $root 'MiDesk.Android\bin\Debug\net11.0-android\com.zerotools.midesk-Signed.apk'
+if (-not $SkipAndroid) {
+    Step 'Android: APK'
+    dotnet build (Join-Path $root 'MiDesk.Android\MiDesk.Android.csproj') -c Debug -nologo -v q `
+        -p:EmbedAssembliesIntoApk=true -p:AndroidSdkDirectory="$env:LOCALAPPDATA\Android\Sdk"
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet build Android falló' }
+}
+
+# ---------- Despliegue ----------
+if (-not $SkipDeploy) {
+    if (-not $SkipWindows) {
+        Step "Despliegue Windows en $WindowsLaptop"
+        $zip = Join-Path $env:TEMP 'midesk-update.zip'
+        if (Test-Path $zip) { Remove-Item $zip -Force }
+        Compress-Archive -Path (Join-Path $root 'publish\win-x64\*') -DestinationPath $zip
+        scp -i $Key -o BatchMode=yes $zip "${WindowsLaptop}:midesk-update.zip"
+        ssh -i $Key -o BatchMode=yes $WindowsLaptop 'schtasks /run /tn midesk_update' |
+            Where-Object { $_ -match 'CORRECTO|Correcto' }
+    }
+    if (-not $SkipLinux) {
+        Step "Despliegue Linux en $Zorin"
+        scp -i $Key -o BatchMode=yes $linuxTar "${Zorin}:/tmp/linux-x64.tar.gz"
+        $remote = 'cd /tmp && rm -rf midesk-deploy && mkdir midesk-deploy && tar xzf linux-x64.tar.gz -C midesk-deploy && ' +
+            'rm -f /opt/midesk-linux/MiDesk.Linux && cp -a midesk-deploy/. /opt/midesk-linux/ && ' +
+            'chmod +x /opt/midesk-linux/MiDesk.Linux && rm -rf midesk-deploy linux-x64.tar.gz && echo DESPLEGADO'
+        ssh -i $Key -o BatchMode=yes $Zorin $remote
+    }
+    if (-not $SkipAndroid) {
+        Step 'Despliegue Android (si hay móvil conectado)'
+        $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+        if ((& $adb devices) -match '\tdevice$') { & $adb install -r $apk } else { Write-Host 'Sin móvil conectado: se salta.' }
+    }
+}
+
+# ---------- Repositorio y release ----------
+Step 'Git: commit y push de la versión'
+Push-Location $root
+try {
+    git add $windowsProj $linuxProj $androidProj
+    git commit -m "Subir la version a $Version"
+    git push origin main
+}
+finally { Pop-Location }
+
+if (-not $SkipRelease) {
+    Step "Release v$Version en GitHub"
+    $assets = @()
+    if (-not $SkipWindows) {
+        $assets += Join-Path $root "publish\installer\MiDesk-$Version-win-x64-setup.exe"
+        $assets += Join-Path $root "publish\portable\MiDesk-$Version-win-x64-portable.zip"
+    }
+    $notesFile = Join-Path $env:TEMP "midesk-$Version-notes.md"
+    "## MiDesk $Version`n`nCambios desde $prev.`n" | Set-Content $notesFile -Encoding UTF8
+    gh release create "v$Version" --title "MiDesk $Version" --notes-file $notesFile --target main @assets
+}
+
+Step "Listo: MiDesk $Version"
