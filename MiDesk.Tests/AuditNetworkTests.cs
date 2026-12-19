@@ -310,6 +310,54 @@ public sealed class AuditNetworkTests
     }
 
     [Fact]
+    public async Task RemoteHost_Elevate_Requires_Elevate_Permission_Not_LockAccount()
+    {
+        var cfg = ConfigStore.Config;
+        var port = FreeTcpPort();
+        var saved = (cfg.ListenPort, cfg.Unattended, cfg.AccessMode, cfg.PasswordHash,
+            cfg.PasswordSalt, cfg.TrustedIds, cfg.TwoFactorEnabled, cfg.DefaultPermissions);
+        try
+        {
+            cfg.ListenPort = port;
+            cfg.Unattended = true;
+            cfg.AccessMode = "always";
+            cfg.TrustedIds = "";
+            cfg.TwoFactorEnabled = false;
+            // Antes la elevación se gobernaba con LockAccount: esta prueba fija la separación.
+            cfg.DefaultPermissions = new Permissions { RemoteShell = true, LockAccount = true, Elevate = false };
+            IdentityService.SetPassword(cfg, "test1234");
+
+            await using var host = new RemoteHost(cfg);
+            host.Start();
+            await Task.Delay(300);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+            await using var guest = await RemoteGuest.ConnectDirectAsync(
+                "127.0.0.1", port, SecureTransport.LocalFingerprint,
+                () => Task.FromResult<string?>("test1234"), null, cts.Token);
+
+            var result = NewSignal<SystemActionResult>();
+            guest.SystemActionResultReceived += r => result.TrySetResult(r);
+            await guest.SendSystemAction("elevate");
+            var r = await result.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+            Assert.False(r.Ok);
+            Assert.Contains("Permiso no concedido", r.Message);
+            await guest.Bye();
+        }
+        finally
+        {
+            cfg.ListenPort = saved.ListenPort;
+            cfg.Unattended = saved.Unattended;
+            cfg.AccessMode = saved.AccessMode;
+            cfg.PasswordHash = saved.PasswordHash;
+            cfg.PasswordSalt = saved.PasswordSalt;
+            cfg.TrustedIds = saved.TrustedIds;
+            cfg.TwoFactorEnabled = saved.TwoFactorEnabled;
+            cfg.DefaultPermissions = saved.DefaultPermissions;
+        }
+    }
+
+    [Fact]
     public async Task RemoteHost_Rejects_Second_Concurrent_Session()
     {
         var cfg = ConfigStore.Config;
