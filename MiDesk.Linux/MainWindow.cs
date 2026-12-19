@@ -1328,28 +1328,36 @@ public sealed class MainWindow : Window
         StopMicrophone();
         if (guest is not null)
         {
-            guest.FrameData -= OnFrameData;
-            guest.Disconnected -= OnGuestDisconnected;
-            guest.ChatReceived -= OnChatReceived;
-            guest.WallpaperData -= OnWallpaperData;
-            guest.ClipboardReceived -= OnClipboardReceived;
-            guest.FileReceived -= OnFileReceived;
-            guest.FileProgress -= OnFileProgress;
-            guest.SystemActionResultReceived -= OnSystemActionResult;
-            guest.AudioFormatReceived -= OnAudioFormat;
-            guest.AudioBlockReceived -= OnAudioBlock;
-            try { await guest.DisposeAsync(); } catch { }
+            await ReleaseGuestAsync(guest);
         }
         CleanupUi();
         SetStatus("Desconectado");
+    }
+
+    /// <summary>Desuscribe los eventos del invitado y lo libera (camino único de limpieza).</summary>
+    private async Task ReleaseGuestAsync(RemoteGuest guest)
+    {
+        guest.FrameData -= OnFrameData;
+        guest.Disconnected -= OnGuestDisconnected;
+        guest.ChatReceived -= OnChatReceived;
+        guest.WallpaperData -= OnWallpaperData;
+        guest.ClipboardReceived -= OnClipboardReceived;
+        guest.FileReceived -= OnFileReceived;
+        guest.FileProgress -= OnFileProgress;
+        guest.SystemActionResultReceived -= OnSystemActionResult;
+        guest.AudioFormatReceived -= OnAudioFormat;
+        guest.AudioBlockReceived -= OnAudioBlock;
+        try { await guest.DisposeAsync(); } catch { }
     }
 
     private void OnGuestDisconnected()
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_guest is null) return;
+            var guest = _guest;
+            if (guest is null) return;
             _guest = null;
+            _ = ReleaseGuestAsync(guest);
             StopAudio();
             StopMicrophone();
             CleanupUi();
