@@ -1,5 +1,10 @@
 # Backlog de la auditoría (19/12/2026)
 
+## Estado (actualizado)
+- **Cerrados y publicados** (MiDesk 1.0.21): T1, T2, T3, T4, T5, T6, T7, T8, T9 (ambas partes), T10, T11, T12 y el resto de menores de T16 (proxy, CTS, FormatId de Android).
+- **Parciales**: T13 (Linux recuerda permisos por equipo y Android los usa; falta el diálogo de permisos común en Android) y T14 (textos dinámicos de la UI de Windows traducidos; Linux y Android siguen en español porque no usan LocalizationService).
+- **Pendiente**: T13 (diálogo común), T14 (idioma en Linux/Android) y T15 (tests de los huecos que sigan abiertos).
+
 Hallazgos de la auditoría pendientes de corregir, ordenados por prioridad.
 Cada ticket: archivo(s), qué falla, corrección propuesta y verificación necesaria.
 
