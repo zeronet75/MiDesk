@@ -639,6 +639,9 @@ public sealed class RemoteGuest : IAsyncDisposable
 
     public Task SendShellStop() => SendAsync("shell_stop", new ShellMsg());
 
+    /// <summary>Pide al host que reinicie el shell con privilegios (UAC allí).</summary>
+    public Task SendShellElevate() => SendAsync("shell_elevate", new ShellMsg());
+
     public Task SendAudioStart() => SendAsync("audio_start", new { });
     public Task SendAudioStop() => SendAsync("audio_stop", new { });
     public Task SendMicStart() => SendAsync("mic_start", new { });

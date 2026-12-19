@@ -168,8 +168,18 @@ async Task HandleAsync(TcpClient client)
                 var observedIp = remoteIp?.ToString() ?? "";
                 var publicIp = IPAddress.TryParse(advertisedIp, out _) ? advertisedIp : observedIp;
 
-                if (hosts.TryRemove(id, out var old))
+                if (hosts.TryGetValue(id, out var old))
                 {
+                    // Un ID ya registrado solo se renueva desde el mismo equipo (misma
+                    // huella): otro no puede ocuparlo ni expulsar al legítimo.
+                    if (!string.Equals(old.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine($"[REG] rechazado {id}: huella distinta de la registrada");
+                        try { await WriteLineAsync(stream, "ERROR fingerprint"); } catch { }
+                        client.Dispose();
+                        return;
+                    }
+                    hosts.TryRemove(id, out _);
                     try { old.Client.Dispose(); } catch { }
                 }
                 hosts[id] = new HostEntry(client, fingerprint, port, lanIp, publicIp);

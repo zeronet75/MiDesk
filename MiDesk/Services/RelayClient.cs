@@ -105,6 +105,10 @@ public sealed class RelayClient : IAsyncDisposable
                     var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     if (parts.Length == 2 && parts[0] == "RING")
                         _ = Task.Run(() => AcceptRingAsync(parts[1], ct), ct);
+                    else if (parts.Length == 2 && parts[0] == "ERROR")
+                    {
+                        Log.Write($"Relay rechazó el registro ({Endpoint}): {line}");
+                    }
                     else if (parts.Length == 4 && parts[0] == "INVITE")
                     {
                         var fromId = parts[1];

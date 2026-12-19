@@ -55,6 +55,13 @@ public partial class ShellWindow : Window
         StartShell();
     }
 
+    private void Elevate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closed) return;
+        Ui.Status(StatusText, "Solicitando elevación en el equipo remoto…");
+        try { _ = _guest.SendShellElevate(); } catch { }
+    }
+
     private void ShellCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_started) Restart_Click(sender, e);

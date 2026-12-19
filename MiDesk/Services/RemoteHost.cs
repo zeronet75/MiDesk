@@ -492,6 +492,7 @@ public sealed class RemoteHost : IAsyncDisposable
             var reverseListeners = new Dictionary<string, TcpListener>();
             var reverseActive = new ConcurrentDictionary<string, string>();
             ShellHost? shell = null;
+            var shellKind = "cmd";
 
             async Task SendAsync(string type, object? payload, byte[]? binary = null,
                 CancellationToken ct = default)
@@ -1279,7 +1280,8 @@ public sealed class RemoteHost : IAsyncDisposable
                             {
                                 try
                                 {
-                                    shell = ShellHost.Start(request?.Shell ?? "cmd",
+                                    shellKind = request?.Shell ?? "cmd";
+                                    shell = ShellHost.Start(shellKind,
                                         chunk => _ = SendAsync("shell_output", new ShellOutputMsg { Text = chunk }));
                                 }
                                 catch (Exception ex)
@@ -1297,6 +1299,32 @@ public sealed class RemoteHost : IAsyncDisposable
                             shell?.Dispose();
                             shell = null;
                             break;
+                        case "shell_elevate":
+                        {
+                            if (!perms.RemoteShell || !perms.Elevate)
+                            {
+                                await SendAsync("shell_output",
+                                    new ShellOutputMsg { Text = "[Solicitud de elevación no permitida por el host]\r\n" });
+                                break;
+                            }
+                            shell?.Dispose();
+                            shell = null;
+                            await SendAsync("shell_output",
+                                new ShellOutputMsg { Text = "[Solicitando elevación (UAC) en el equipo remoto…]\r\n" });
+                            try
+                            {
+                                shell = await ShellHost.StartElevatedAsync(shellKind,
+                                    chunk => _ = SendAsync("shell_output", new ShellOutputMsg { Text = chunk }));
+                                await SendAsync("shell_output",
+                                    new ShellOutputMsg { Text = "[Shell elevado conectado]\r\n" });
+                            }
+                            catch (Exception ex)
+                            {
+                                await SendAsync("shell_output",
+                                    new ShellOutputMsg { Text = "[Elevación fallida: " + ex.Message + "]\r\n" });
+                            }
+                            break;
+                        }
                         case "bye":
                             session.RemoteSaidBye = true;
                             sessionCts.Cancel();

@@ -18,6 +18,8 @@
                 <ComboBoxItem Content="PowerShell" />
             </ComboBox>
             <Button Content="Reiniciar" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="Restart_Click" />
+            <Button Content="Elevar (UAC)" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="Elevate_Click"
+                    ToolTip="Reinicia el shell con privilegios de administrador (pide UAC en el equipo remoto)" />
             <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" Margin="12,0,0,0"
                        VerticalAlignment="Center" Text="Conectando…" />
         </StackPanel>

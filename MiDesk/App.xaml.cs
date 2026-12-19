@@ -34,6 +34,15 @@ public partial class App : Application
             return;
         }
 
+        // Ayudante elevado del Remote Shell: sin UI, sin instancia única.
+        if (ElevatedShellHelper.TryParse(e.Args, out var pipeName, out var shellKind))
+        {
+            ConfigStore.Load();
+            var code = Task.Run(() => ElevatedShellHelper.Run(pipeName, shellKind)).GetAwaiter().GetResult();
+            Shutdown(code);
+            return;
+        }
+
         _mutex = new Mutex(true, "MiDesk.SingleInstance", out var created);
         var connectAddress = ConnectAddress(e.Args);
         if (!created)
