@@ -132,7 +132,7 @@ public sealed class Permissions
         (nameof(Restart), "Permitir reiniciar el equipo"),
         (nameof(SysInfo), "Permitir solicitar información del sistema"),
         (nameof(Sas), "Permitir Ctrl+Alt+Del"),
-        (nameof(LockAccount), "Autorizado para bloquear el puesto al finalizar"),
+        (nameof(LockAccount), "Permitir solicitar derechos ampliados"),
         (nameof(Print), "Imprimir archivo desde mi computadora"),
     };
 
