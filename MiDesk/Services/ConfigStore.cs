@@ -132,6 +132,12 @@ public static class ConfigStore
                 Config.RecordingNamePrefix = "midesk";
             if (string.IsNullOrWhiteSpace(Config.PrintWatchFolder))
                 Config.PrintWatchFolder = DefaultPrintFolder();
+            // Relays por defecto: el principal y los respaldos (Zorin y el VPS). El
+            // cliente prueba la lista en orden, así que el VPS se usa siempre que esté activo.
+            if (string.IsNullOrWhiteSpace(Config.RelayHost))
+                Config.RelayHost = "midesk.movileslaguna.com";
+            if (string.IsNullOrWhiteSpace(Config.ExtraRelays))
+                Config.ExtraRelays = "midesk.movileslaguna.com:7081, vps.movileslaguna.com:443";
             Save();
         }
     }
