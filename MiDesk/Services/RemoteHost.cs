@@ -418,8 +418,11 @@ public sealed class RemoteHost : IAsyncDisposable
 
             Permissions perms;
             var trusted = ConfigStore.IsTrustedId(_config, hi.Id);
-            var auto = (_config.Unattended && _config.AccessMode == "always"
-                       && IdentityService.HasPassword(_config)) || trusted;
+            // La confianza va por ID, y el ID es un dato público: sin contraseña configurada
+            // no se entra solo (se pide consentimiento). Ver T1 de docs/backlog-auditoria.md.
+            var hasPassword = IdentityService.HasPassword(_config);
+            var auto = (_config.Unattended && _config.AccessMode == "always" && hasPassword) ||
+                       (trusted && hasPassword);
             if (auto)
             {
                 if (trusted) Log.Write($"Acceso automático para ID de confianza {hi.Id}.");
