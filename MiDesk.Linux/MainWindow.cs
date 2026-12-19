@@ -1166,6 +1166,29 @@ public sealed class MainWindow : Window
     private async Task<RemoteGuest> ConnectGuestAsync(string id,
         Func<Task<string?>> password, Func<Task<string?>> twoFactor, CancellationToken ct)
     {
+        // Red local primero: si el equipo responde al descubrimiento, se conecta directo.
+        if (_discovery is not null)
+        {
+            PeerInfo? peer = null;
+            try { peer = await _discovery.ResolveAsync(id, TimeSpan.FromSeconds(1.2)); }
+            catch (Exception ex) { Log.Write("Descubrimiento Linux: " + ex.Message); }
+            if (peer is not null && peer.Port > 0 && SecureTransport.IsValidFingerprint(peer.Fingerprint))
+            {
+                // Fuera del try: un cambio de huella debe abortar la conexión, no degradar al relay.
+                KnownHosts.RequireUnchanged("id:" + id, peer.Fingerprint);
+                try
+                {
+                    var direct = await RemoteGuest.ConnectDirectAsync(peer.Address, peer.Port,
+                        peer.Fingerprint, password, twoFactor, ct);
+                    KnownHosts.Set("id:" + id, peer.Fingerprint);
+                    direct.Route = "LAN directo";
+                    Log.Write($"Linux: conexión LAN directa a {peer.Address}:{peer.Port}");
+                    return direct;
+                }
+                catch (Exception ex) { Log.Write("LAN directo Linux: " + ex.Message); }
+            }
+        }
+
         if (ConfigStore.Config.AllowDirect && _relay is not null)
         {
             P2pCandidate? candidate = null;
