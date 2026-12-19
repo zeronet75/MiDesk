@@ -346,6 +346,9 @@ public sealed class RemoteHost : IAsyncDisposable
         }
 
         var authKey = AuthKey(label);
+        // Por relay la etiqueta lleva un token único por intento: se comparte un contador
+        // global para que los fallos acumulen y la fuerza bruta sea detectable.
+        if (authKey.StartsWith("label:relay:", StringComparison.OrdinalIgnoreCase)) authKey = "relay";
         if (IsAuthBlocked(authKey))
         {
             Log.Write($"Acceso: intento bloqueado desde {authKey}.");
