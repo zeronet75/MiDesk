@@ -41,9 +41,30 @@
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Style="{StaticResource IconBtn}" Content="—" Click="Minimize_Click" ToolTip="Minimizar" />
-                    <Button Style="{StaticResource IconBtn}" Content="□" Click="Maximize_Click" ToolTip="Maximizar" />
-                    <Button Style="{StaticResource IconBtn}" Content="✕" Click="Close_Click" ToolTip="Cerrar" />
+                    <Button Style="{StaticResource IconBtn}" Click="Minimize_Click" ToolTip="Minimizar">
+                        <Path Data="M0,5 L10,5" StrokeThickness="1"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
+                    <Button Style="{StaticResource IconBtn}" Click="Maximize_Click" ToolTip="Maximizar">
+                        <Path StrokeThickness="1" StrokeLineJoin="Miter"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                            <Path.Style>
+                                <Style TargetType="Path">
+                                    <Setter Property="Data" Value="M0.5,0.5 L9.5,0.5 L9.5,9.5 L0.5,9.5 Z" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                     Value="Maximized">
+                                            <Setter Property="Data" Value="M2.5,0.5 L9.5,0.5 L9.5,7.5 M0.5,2.5 L7.5,2.5 L7.5,9.5 L0.5,9.5 Z" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                    </Button>
+                    <Button Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" ToolTip="Cerrar">
+                        <Path Data="M0.5,0.5 L9.5,9.5 M9.5,0.5 L0.5,9.5" StrokeThickness="1"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
