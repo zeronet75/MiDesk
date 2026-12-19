@@ -281,6 +281,11 @@ public partial class MainView : UserControl
             await DisconnectAsync();
             return;
         }
+        if (_host?.SendChatAsync is not null)
+        {
+            StatusText.Text = "Ya hay una sesión remota en curso. Ciérrala antes de iniciar otra.";
+            return;
+        }
 
         var id = IdentityService.NormalizeId(IdBox.Text ?? "");
         if (!IdentityService.IsValidId(id))

@@ -1058,6 +1058,11 @@ public sealed class MainWindow : Window
             await DisconnectAsync();
             return;
         }
+        if (_host?.IncomingState.Id.Length > 0)
+        {
+            SetStatus("Ya hay una sesión remota en curso. Ciérrela antes de iniciar otra.");
+            return;
+        }
 
         var id = IdentityService.NormalizeId(_remoteIdBox.Text ?? "");
         if (!IdentityService.IsValidId(id))

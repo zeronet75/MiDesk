@@ -344,6 +344,8 @@ public static class LocalizationService
             "Session accepted. You can chat with the remote user.",
         ["Borrar el historial de chat con este equipo"] = "Delete the chat history with this computer",
         ["¿Borrar el historial de chat con este equipo?"] = "Delete the chat history with this computer?",
+        ["Ya hay una sesión remota en curso. Ciérrela antes de iniciar otra."] =
+            "A remote session is already in progress. Close it before starting another.",
         ["No se pudo grabar la sesión:"] = "Could not record the session:",
         ["No se pudieron listar las grabaciones:"] = "Could not list recordings:",
         ["Reproduciendo"] = "Playing",

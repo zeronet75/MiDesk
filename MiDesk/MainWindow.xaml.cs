@@ -1001,6 +1001,16 @@ public partial class MainWindow : Window
         await _connectGate.WaitAsync();
         try
         {
+            // Una sola sesión remota a la vez: la entrante y la saliente comparten
+            // estado (presencia, entrada, portapapeles), así que no se permite otra.
+            if (HasActiveRemoteSession())
+            {
+                if (!quiet)
+                    Ui.Alert(this, "Ya hay una sesión remota en curso. Ciérrela antes de iniciar otra.",
+                        "MiDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+                return false;
+            }
+
             Ui.Status(StatusBar, "Conectando…");
             _lastPassword = null;
 
