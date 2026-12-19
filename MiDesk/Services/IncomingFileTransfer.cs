@@ -45,7 +45,9 @@ public sealed class IncomingFileTransfer : IDisposable
         if (string.IsNullOrWhiteSpace(directory))
             throw new ArgumentException("La carpeta de destino está vacía.", nameof(directory));
         Directory.CreateDirectory(directory);
-        var name = string.IsNullOrWhiteSpace(start.Name) ? "archivo" : System.IO.Path.GetFileName(start.Name);
+        var name = string.IsNullOrWhiteSpace(start.Name)
+            ? "archivo"
+            : FileNames.ValidateName(System.IO.Path.GetFileName(start.Name));
 
         if (!string.IsNullOrWhiteSpace(start.ResumeKey) && start.Size > 0)
         {

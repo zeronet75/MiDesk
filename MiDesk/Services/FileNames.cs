@@ -23,7 +23,7 @@ public static class FileNames
         return Path.Combine(directory, $"{stem} ({Guid.NewGuid():N}){ext}");
     }
 
-    private static string ValidateName(string? fileName)
+    internal static string ValidateName(string? fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName))
             throw new ArgumentException("El nombre del archivo está vacío.", nameof(fileName));
