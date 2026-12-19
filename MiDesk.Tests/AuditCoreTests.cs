@@ -78,6 +78,36 @@ public sealed class AuditCoreTests
     }
 
     [Fact]
+    public void ConfigStore_Caps_Chat_History_Per_Peer()
+    {
+        var path = ConfigStore.ChatHistoryPath;
+        var directory = Path.GetDirectoryName(path)!;
+        var hadFile = File.Exists(path);
+        var backup = hadFile ? File.ReadAllBytes(path) : null;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            if (File.Exists(path)) File.Delete(path);
+
+            for (var i = 0; i < ConfigStore.MaxChatMessagesPerPeer + 5; i++)
+                ConfigStore.AddChatMessage("peer-cap", "out", $"m{i}");
+
+            var mine = ConfigStore.LoadChatHistory().Where(x => x.PeerId == "peer-cap").ToList();
+            Assert.Equal(ConfigStore.MaxChatMessagesPerPeer, mine.Count);
+            Assert.Equal("m5", mine[0].Text); // se descartan los más antiguos
+        }
+        finally
+        {
+            Directory.CreateDirectory(directory);
+            if (hadFile && backup is not null) File.WriteAllBytes(path, backup);
+            else
+            {
+                try { if (File.Exists(path)) File.Delete(path); } catch { }
+            }
+        }
+    }
+
+    [Fact]
     public void Permissions_Elevate_Is_Independent_From_LockAccount()
     {
         var perms = new Permissions { LockAccount = true };
