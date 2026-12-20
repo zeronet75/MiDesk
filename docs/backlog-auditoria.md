@@ -1,9 +1,12 @@
 # Backlog de la auditoría (19/12/2026)
 
-## Estado (actualizado)
+## Estado (actualizado 20/12/2026)
 - **Cerrados y publicados** (MiDesk 1.0.21): T1, T2, T3, T4, T5, T6, T7, T8, T9 (ambas partes), T10, T11, T12 y el resto de menores de T16 (proxy, CTS, FormatId de Android).
-- **Parciales**: T13 (Linux recuerda permisos por equipo y Android los usa; falta el diálogo de permisos común en Android) y T14 (textos dinámicos de la UI de Windows traducidos; Linux y Android siguen en español porque no usan LocalizationService).
-- **Pendiente**: T13 (diálogo común), T14 (idioma en Linux/Android) y T15 (tests de los huecos que sigan abiertos).
+- **Cerrados el 20/12/2026**:
+  - **T13**: permisos por equipo en las tres plataformas; Android ya elige los permisos al aceptar (checkboxes con los recordados del equipo, `SavePermissionsFor` y `request.Granted` aplicado en `AndroidHost`).
+  - **T14**: el idioma es global (`ConfigStore.Config.Language`) y Linux y Android ya usan `LocalizationService` (Linux con `AvaloniaLocalization`, Android inicializándolo). Quedan literales sin envolver en Linux/Android: pasan a T17.
+  - **T15**: tests del relay real (nonce, `ERROR fingerprint`, normalización de «-», protección del ID, validación de campos del REG), del respaldo legacy del registro y del respaldo `.sha256` de actualizaciones; el relay falso ya verifica la firma en vez de aceptar cualquier `PROOF`.
+- **Pendiente**: T17 (literales de Linux/Android sin pasar por `LocalizationService.T`).
 
 Hallazgos de la auditoría pendientes de corregir, ordenados por prioridad.
 Cada ticket: archivo(s), qué falla, corrección propuesta y verificación necesaria.
@@ -79,6 +82,7 @@ Cada ticket: archivo(s), qué falla, corrección propuesta y verificación neces
 ### T13 · Modelo de permisos distinto por plataforma
 - `MiDesk/IncomingWindow.xaml.cs:112-148`, `MiDesk.Linux/SessionDialogs.cs`, `MiDesk.Android/MainView.axaml.cs:78-79`
 - Corrección: un diálogo común, recordar por ID y aplicarlo a la sesión.
+- **Cerrado (20/12/2026)**: las tres plataformas usan el mismo modelo `Permissions`, cargan los permisos recordados del equipo al pedir consentimiento, los guardan al aceptar y los aplican a la sesión. Cada plataforma mantiene su propia ventana (WPF/Avalonia/Android), pero el modelo y el comportamiento son comunes.
 
 ## Baja prioridad
 
@@ -86,6 +90,7 @@ Cada ticket: archivo(s), qué falla, corrección propuesta y verificación neces
 - `MiDesk/Services/LocalizationService.cs:549-552,588-610` (+ llamadas en MainWindow/SessionWindow)
 - Linux y Android no usan LocalizationService: el idioma solo afecta a la UI WPF.
 - Corrección: añadir claves o traducir por segmentos; decidir si el idioma es global.
+- **Cerrado (20/12/2026)**: el idioma es global (`ConfigStore.Config.Language`) y Linux y Android ya usan `LocalizationService`. Los literales que aún no pasan por `T()` quedan en T17.
 
 ### T15 · Huecos de tests
 - Relay falso acepta cualquier PROOF; no hay tests del relay (prueba nonce, ERROR fingerprint,
@@ -93,8 +98,26 @@ Cada ticket: archivo(s), qué falla, corrección propuesta y verificación neces
   respaldo legacy ni del respaldo `.sha256`; falta el tope `MaxChatMessagesPerPeer` y el
   rechazo de `elevate` con `Elevate=false`; falta saliente+entrante simultáneos.
 - Corrección: añadir esos tests (varios exigen referenciar MiDesk.Relay desde el proyecto de tests).
+- **Cerrado (20/12/2026)**: `RelayServerTests` arranca el relay real en un puerto efímero y cubre
+  la prueba por nonce, `ERROR fingerprint`, la renovación sin prueba, la normalización de «-»
+  (incluido `UDPINFO`), la validación de campos del REG y dos emparejamientos simultáneos;
+  `RelayTests` cubre el respaldo legacy y que un ERROR explícito no degrada; `UpdateServiceTests`
+  cubre la elección del respaldo `.sha256` y su verificación al descargar. El tope
+  `MaxChatMessagesPerPeer` y el rechazo de `elevate` con `Elevate=false` ya tenían tests.
 
 ### T16 · Menores
 - `DiscoveryService.cs:164` (un ResolveAsync pisa a otro), `ProxyService.cs:158-170` (línea
   larga de proxy sin consumir), `RemoteGuest.cs:839-843` (CTS sin Dispose), `FormatId`
   triplicado y divergente en Android.
+
+## Seguimiento (nuevo, 20/12/2026)
+
+### T17 · Literales de Linux/Android sin pasar por LocalizationService
+- `MiDesk.Linux/MainWindow.cs`, `MiDesk.Linux/SessionDialogs.cs`, `MiDesk.Android/MainView.axaml.cs`
+  (decenas de textos visibles: estados, diálogos, avisos y títulos).
+- `LocalizationService` ya se inicializa en Linux y Android, pero muchos textos se asignan como
+  literales en español y no pasan por `T()`: con el idioma en inglés se muestran sin traducir.
+- Corrección: envolver cada literal visible con `LocalizationService.T(...)`/`Format(...)` y añadir
+  su clave al mapa.
+- Verificación: este equipo puede compilar Linux (Avalonia net8.0) y Android (workload instalada),
+  pero el aspecto final exige probarlo en un dispositivo real de cada plataforma.
