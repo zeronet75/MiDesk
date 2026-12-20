@@ -26,7 +26,7 @@ public partial class IncomingWindow : Window
     public string RemoteId => _request.RemoteId;
 
     /// <summary>True si la solicitud ya fue aceptada (sesión en curso).</summary>
-    public bool IsAccepted => _accepted;
+    public bool IsAccepted => _accepted && !_sessionEnded;
 
     public IncomingWindow(IncomingRequest request)
     {
