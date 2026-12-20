@@ -121,3 +121,12 @@ Cada ticket: archivo(s), qué falla, corrección propuesta y verificación neces
   su clave al mapa.
 - Verificación: este equipo puede compilar Linux (Avalonia net8.0) y Android (workload instalada),
   pero el aspecto final exige probarlo en un dispositivo real de cada plataforma.
+- **En curso (20/12/2026)**, ya verificado en pantalla (Linux en WSLg y móvil Redmi real):
+  - **Arreglo real**: en Android la localización se aplicaba en `AttachedToVisualTree`, demasiado
+    pronto, y no traducía nada; ahora se aplica en `Loaded`.
+  - La **pantalla principal de Android** y la **ventana principal de Linux** se ven completamente
+    en inglés (incluida la barra de estado, que se traduce al actualizarse).
+  - Los **diálogos de Linux** aplican `AvaloniaLocalization` al abrirse y sus textos tienen clave.
+  - Queda pendiente el resto de textos secundarios de Linux (chat, transferencias de archivos,
+    menú de acciones, XDND/SOCKS y mensajes de actualización), sin verificación visual posible
+    sin recorrer cada flujo.
