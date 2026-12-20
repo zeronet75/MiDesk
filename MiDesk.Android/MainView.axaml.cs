@@ -48,11 +48,11 @@ public partial class MainView : UserControl
         InitializeComponent();
         ConfigStore.Load();
         LocalizationService.Initialize(ConfigStore.Config.Language);
-        AttachedToVisualTree += (_, _) => AvaloniaLocalization.Apply(this);
+        Loaded += (_, _) => AvaloniaLocalization.Apply(this);
         var cfg = ConfigStore.Config;
         _host = new AndroidHost(cfg);
         _host.Incoming += OnIncoming;
-        _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+        _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format("Remoto: {0}", text)));
         _relay = new RelayPool(cfg, (stream, label) => _host.HandleStreamAsync(stream, label));
         _relay.Start();
         if (string.IsNullOrEmpty(cfg.DownloadDirectory))
@@ -75,7 +75,7 @@ public partial class MainView : UserControl
         accessTimer.Tick += (_, _) =>
         {
             var enabled = MainActivity.Current?.IsAccessibilityServiceEnabled() ?? false;
-            AccessibilityBtn.Content = enabled ? "Control permitido ✓" : "Permitir control";
+            AccessibilityBtn.Content = enabled ? LocalizationService.T("Control permitido ✓") : LocalizationService.T("Permitir control");
         };
         accessTimer.Start();
         IncomingAccept.Click += (_, _) => ResolveIncoming(true);
@@ -86,7 +86,7 @@ public partial class MainView : UserControl
         ModeBtn.Click += (_, _) =>
         {
             _trackpad = !_trackpad;
-            ModeBtn.Content = _trackpad ? "Modo: Trackpad" : "Modo: Toque";
+            ModeBtn.Content = _trackpad ? LocalizationService.T("Modo: Trackpad") : LocalizationService.T("Modo: Toque");
         };
         PasswordOk.Click += (_, _) =>
         {
@@ -125,12 +125,12 @@ public partial class MainView : UserControl
             if (_guest is not null)
             {
                 await _guest.SendChat(text);
-                AddChat("Yo: " + text);
+                AddChat(LocalizationService.T("Yo: ") + text);
             }
             else if (_host?.SendChatAsync is { } sendHost)
             {
                 await sendHost(text);
-                AddChat("Yo: " + text);
+                AddChat(LocalizationService.T("Yo: ") + text);
             }
         };
         PasteBtn.Click += async (_, _) =>
@@ -151,11 +151,11 @@ public partial class MainView : UserControl
             try
             {
                 await _guest.SendFile(path);
-                AddChat("Enviado: " + Path.GetFileName(path));
+                AddChat(LocalizationService.Format("Enviado: {0}", Path.GetFileName(path)));
             }
             catch (Exception ex)
             {
-                AddChat("Error al enviar: " + ex.Message);
+                AddChat(LocalizationService.Format("Error al enviar: {0}", ex.Message));
             }
         };
     }
@@ -192,14 +192,16 @@ public partial class MainView : UserControl
             return;
         }
         _incoming = request;
-        IncomingText.Text = $"Solicitud de conexión entrante de {request.RemoteAlias} (ID {request.RemoteId}) desde {request.Label}. ¿Aceptar?";
+        IncomingText.Text = LocalizationService.Format(
+            "Solicitud de conexión entrante de {0} (ID {1}) desde {2}. ¿Aceptar?",
+            request.RemoteAlias, request.RemoteId, request.Label);
         // Permisos por equipo (recordados) o los predeterminados, editables antes de aceptar.
         var initial = ConfigStore.LoadPermissionsFor(request.RemoteId) ?? ConfigStore.Config.DefaultPermissions;
         IncomingPerms.Children.Clear();
         _incomingChecks.Clear();
         foreach (var (key, label) in Permissions.All)
         {
-            var box = new Avalonia.Controls.CheckBox { Content = label, FontSize = 11, IsChecked = initial.Get(key) };
+            var box = new Avalonia.Controls.CheckBox { Content = LocalizationService.T(label), FontSize = 11, IsChecked = initial.Get(key) };
             _incomingChecks.Add((key, box));
             IncomingPerms.Children.Add(box);
         }
@@ -234,10 +236,11 @@ public partial class MainView : UserControl
         while (ChatStack.Children.Count > 200) ChatStack.Children.RemoveAt(0);
     }
 
-    private void OnChatReceived(string text) => Dispatcher.UIThread.Post(() => AddChat("Remoto: " + text));
+    private void OnChatReceived(string text) => Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format("Remoto: {0}", text)));
 
     private void OnFileReceived(string path) =>
-        Dispatcher.UIThread.Post(() => AddChat("Archivo recibido: " + Path.GetFileName(path) + " (" + path + ")"));
+        Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format(
+            "Archivo recibido: {0} ({1})", Path.GetFileName(path), path)));
 
     private void OnClipboardReceived(string text) => Dispatcher.UIThread.Post(async () =>
     {
@@ -333,21 +336,21 @@ public partial class MainView : UserControl
         }
         if (_host?.SendChatAsync is not null)
         {
-            StatusText.Text = "Ya hay una sesión remota en curso. Ciérrala antes de iniciar otra.";
+            StatusText.Text = LocalizationService.T("Ya hay una sesión remota en curso. Ciérrala antes de iniciar otra.");
             return;
         }
 
         var id = IdentityService.NormalizeId(IdBox.Text ?? "");
         if (!IdentityService.IsValidId(id))
         {
-            StatusText.Text = "ID no válido: introduce el ID numérico del equipo (6-12 dígitos).";
+            StatusText.Text = LocalizationService.T("ID no válido: introduce el ID numérico del equipo (6-12 dígitos).");
             return;
         }
 
         _connecting = true;
         ConnectBtn.IsEnabled = false;
-        ConnectBtn.Content = "Conectando…";
-        StatusText.Text = $"Conectando con {FormatId(id)}…";
+        ConnectBtn.Content = LocalizationService.T("Conectando…");
+        StatusText.Text = LocalizationService.Format("Conectando con {0}…", FormatId(id));
         try
         {
             ApplyRelaySetting();
@@ -373,8 +376,9 @@ public partial class MainView : UserControl
             guest.ChatReceived += OnChatReceived;
             guest.ClipboardReceived += OnClipboardReceived;
             guest.FileReceived += OnFileReceived;
-            ConnectBtn.Content = "Desconectar";
-            StatusText.Text = "Conectado a " + (string.IsNullOrWhiteSpace(guest.HostName) ? FormatId(guest.HostId) : guest.HostName);
+            ConnectBtn.Content = LocalizationService.T("Desconectar");
+            StatusText.Text = LocalizationService.Format("Conectado a {0}",
+                string.IsNullOrWhiteSpace(guest.HostName) ? FormatId(guest.HostId) : guest.HostName);
             ConfigStore.AddRecent(guest.HostId, guest.HostName);
             _zoom = 1;
             _panX = 0;
@@ -384,8 +388,8 @@ public partial class MainView : UserControl
         }
         catch (Exception ex)
         {
-            StatusText.Text = "No se pudo conectar: " + ex.Message;
-            ConnectBtn.Content = "Conectar";
+            StatusText.Text = LocalizationService.Format("No se pudo conectar: {0}", ex.Message);
+            ConnectBtn.Content = LocalizationService.T("Conectar");
         }
         finally
         {
@@ -423,7 +427,7 @@ public partial class MainView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             _passwordTcs = tcs;
-            PasswordTitle.Text = "Contraseña del equipo remoto";
+            PasswordTitle.Text = LocalizationService.T("Contraseña del equipo remoto");
             PasswordBox.Text = "";
             PasswordPanel.IsVisible = true;
             PasswordBox.Focus();
@@ -437,7 +441,7 @@ public partial class MainView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             _passwordTcs = tcs;
-            PasswordTitle.Text = "Código 2FA del equipo remoto";
+            PasswordTitle.Text = LocalizationService.T("Código 2FA del equipo remoto");
             PasswordBox.Text = "";
             PasswordPanel.IsVisible = true;
             PasswordBox.Focus();
@@ -447,17 +451,17 @@ public partial class MainView : UserControl
 
     private void OnGuestDisconnected() => Dispatcher.UIThread.Post(() =>
     {
-        StatusText.Text = "Se ha perdido la conexión.";
+        StatusText.Text = LocalizationService.T("Se ha perdido la conexión.");
         CleanupGuest();
-        ConnectBtn.Content = "Conectar";
+        ConnectBtn.Content = LocalizationService.T("Conectar");
     });
 
     private async Task DisconnectAsync()
     {
         var guest = _guest;
         CleanupGuest();
-        ConnectBtn.Content = "Conectar";
-        StatusText.Text = "Desconectado.";
+        ConnectBtn.Content = LocalizationService.T("Conectar");
+        StatusText.Text = LocalizationService.T("Desconectado.");
         if (guest is not null) await guest.DisposeAsync();
     }
 

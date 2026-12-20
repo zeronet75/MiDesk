@@ -159,7 +159,7 @@ public sealed class MainWindow : Window
         });
         brand.Children.Add(new TextBlock
         {
-            Text = "Mi ID: " + FormatId(_ownId),
+            Text = LocalizationService.T("Mi ID: ") + FormatId(_ownId),
             Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA8)),
             VerticalAlignment = VerticalAlignment.Center
         });
@@ -1035,7 +1035,7 @@ public sealed class MainWindow : Window
         {
             var size = _frameWidth > 0 ? $" · {_frameWidth}x{_frameHeight}" : "";
             var route = string.IsNullOrWhiteSpace(_guest.Route) ? "" : $" · {_guest.Route}";
-            _statusText.Text = $"Conectado a {_hostLabel} · {_fps} fps{size}{route}";
+            _statusText.Text = LocalizationService.Format("Conectado a {0} · {1} fps{2}{3}", _hostLabel, _fps, size, route);
             return;
         }
         var incoming = _host?.IncomingState ?? (0, "", "");
@@ -1045,12 +1045,16 @@ public sealed class MainWindow : Window
                 ? FormatId(incoming.Id)
                 : incoming.Alias + " (" + FormatId(incoming.Id) + ")";
             var extra = incoming.Count > 1 ? $" +{incoming.Count - 1}" : "";
-            _statusText.Text = $"Sesión entrante activa de {who}{extra} · " +
-                               $"Host Linux escuchando en {ConfigStore.Config.ListenPort} · Mi ID: {FormatId(_ownId)}";
+            _statusText.Text = LocalizationService.Format(
+                "Sesión entrante activa de {0}{1} · Host Linux escuchando en {2} · Mi ID: {3}",
+                who, extra, ConfigStore.Config.ListenPort, FormatId(_ownId));
             return;
         }
-        var host = _hostStarted ? "Host Linux escuchando en " + ConfigStore.Config.ListenPort + " · " : "";
-        _statusText.Text = "Desconectado · " + host + "Mi ID: " + FormatId(_ownId);
+        var host = _hostStarted
+            ? LocalizationService.Format("Host Linux escuchando en {0} · ", ConfigStore.Config.ListenPort)
+            : "";
+        _statusText.Text = LocalizationService.T("Desconectado · ") + host +
+                           LocalizationService.T("Mi ID: ") + FormatId(_ownId);
     }
 
     private async Task ConnectAsync()
@@ -1077,7 +1081,7 @@ public sealed class MainWindow : Window
         _connecting = true;
         _connectButton.IsEnabled = false;
         _connectButton.Content = "Conectando…";
-        SetStatus("Conectando con " + FormatId(id) + "…");
+        SetStatus(LocalizationService.Format("Conectando con {0}…", FormatId(id)));
 
         try
         {

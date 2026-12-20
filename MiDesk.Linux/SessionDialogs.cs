@@ -96,6 +96,7 @@ public sealed class ConsentDialog : Window
         });
         root.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
         Content = root;
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
     }
 
     private CheckBox TrustBox { get; } = new();
@@ -151,6 +152,7 @@ public sealed class ActionsDialog : Window
                     title.Contains(query, StringComparison.OrdinalIgnoreCase);
         };
         Content = root;
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
         Loaded += (_, _) => search.Focus();
     }
 }
@@ -241,6 +243,8 @@ public sealed class LinuxShellWindow : Window
         root.Children.Add(new ScrollViewer { Content = _output });
 
         Content = root;
+
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
         _guest.ShellOutput += OnOutput;
         Loaded += (_, _) =>
         {
@@ -345,6 +349,8 @@ public sealed class LinuxTunnelWindow : Window
         panel.Children.Add(buttons);
 
         Content = panel;
+
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
         Closed += async (_, _) => await DisposeSessionAsync();
     }
 
