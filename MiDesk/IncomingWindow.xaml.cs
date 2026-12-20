@@ -236,8 +236,10 @@ public partial class IncomingWindow : Window
             _localClose = true;
             _request.Session.Close();
         }
-        // Aviso también cuando el cierre lo pide este equipo (antes solo sonaba).
+        // Aviso (texto y sonido) también cuando el cierre lo pide este equipo:
+        // al marcar la sesión como notificada, NotifySessionEnd ya no corre.
         _sessionEndNotified = true;
+        AlertSound.SessionEnded();
         Ui.Toast(LocalizationService.T("Conexión remota finalizada"));
         Close();
     }
