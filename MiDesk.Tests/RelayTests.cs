@@ -213,6 +213,7 @@ public sealed class RelayTests
         var alias = Convert.ToBase64String(Encoding.UTF8.GetBytes("Portatil"));
         var text = Convert.ToBase64String(Encoding.UTF8.GetBytes("Conectate por favor"));
         var regSeen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var proofValid = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var serverTask = Task.Run(async () =>
         {
@@ -220,12 +221,26 @@ public sealed class RelayTests
             {
                 using var client = await listener.AcceptTcpClientAsync();
                 var stream = client.GetStream();
-                regSeen.TrySetResult(await ReadLineAsync(stream));
-                // Prueba de identidad: el relay manda un nonce y espera la firma.
-                var nonce = Convert.ToBase64String(new byte[32]);
-                await stream.WriteAsync(Encoding.UTF8.GetBytes($"NONCE {nonce}\n"));
+                var reg = await ReadLineAsync(stream);
+                regSeen.TrySetResult(reg);
+                // Prueba de identidad: el relay manda un nonce y exige la firma real
+                // del certificado anunciado en el REG (no vale cualquier PROOF).
+                var nonce = RandomNumberGenerator.GetBytes(32);
+                await stream.WriteAsync(Encoding.UTF8.GetBytes($"NONCE {Convert.ToBase64String(nonce)}\n"));
                 var proof = await ReadLineAsync(stream);
-                if (!proof.StartsWith("PROOF ", StringComparison.Ordinal)) return;
+                var valid = false;
+                try
+                {
+                    var fields = reg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    using var cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(fields[^1]));
+                    var signature = Convert.FromBase64String(proof["PROOF ".Length..]);
+                    using var rsa = cert.GetRSAPublicKey();
+                    valid = rsa is not null &&
+                        rsa.VerifyData(nonce, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                }
+                catch { }
+                proofValid.TrySetResult(valid);
+                if (!valid) return;
                 await stream.WriteAsync("OK\n"u8.ToArray());
                 await stream.WriteAsync(Encoding.UTF8.GetBytes($"INVITE 536213629 {alias} {text}\n"));
                 await Task.Delay(1000);
@@ -248,6 +263,8 @@ public sealed class RelayTests
             Assert.StartsWith("REG ", reg);
 
             var inv = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(await proofValid.Task.WaitAsync(TimeSpan.FromSeconds(5)),
+                "el relay falso debe recibir una FIRMA válida del nonce, no cualquier PROOF");
             Assert.Equal("536213629", inv.FromId);
             Assert.Equal("Portatil", inv.FromAlias);
             Assert.Equal("Conectate por favor", inv.Text);
@@ -336,6 +353,123 @@ public sealed class RelayTests
         Assert.Equal("", items[1].Url);
         Assert.True(items[2].Url.Length == 0);
         Assert.Empty(NewsService.Parse("no es json"));
+    }
+
+    [Fact]
+    public async Task RelayClient_Retries_Without_Proof_When_Relay_Does_Not_Ask_For_It()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var firstReg = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondReg = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                // Relay antiguo: responde OK sin pedir la prueba de identidad.
+                using (var first = await listener.AcceptTcpClientAsync())
+                {
+                    var stream = first.GetStream();
+                    firstReg.TrySetResult(await ReadLineAsync(stream));
+                    await stream.WriteAsync("OK\n"u8.ToArray());
+                    await Task.Delay(200);
+                }
+                // Reintento en modo clásico: el REG ya no debe llevar el certificado.
+                using var second = await listener.AcceptTcpClientAsync();
+                var secondStream = second.GetStream();
+                secondReg.TrySetResult(await ReadLineAsync(secondStream));
+                await secondStream.WriteAsync("OK\n"u8.ToArray());
+                await Task.Delay(500);
+            }
+            catch { }
+        });
+
+        var cfg = ConfigStore.Config;
+        var saved = (cfg.RelayHost, cfg.RelayPort, cfg.Id);
+        RelayClient? relay = null;
+        try
+        {
+            cfg.RelayHost = "127.0.0.1";
+            cfg.RelayPort = port;
+            cfg.Id = "561213629";
+            relay = new RelayClient(cfg, (_, _) => Task.CompletedTask);
+            relay.Start();
+
+            var first = await firstReg.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(first.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 7,
+                "REG inicial: " + first + " | cert vacío: " + (SecureTransport.PublicCertificateBase64.Length == 0));
+
+            var second = await secondReg.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(6, second.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+        }
+        finally
+        {
+            if (relay is not null) await relay.DisposeAsync();
+            (cfg.RelayHost, cfg.RelayPort, cfg.Id) = saved;
+            listener.Stop();
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task RelayClient_Keeps_Proof_After_Explicit_Error()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var firstReg = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondReg = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                using (var first = await listener.AcceptTcpClientAsync())
+                {
+                    var stream = first.GetStream();
+                    firstReg.TrySetResult(await ReadLineAsync(stream));
+                    await stream.WriteAsync("ERROR fingerprint\n"u8.ToArray());
+                    await Task.Delay(200);
+                }
+                using var second = await listener.AcceptTcpClientAsync();
+                var secondStream = second.GetStream();
+                secondReg.TrySetResult(await ReadLineAsync(secondStream));
+                var nonce = RandomNumberGenerator.GetBytes(32);
+                await secondStream.WriteAsync(Encoding.UTF8.GetBytes($"NONCE {Convert.ToBase64String(nonce)}\n"));
+                _ = await ReadLineAsync(secondStream); // PROOF
+                await secondStream.WriteAsync("OK\n"u8.ToArray());
+                await Task.Delay(500);
+            }
+            catch { }
+        });
+
+        var cfg = ConfigStore.Config;
+        var saved = (cfg.RelayHost, cfg.RelayPort, cfg.Id);
+        RelayClient? relay = null;
+        try
+        {
+            cfg.RelayHost = "127.0.0.1";
+            cfg.RelayPort = port;
+            cfg.Id = "561213629";
+            relay = new RelayClient(cfg, (_, _) => Task.CompletedTask);
+            relay.Start();
+
+            var first = await firstReg.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(7, first.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+
+            // Un ERROR explícito es un rechazo real: no se degrada al REG clásico.
+            var second = await secondReg.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(7, second.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+        }
+        finally
+        {
+            if (relay is not null) await relay.DisposeAsync();
+            (cfg.RelayHost, cfg.RelayPort, cfg.Id) = saved;
+            listener.Stop();
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+        }
     }
 
     private static async Task<string> ReadLineAsync(Stream stream)

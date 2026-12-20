@@ -96,7 +96,16 @@ public static class UpdateService
 
         using var doc = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-        var root = PickRelease(doc.RootElement, beta);
+        return ParseRelease(doc.RootElement, beta);
+    }
+
+    /// <summary>
+    /// Elige el release y lo convierte en <see cref="UpdateInfo"/>: instalador de esta
+    /// instalación, tamaño y firma (digest del asset o, si falta, la URL del «.sha256»).
+    /// </summary>
+    internal static UpdateInfo? ParseRelease(JsonElement document, bool beta)
+    {
+        var root = PickRelease(document, beta);
         if (root.ValueKind != JsonValueKind.Object) return null;
         if (!root.TryGetProperty("tag_name", out var tagElement)) return null;
         var tag = tagElement.GetString() ?? "";

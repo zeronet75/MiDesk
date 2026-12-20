@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MiDesk\MiDesk.csproj" />
+    <ProjectReference Include="..\MiDesk.Relay\MiDesk.Relay.csproj" />
   </ItemGroup>
 
   <ItemGroup>

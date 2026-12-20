@@ -30,7 +30,8 @@ static void RunWindowsService(int port) =>
 var port = args.Length > 0 && int.TryParse(args[0], out var p) ? p : 7080;
 var listener = new TcpListener(IPAddress.Any, port);
 listener.Start();
-Console.WriteLine($"[MiDesk.Relay] Escuchando en 0.0.0.0:{port}");
+var boundPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+Console.WriteLine($"[MiDesk.Relay] Escuchando en 0.0.0.0:{boundPort}");
 Console.WriteLine("  REG <id>        → registro de un equipo");
 Console.WriteLine("  CONNECT <id>    → solicitar sesión contra un equipo");
 Console.WriteLine("  PAIR <token>    → conexión de datos emparejada");
