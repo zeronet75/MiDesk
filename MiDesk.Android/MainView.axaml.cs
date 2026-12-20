@@ -227,7 +227,7 @@ public partial class MainView : UserControl
     {
         ChatStack.Children.Add(new TextBlock
         {
-            Text = text,
+            Text = LocalizationService.T(text),
             FontSize = 12,
             TextWrapping = Avalonia.Media.TextWrapping.Wrap
         });

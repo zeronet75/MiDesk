@@ -979,7 +979,8 @@ public sealed class MainWindow : Window
         return string.Join(" ", parts);
     }
 
-    private void SetStatus(string text) => Dispatcher.UIThread.Post(() => _statusText.Text = text);
+    private void SetStatus(string text) =>
+        Dispatcher.UIThread.Post(() => _statusText.Text = LocalizationService.T(text));
 
     private async Task StartHostAsync()
     {
@@ -1615,7 +1616,8 @@ public sealed class MainWindow : Window
         var prefix = stamp.Year > 2000 ? $"[{stamp:HH:mm}] " : "";
         var block = new TextBlock
         {
-            Text = prefix + text,
+            // Traduce los prefijos conocidos («Yo: », «Remoto: ») y deja el resto.
+            Text = LocalizationService.T(prefix + text),
             TextWrapping = TextWrapping.Wrap
         };
         var menu = new ContextMenu();
