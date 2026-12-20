@@ -6,7 +6,7 @@
   - **T13**: permisos por equipo en las tres plataformas; Android ya elige los permisos al aceptar (checkboxes con los recordados del equipo, `SavePermissionsFor` y `request.Granted` aplicado en `AndroidHost`).
   - **T14**: el idioma es global (`ConfigStore.Config.Language`) y Linux y Android ya usan `LocalizationService` (Linux con `AvaloniaLocalization`, Android inicializándolo). Quedan literales sin envolver en Linux/Android: pasan a T17.
   - **T15**: tests del relay real (nonce, `ERROR fingerprint`, normalización de «-», protección del ID, validación de campos del REG), del respaldo legacy del registro y del respaldo `.sha256` de actualizaciones; el relay falso ya verifica la firma en vez de aceptar cualquier `PROOF`.
-- **Pendiente**: T17 (literales de Linux/Android sin pasar por `LocalizationService.T`).
+- **Seguimiento**: T17 cerrado en código el 20/12/2026; queda sin verificar visualmente el flujo secundario de Linux/Android.
 
 Hallazgos de la auditoría pendientes de corregir, ordenados por prioridad.
 Cada ticket: archivo(s), qué falla, corrección propuesta y verificación necesaria.
@@ -121,12 +121,14 @@ Cada ticket: archivo(s), qué falla, corrección propuesta y verificación neces
   su clave al mapa.
 - Verificación: este equipo puede compilar Linux (Avalonia net8.0) y Android (workload instalada),
   pero el aspecto final exige probarlo en un dispositivo real de cada plataforma.
-- **En curso (20/12/2026)**, ya verificado en pantalla (Linux en WSLg y móvil Redmi real):
+- **Cerrado en código (20/12/2026)**, verificado en pantalla (Linux en WSLg y móvil Redmi real):
   - **Arreglo real**: en Android la localización se aplicaba en `AttachedToVisualTree`, demasiado
     pronto, y no traducía nada; ahora se aplica en `Loaded`.
   - La **pantalla principal de Android** y la **ventana principal de Linux** se ven completamente
     en inglés (incluida la barra de estado, que se traduce al actualizarse).
   - Los **diálogos de Linux** aplican `AvaloniaLocalization` al abrirse y sus textos tienen clave.
-  - Queda pendiente el resto de textos secundarios de Linux (chat, transferencias de archivos,
-    menú de acciones, XDND/SOCKS y mensajes de actualización), sin verificación visual posible
-    sin recorrer cada flujo.
+  - El resto de textos secundarios de Linux (chat, transferencias, acciones, XDND/SOCKS,
+    actualización e invitaciones) ya pasan por `T()`/`Format()` y tienen clave en el mapa.
+  - **Sin verificar visualmente**: los flujos secundarios (diálogos de consentimiento, chat,
+    transferencias, acciones, XDND/SOCKS y actualización) porque exigen una sesión remota real en
+    cada plataforma; están compilados y cubiertos por los tests, pero no vistos en pantalla.
