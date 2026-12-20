@@ -83,6 +83,8 @@
   <a href="#invitaciones">Invitaciones</a>
   <a href="#ajustes">Ajustes</a>
   <a href="#relay">Relay y red</a>
+  <a href="#dispositivos">Android y Linux</a>
+  <a href="#actualizaciones">Actualizaciones</a>
 </nav>
 
 <main>
@@ -102,7 +104,7 @@
     <tr><td>ID</td><td><code>536 213 629</code></td><td>Lo normal: busca en la red local y en el relay</td></tr>
     <tr><td>IP:puerto</td><td><code>192.168.1.50:7075</code></td><td>Red local o puerto abierto; pide la huella la primera vez</td></tr>
   </table>
-  <div class="tip">El ID se muestra en la ventana principal, junto a tu nombre de equipo.</div>
+  <div class="tip">El ID se muestra en la ventana principal, junto a tu nombre de equipo. Puedes compartirlo como QR desde el menú ☰ → «Compartir mi ID».</div>
 </section>
 
 <section id="seguridad" class="red">
@@ -123,7 +125,9 @@
   <ul>
     <li><strong>Contraseña de acceso:</strong> menú ☰ → «Cambiar la contraseña de este puesto de trabajo». Permite el acceso desatendido.</li>
     <li><strong>Doble factor (2FA):</strong> opcional, con aplicación de códigos.</li>
-    <li><strong>Equipos de confianza:</strong> los IDs de la libreta marcados como de confianza entran sin ventana de aceptación.</li>
+    <li><strong>Equipos de confianza:</strong> los IDs de la libreta marcados como de confianza no muestran ventana de aceptación, pero <strong>siguen pidiendo la contraseña de acceso</strong>.</li>
+    <li><strong>Permisos recordados:</strong> lo que concedas o niegues a un equipo se recuerda para la próxima vez; puedes cambiarlo al aceptar.</li>
+    <li><strong>Una sola sesión a la vez:</strong> mientras hay una sesión activa (entrante o saliente) no se acepta otra.</li>
     <li><strong>Fijado del certificado:</strong> cada equipo tiene una huella SHA-256; si cambia, MiDesk avisa en vez de conectar.</li>
   </ul>
   <div class="warn">Nunca aceptes conexiones que no esperas. Si concedes control del ratón y teclado, el otro equipo puede manejar el tuyo.</div>
@@ -163,13 +167,15 @@
   <h3>Impresora virtual</h3>
   <p>Imprime un documento en la impresora «MiDesk Impresora Virtual»: el PDF se guarda en la carpeta vigilada y se imprime en el equipo remoto durante la sesión.</p>
   <div class="tip">Los archivos recibidos se guardan en Descargas (o en la carpeta configurada en Ajustes) y la barra de estado indica el nombre y el porcentaje.</div>
+  <div class="tip">Si una transferencia se corta, al repetirla <strong>continúa por donde iba</strong> en vez de empezar de nuevo. El historial de transferencias permite reenviar un archivo ya enviado.</div>
 </section>
 
 <section id="chat" class="purple">
   <h2><span class="ico">💬</span> Chat y portapapeles</h2>
   <p class="lead">Comunicación rápida sin salir de la sesión.</p>
   <ul>
-    <li><strong>Chat:</strong> panel lateral con historial de la conversación (se guarda por equipo).</li>
+    <li><strong>Chat:</strong> panel lateral con historial de la conversación (se guarda por equipo, con tope de mensajes y hora en cada mensaje).</li>
+    <li><strong>Buscar y borrar:</strong> se puede buscar dentro de la conversación y borrar el historial de ese equipo.</li>
     <li><strong>Portapapeles:</strong> lo que copies en un equipo se puede pegar en el otro (texto y archivos), si el host lo permite.</li>
     <li><strong>Enviar texto:</strong> pega texto largo en el chat en vez de escribirlo con el teclado remoto.</li>
   </ul>
@@ -212,6 +218,7 @@
     <li>Todo el tráfico va por la misma conexión cifrada de la sesión.</li>
   </ol>
   <div class="warn">Los comandos se ejecutan con los permisos del usuario que corre MiDesk en el equipo remoto. Revisa antes de ejecutar algo destructivo.</div>
+  <p>Si el host concede el permiso <strong>«Permitir solicitar derechos ampliados»</strong>, la shell puede pedir elevación (UAC en Windows) para comandos de administrador.</p>
 </section>
 
 <section id="vpn" class="teal">
@@ -243,6 +250,8 @@
     <li>La miniatura es el <strong>fondo de escritorio</strong> del equipo al que te conectaste.</li>
     <li>El punto indica si está <strong>en línea</strong> (verde) o no (gris).</li>
     <li>Los <strong>tres puntos (⋮)</strong> de la tarjeta abren el menú con todas las acciones.</li>
+    <li>El <strong>buscador</strong> filtra las sesiones por nombre o ID, y la presencia se refresca en tiempo real.</li>
+    <li>Si el equipo está apagado y su red lo permite, se puede <strong>encender en remoto</strong> (Wake-on-LAN).</li>
   </ul>
   <h3>Acciones del menú ⋮</h3>
   <table>
@@ -256,6 +265,11 @@
     <tr><td>Poner en el escritorio</td><td>Crea un acceso directo que conecta con ese equipo.</td></tr>
     <tr><td>Cambiar nombre / Quitar</td><td>Renombra la entrada o la elimina (y su miniatura).</td></tr>
   </table>
+  <h3>Historial y registros</h3>
+  <ul>
+    <li><strong>Historial de transferencias:</strong> archivos enviados y recibidos, con opción de reenviarlos.</li>
+    <li><strong>Registro de conexiones:</strong> las conexiones realizadas con su resultado.</li>
+  </ul>
 </section>
 
 <section id="libreta" class="blue">
@@ -285,12 +299,13 @@
   <p class="lead">La configuración se guarda en el equipo y se aplica al momento.</p>
   <h3>Categorías de Ajustes</h3>
   <div class="grid">
-    <div class="tile"><strong>Cuenta</strong><span>ID, alias, contraseña, 2FA.</span></div>
+    <div class="tile"><strong>Cuenta</strong><span>ID (con QR para compartirlo), alias, contraseña, 2FA.</span></div>
     <div class="tile"><strong>Conexión</strong><span>Relay, P2P, UPnP/NAT-PMP, DDNS.</span></div>
     <div class="tile"><strong>Seguridad</strong><span>IDs de confianza, puerto, permisos por defecto.</span></div>
     <div class="tile"><strong>Audio / Vídeo</strong><span>Dispositivos, FPS y calidad.</span></div>
     <div class="tile"><strong>Grabación</strong><span>Carpetas de capturas y grabaciones de sesión y pantalla.</span></div>
     <div class="tile"><strong>Interfaz</strong><span>Tema claro/oscuro, idioma, notificaciones.</span></div>
+    <div class="tile"><strong>Actualizaciones</strong><span>Canal estable o beta, versión portable.</span></div>
   </div>
   <p>El buscador de ajustes filtra las categorías por nombre.</p>
 </section>
@@ -301,10 +316,43 @@
   <ul>
     <li><strong>Conexión directa (P2P):</strong> MiDesk intenta primero UDP/TCP directo; es más rápida y no pasa por el servidor.</li>
     <li><strong>Relay:</strong> si el P2P no es posible, un servidor reenvía el tráfico cifrado (no puede leerlo).</li>
+    <li><strong>Varios relays a la vez:</strong> el equipo se registra en todos los configurados (por defecto el principal, el de Zorin y el del VPS) y al conectar se prueba cada uno; si uno cae, siguen los demás.</li>
     <li><strong>NAT:</strong> UPnP y NAT-PMP abren el puerto automáticamente si el router lo permite; si no, se abre a mano.</li>
     <li><strong>DDNS:</strong> mantiene un nombre apuntando a tu IP cuando cambia.</li>
   </ul>
   <p>La barra de estado de la ventana principal indica si estás conectado al relay y con qué ruta se estableció cada sesión.</p>
+</section>
+
+<section id="dispositivos" class="green">
+  <h2><span class="ico">📱</span> MiDesk en Android y Linux</h2>
+  <p class="lead">El mismo ID, la misma libreta y los mismos relays funcionan en Windows, Linux y Android.</p>
+  <h3>Android</h3>
+  <ul>
+    <li><strong>Conectar:</strong> escribe el ID del equipo y pulsa <strong>Conectar</strong>. La caja de relay indica por dónde se sale.</li>
+    <li><strong>Compartir este móvil:</strong> «Compartir pantalla» pide permiso a Android y publica la pantalla; «Permitir control» activa el servicio de accesibilidad que permite inyectar toques y teclas.</li>
+    <li><strong>Durante la sesión:</strong> «Modo: Trackpad» mueve un cursor con el dedo y un toque hace clic; «Modo: Toque» toca directamente la pantalla remota. Dos dedos hacen zoom y desplazan. El teclado y el chat están en la barra superior.</li>
+    <li><strong>Idioma:</strong> el botón «Idioma: ES/EN» de la pantalla principal cambia el idioma de la app al momento.</li>
+    <li>Al recibir una conexión se eligen los permisos; se recuerdan para ese equipo.</li>
+  </ul>
+  <h3>Linux</h3>
+  <ul>
+    <li>La app de escritorio tiene las mismas funciones principales: conectar, compartir este equipo, chat, archivos, túneles, Remote Shell, noticias e invitaciones.</li>
+    <li>Se instala con el paquete <code>.deb</code> de cada release y se actualiza desde la propia app.</li>
+    <li>El modo de vista de las sesiones recientes y su presencia se recuerdan entre arranques.</li>
+  </ul>
+  <div class="tip">El idioma se elige en Ajustes → Interfaz (en Android, además, con el botón «Idioma»).</div>
+</section>
+
+<section id="actualizaciones" class="blue">
+  <h2><span class="ico">⬆️</span> Actualizaciones y versiones</h2>
+  <p class="lead">MiDesk se actualiza desde los releases de GitHub.</p>
+  <ul>
+    <li><strong>Buscar actualizaciones:</strong> desde el menú ☰ → «Actualizar» (o el botón «Actualizar» de la barra en Linux).</li>
+    <li><strong>Descarga verificada:</strong> se comprueba el tamaño y el SHA-256 publicado antes de instalar.</li>
+    <li><strong>Canal beta:</strong> opcional en Ajustes; incluye versiones de prueba antes que el canal estable.</li>
+    <li><strong>Versión portable:</strong> si existe <code>portable.txt</code> junto al ejecutable, los datos se guardan en <code>MiDesk-data</code> y la app también se actualiza sola.</li>
+  </ul>
+  <div class="tip">La versión actual aparece en el menú ☰ y en Ajustes → Cuenta.</div>
 </section>
 
 </main>
