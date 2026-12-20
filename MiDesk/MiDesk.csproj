@@ -9,7 +9,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>MiDesk</AssemblyName>
     <RootNamespace>MiDesk</RootNamespace>
-    <Version>1.0.30</Version>
+    <Version>1.0.31</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- El manifiesto fija PerMonitorV2 para WPF/DXGI; el analizador de WinForms no aplica. -->
