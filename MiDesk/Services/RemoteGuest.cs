@@ -129,6 +129,8 @@ public sealed class RemoteGuest : IAsyncDisposable
     public async Task AttachAsync(Stream stream, Func<Task<string?>> passwordProvider,
         Func<Task<string?>>? twoFactorProvider, CancellationToken ct, Action? onChallenge = null)
     {
+        // Si el host desaparece, el keepalive TCP cierra la conexión en vez de colgarla.
+        NetUtil.EnableKeepAlive(stream);
         _stream = stream;
         _cts = new CancellationTokenSource();
 

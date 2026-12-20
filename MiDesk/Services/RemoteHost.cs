@@ -321,6 +321,8 @@ public sealed class RemoteHost : IAsyncDisposable
     public async Task HandleStreamAsync(Stream stream, string label, bool alreadySecured = false,
         CancellationToken outer = default)
     {
+        // Detecta un invitado caído o suspendido aunque la conexión quede medio abierta.
+        NetUtil.EnableKeepAlive(stream);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         var sendLock = new SemaphoreSlim(1, 1);
         try

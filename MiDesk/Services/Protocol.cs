@@ -69,6 +69,29 @@ public static class Protocol
 /// <summary>Utilidades de red compartidas por host, invitado y relay.</summary>
 public static class NetUtil
 {
+    /// <summary>
+    /// Activa el keepalive TCP (30 s, 3 reintentos) si el flujo es una conexión TCP.
+    /// Así el sistema detecta un equipo caído o suspendido y cierra la conexión en
+    /// lugar de dejar la sesión colgada para siempre.
+    /// </summary>
+    public static void EnableKeepAlive(Stream stream)
+    {
+        if (stream is not System.Net.Sockets.NetworkStream ns) return;
+        try
+        {
+            var socket = ns.Socket;
+            socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Socket,
+                System.Net.Sockets.SocketOptionName.KeepAlive, true);
+            socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp,
+                System.Net.Sockets.SocketOptionName.TcpKeepAliveTime, 30);
+            socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp,
+                System.Net.Sockets.SocketOptionName.TcpKeepAliveInterval, 10);
+            socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp,
+                System.Net.Sockets.SocketOptionName.TcpKeepAliveRetryCount, 3);
+        }
+        catch { }
+    }
+
     public static string LocalIPv4()
     {
         try
