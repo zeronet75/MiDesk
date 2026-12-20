@@ -3,6 +3,8 @@
 
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using MiDesk.Services;
 
@@ -257,6 +259,62 @@ public sealed class RelayTests
             cfg.RelayPort = saved.RelayPort;
             listener.Stop();
             try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task RelayClient_Signs_The_Nonce_With_Its_Certificate()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var verified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                using var client = await listener.AcceptTcpClientAsync();
+                var stream = client.GetStream();
+                var reg = await ReadLineAsync(stream);
+                var fields = reg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(fields[^1]));
+                var nonce = new byte[32];
+                Random.Shared.NextBytes(nonce);
+                await stream.WriteAsync(Encoding.UTF8.GetBytes($"NONCE {Convert.ToBase64String(nonce)}\n"));
+                var proof = await ReadLineAsync(stream);
+                var signature = Convert.FromBase64String(proof["PROOF ".Length..]);
+                using var rsa = cert.GetRSAPublicKey();
+                verified.TrySetResult(rsa is not null &&
+                    rsa.VerifyData(nonce, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+                await stream.WriteAsync("OK\n"u8.ToArray());
+                await Task.Delay(500);
+            }
+            catch (Exception ex)
+            {
+                verified.TrySetException(ex);
+            }
+        });
+
+        var cfg = ConfigStore.Config;
+        var saved = (cfg.RelayHost, cfg.RelayPort);
+        RelayClient? relay = null;
+        try
+        {
+            cfg.RelayHost = "127.0.0.1";
+            cfg.RelayPort = port;
+            relay = new RelayClient(cfg, (_, _) => Task.CompletedTask);
+            relay.Start();
+            Assert.True(await verified.Task.WaitAsync(TimeSpan.FromSeconds(15)),
+                "el relay debe recibir una firma válida del nonce con el certificado del equipo");
+        }
+        finally
+        {
+            if (relay is not null) await relay.DisposeAsync();
+            cfg.RelayHost = saved.RelayHost;
+            cfg.RelayPort = saved.RelayPort;
+            listener.Stop();
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
         }
     }
 
