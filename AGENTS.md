@@ -48,6 +48,7 @@
 
 - Máximo **3 agentes pesados** simultáneos.
 - Nunca afirmar «no hay errores»: decir **qué se comprobó**, **con qué evidencia** y **qué queda sin verificar**.
+- **Ejecución remota**: un comando por SSH solo cuenta como hecho cuando se ha ejecutado y se ha visto su salida real. Nunca pegar el comando en el chat como respuesta; si la llamada no se ejecuta, reintentarla en el acto y verificar su efecto (puerto, proceso, archivo).
 
 ## Agentes (`./.opencode/agents/`)
 
