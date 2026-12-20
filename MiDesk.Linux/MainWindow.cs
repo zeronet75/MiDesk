@@ -905,7 +905,7 @@ public sealed class MainWindow : Window
             });
         }
         ConfigStore.SaveContacts(contacts);
-        SetStatus(recent.Display + " añadido a favoritos.");
+        SetStatus(LocalizationService.Format("{0} añadido a favoritos.", recent.Display));
     }
 
     private async Task RenameRecentAsync(RecentSession recent)
@@ -1009,7 +1009,7 @@ public sealed class MainWindow : Window
             if (ConfigStore.Config.NotifyInvitations && !IsActive)
             {
                 LinuxNotify.Invitation("Solicitud de conexión",
-                    (string.IsNullOrWhiteSpace(alias) ? "Equipo " + FormatId(id) : alias) + " quiere conectarse.");
+                    LocalizationService.Format("Equipo {0} quiere conectarse.", string.IsNullOrWhiteSpace(alias) ? FormatId(id) : alias));
             }
             var dialog = new ConsentDialog(id, alias, address);
             return await dialog.ShowDialog<Permissions?>(this);
@@ -1463,20 +1463,20 @@ public sealed class MainWindow : Window
         var current = LinuxUpdateCheck.CurrentVersion;
         if (release is null || latest is null || current is null || latest <= current)
         {
-            SetStatus("Ya tienes la última versión de MiDesk Linux (" + current + ").");
+            SetStatus(LocalizationService.Format("Ya tienes la última versión de MiDesk Linux ({0}).", current?.ToString() ?? ""));
             return;
         }
         if (string.IsNullOrWhiteSpace(release.DebUrl))
         {
-            SetStatus("Hay una versión nueva (" + release.Tag + ") pero el release no incluye el paquete .deb.");
+            SetStatus(LocalizationService.Format("Hay una versión nueva ({0}) pero el release no incluye el paquete .deb.", release.Tag));
             return;
         }
 
         var confirm = new ConfirmDialog("MiDesk",
-            $"Hay una versión nueva ({release.Tag}). ¿Descargar e instalar ahora?");
+            LocalizationService.Format("Hay una versión nueva ({0}). ¿Descargar e instalar ahora?", release.Tag));
         if (!await confirm.ShowDialog<bool>(this)) return;
 
-        SetStatus("Descargando " + release.Tag + "…");
+        SetStatus(LocalizationService.Format("Descargando {0}…", release.Tag));
         var deb = await LinuxUpdateCheck.DownloadDebAsync(release);
         if (deb is null)
         {
@@ -1656,7 +1656,7 @@ public sealed class MainWindow : Window
             AddChat("Remoto: " + text);
             if (ConfigStore.Config.NotifyChat && (!IsActive || !_chatPanel.IsVisible))
             {
-                SetStatus("Mensaje de " + _hostLabel + ": " + text);
+                SetStatus(LocalizationService.Format("Mensaje de {0}: {1}", _hostLabel, text));
                 LinuxNotify.Chat();
             }
         });
@@ -1828,7 +1828,7 @@ public sealed class MainWindow : Window
     private void OnSystemActionResult(SystemActionResult result) => Dispatcher.UIThread.Post(() =>
     {
         SetStatus(result.Message);
-        AddChat("[Sistema] " + result.Message);
+        AddChat(LocalizationService.T("[Sistema]") + " " + result.Message);
     });
 
     private void OnSocksStatus(string message) => Dispatcher.UIThread.Post(() => SetStatus(message));
@@ -2064,9 +2064,9 @@ public sealed class MainWindow : Window
             ConfigStore.SaveInvitations(list);
             UpdateInvitesButton();
             var detail = string.IsNullOrWhiteSpace(invitation.Text) ? "" : ": " + invitation.Text;
-            SetStatus("Invitación de " + invitation.Display + detail);
+            SetStatus(LocalizationService.T("Invitación de") + " " + invitation.Display + detail);
             if (ConfigStore.Config.NotifyInvitations)
-                LinuxNotify.Invitation("Invitación de " + invitation.Display, string.IsNullOrWhiteSpace(detail)
+                LinuxNotify.Invitation(LocalizationService.T("Invitación de") + " " + invitation.Display, string.IsNullOrWhiteSpace(detail)
                     ? "Quiere conectar con su equipo."
                     : invitation.Text);
         });
@@ -2090,7 +2090,7 @@ public sealed class MainWindow : Window
             var sent = await _relay.SendInvitationAsync(cfg.Id, dialog.TargetId, cfg.Alias,
                 dialog.Message, CancellationToken.None);
             SetStatus(sent
-                ? "Invitación enviada a " + FormatId(dialog.TargetId) + "."
+                ? LocalizationService.T("Invitación enviada a") + " " + FormatId(dialog.TargetId) + "."
                 : "No se pudo enviar la invitación: el equipo no está conectado a ningún relay.");
         }
         catch (Exception ex)

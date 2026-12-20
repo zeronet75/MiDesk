@@ -37,7 +37,7 @@ public sealed class ConsentDialog : Window
         });
         header.Children.Add(new TextBlock
         {
-            Text = "ID: " + MainWindow.FormatId(remoteId) + " · Desde: " + address,
+            Text = LocalizationService.Format("ID: {0} · Desde: {1}", MainWindow.FormatId(remoteId), address),
             Foreground = new SolidColorBrush(Color.FromRgb(0xA8, 0xA8, 0xB4))
         });
         header.Children.Add(new TextBlock
