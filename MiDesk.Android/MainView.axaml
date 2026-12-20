@@ -8,9 +8,10 @@
           <TextBox x:Name="IdBox" Watermark="ID del equipo (p. ej. 536 213 629)" VerticalAlignment="Center" />
           <Button x:Name="ConnectBtn" Grid.Column="1" Content="Conectar" Margin="8,0,0,0" />
         </Grid>
-        <Grid ColumnDefinitions="*,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto">
           <TextBox x:Name="RelayBox" FontSize="12" Watermark="Relay host:puerto (p. ej. relay.ejemplo.com:7080)" />
           <Button x:Name="ModeBtn" Grid.Column="1" Content="Modo: Trackpad" FontSize="12" Margin="8,0,0,0" />
+          <Button x:Name="LanguageBtn" Grid.Column="2" Content="Idioma: ES" FontSize="12" Margin="8,0,0,0" />
         </Grid>
       </StackPanel>
     </Border>

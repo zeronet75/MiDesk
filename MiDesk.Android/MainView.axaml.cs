@@ -65,6 +65,14 @@ public partial class MainView : UserControl
             }
         }
         RelayBox.Text = cfg.RelayHost.Length > 0 ? $"{cfg.RelayHost}:{cfg.RelayPort}" : "";
+        LanguageBtn.Content = LocalizationService.T("Idioma") + ": " + (cfg.Language == "en" ? "EN" : "ES");
+        LanguageBtn.Click += (_, _) =>
+        {
+            // Se guarda el idioma y se aplica en caliente a la pantalla ya cargada.
+            cfg.Language = cfg.Language == "en" ? "es" : "en";
+            ConfigStore.Save();
+            ApplyLanguage();
+        };
         RefreshRecents();
         ShareBtn.Click += (_, _) => MainActivity.Current?.RequestScreenShare();
         StopShareBtn.Click += (_, _) => MainActivity.Current?.StopScreenShare();
@@ -160,8 +168,23 @@ public partial class MainView : UserControl
         };
     }
 
-    private void RefreshRecents()
+    /// <summary>Aplica el idioma configurado a la pantalla ya cargada.</summary>
+    private void ApplyLanguage()
     {
+        var cfg = ConfigStore.Config;
+        LocalizationService.SetLanguage(cfg.Language);
+        AvaloniaLocalization.Apply(this);
+        LanguageBtn.Content = LocalizationService.T("Idioma") + ": " + (cfg.Language == "en" ? "EN" : "ES");
+        ModeBtn.Content = _trackpad
+            ? LocalizationService.T("Modo: Trackpad")
+            : LocalizationService.T("Modo: Toque");
+        if (!_connecting)
+            ConnectBtn.Content = LocalizationService.T(_guest is null ? "Conectar" : "Desconectar");
+        if (_guest is null && _incoming is null)
+            StatusText.Text = LocalizationService.T("Introduce el ID del equipo al que quieres conectarte.");
+    }
+
+    private void RefreshRecents()    {
         RecentsStack.Children.Clear();
         foreach (var recent in ConfigStore.LoadRecents().Take(8))
         {
