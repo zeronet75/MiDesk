@@ -1386,7 +1386,12 @@ public partial class SessionWindow : Window
         _closed = true;
         try
         {
-            if (_userClosing) AlertSound.SessionEnded();
+            if (_userClosing)
+            {
+                AlertSound.SessionEnded();
+                // También aviso cuando el cierre lo pide este equipo.
+                Ui.Toast(LocalizationService.T("Conexión remota finalizada"));
+            }
 
             // Guarda el último fotograma como miniatura si el host no envió su fondo de escritorio.
             if (!_guest.WallpaperReceived)
