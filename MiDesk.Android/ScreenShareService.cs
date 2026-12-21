@@ -272,6 +272,10 @@ public class ScreenShareService : Service
     {
         private int _frames;
         private int _errors;
+        // Reutilizados entre fotogramas (ver OnImageAvailable).
+        private byte[]? _bytes;
+        private byte[]? _raw;
+        private SKBitmap? _bitmap;
 
         public void OnImageAvailable(ImageReader? reader)
         {
@@ -303,30 +307,51 @@ public class ScreenShareService : Service
                 // Solo se copian las filas y columnas del contenido (nada de marcos).
                 var rowStride = plane.RowStride;
                 var rowBytes = cropWidth * 4;
-                var bytes = new byte[rowBytes * cropHeight];
+                // Búferes reutilizados: en cada fotograma se reservaban ~20 MB y el GC
+                // se comía el núcleo de la captura.
+                if (_bytes is null || _bytes.Length != rowBytes * cropHeight)
+                    _bytes = new byte[rowBytes * cropHeight];
+                var bytes = _bytes;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                // UNA sola llamada JNI para todo el plano: leer fila a fila desde
+                // Java costaba ~14 ms por fila (15 s por fotograma en pruebas reales).
+                buffer.Position(0);
+                var rawLength = buffer.Remaining();
+                if (_raw is null || _raw.Length < rawLength)
+                    _raw = new byte[rawLength];
+                var raw = _raw;
+                buffer.Get(raw, 0, rawLength);
                 for (var y = 0; y < cropHeight; y++)
-                {
-                    buffer.Position((cropY + y) * rowStride + cropX * 4);
-                    buffer.Get(bytes, y * rowBytes, rowBytes);
-                }
+                    Buffer.BlockCopy(raw, (cropY + y) * rowStride + cropX * 4, bytes, y * rowBytes, rowBytes);
+                var copyMs = clock.ElapsedMilliseconds;
 
-                using var bitmap = new SKBitmap(cropWidth, cropHeight, SKColorType.Rgba8888, SKAlphaType.Opaque);
+                if (_bitmap is null || _bitmap.Width != cropWidth || _bitmap.Height != cropHeight)
+                {
+                    _bitmap?.Dispose();
+                    _bitmap = new SKBitmap(cropWidth, cropHeight, SKColorType.Rgba8888, SKAlphaType.Opaque);
+                }
+                var bitmap = _bitmap;
                 Marshal.Copy(bytes, 0, bitmap.GetPixels(), bytes.Length);
+                var marshalMs = clock.ElapsedMilliseconds - copyMs;
                 using var jpeg = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Jpeg, 55);
                 var jpegBytes = jpeg.ToArray();
+                var encodeMs = clock.ElapsedMilliseconds - copyMs - marshalMs;
                 owner._lastFrame = new LastFrame(jpegBytes, cropWidth, cropHeight);
                 FrameWidth = cropWidth;
                 FrameHeight = cropHeight;
                 FrameRotation = CurrentRotationDegrees();
                 FrameReady?.Invoke(jpegBytes, cropWidth, cropHeight);
-                if (++_frames % 60 == 0)
-                    global::Android.Util.Log.Info("MiDesk", $"captura: frames={_frames}");
+                _frames++;
+                // Diagnóstico: tiempo por fase, de vez en cuando (no saturar el log).
+                if (_frames == 1 || _frames % 300 == 0)
+                    global::Android.Util.Log.Info("MiDesk",
+                        $"captura: frames={_frames} {cropWidth}x{cropHeight} jpeg={jpegBytes.Length / 1024} KB copia={copyMs}ms marshal={marshalMs}ms encode={encodeMs}ms");
             }
             catch (Exception ex)
             {
                 // fotograma descartado (se registra para poder diagnosticar)
-                if (_errors++ < 3)
-                    global::Android.Util.Log.Warn("MiDesk", "fotograma: " + ex);
+                if (_errors++ % 30 == 0)
+                    global::Android.Util.Log.Warn("MiDesk", $"fotograma({_errors}): {ex}");
             }
             finally
             {
