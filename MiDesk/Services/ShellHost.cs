@@ -59,12 +59,18 @@ public sealed class ShellHost : IDisposable
         {
             var exe = Environment.ProcessPath
                 ?? throw new InvalidOperationException("No se conoce el ejecutable de MiDesk.");
+            // La shell la pide el invitado: se normaliza y se pasa como argumentos separados,
+            // nunca interpolada en una cadena.
+            var kind = string.Equals(shell, "powershell", StringComparison.OrdinalIgnoreCase)
+                ? "powershell" : "cmd";
             var psi = new ProcessStartInfo(exe)
             {
                 UseShellExecute = true,
                 Verb = "runas",
-                Arguments = $"--shell-helper {name} {shell}"
             };
+            psi.ArgumentList.Add("--shell-helper");
+            psi.ArgumentList.Add(name);
+            psi.ArgumentList.Add(kind);
             try
             {
                 Process.Start(psi);
