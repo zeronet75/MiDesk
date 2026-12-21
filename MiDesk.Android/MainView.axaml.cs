@@ -58,7 +58,11 @@ public partial class MainView : UserControl
         ModeBtn.Content = _trackpad ? LocalizationService.T("Modo: Trackpad") : LocalizationService.T("Modo: Toque");
         _host = new AndroidHost(cfg);
         _host.Incoming += OnIncoming;
-        _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format("Remoto: {0}", text)));
+        _host.ChatReceived += text =>
+        {
+            if (ConfigStore.Config.NotifyChat) AndroidAlerts.Chat();
+            Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format("Remoto: {0}", text)));
+        };
         _relay = new RelayPool(cfg, (stream, label) => _host.HandleStreamAsync(stream, label));
         _relay.Start();
         if (string.IsNullOrEmpty(cfg.DownloadDirectory))
@@ -266,6 +270,7 @@ public partial class MainView : UserControl
             return;
         }
         _incoming = request;
+        AndroidAlerts.IncomingRequest();
         IncomingText.Text = LocalizationService.Format(
             "Solicitud de conexión entrante de {0} (ID {1}) desde {2}. ¿Aceptar?",
             request.RemoteAlias, request.RemoteId, request.Label);
@@ -334,7 +339,11 @@ public partial class MainView : UserControl
         while (ChatStack.Children.Count > 200) ChatStack.Children.RemoveAt(0);
     }
 
-    private void OnChatReceived(string text) => Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format("Remoto: {0}", text)));
+    private void OnChatReceived(string text)
+    {
+        if (ConfigStore.Config.NotifyChat) AndroidAlerts.Chat();
+        Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format("Remoto: {0}", text)));
+    }
 
     private void OnFileReceived(string path) =>
         Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format(
@@ -558,6 +567,9 @@ public partial class MainView : UserControl
 
     private void OnGuestDisconnected() => Dispatcher.UIThread.Post(() =>
     {
+        // Fin pedido por el otro equipo o caída: se distingue como en escritorio.
+        if (_guest?.RemoteSaidBye == true) AndroidAlerts.SessionEnded();
+        else AndroidAlerts.ConnectionLost();
         StatusText.Text = LocalizationService.T("Se ha perdido la conexión.");
         CleanupGuest();
         ConnectBtn.Content = LocalizationService.T("Conectar");
@@ -566,6 +578,7 @@ public partial class MainView : UserControl
     private async Task DisconnectAsync()
     {
         var guest = _guest;
+        if (guest is not null) AndroidAlerts.SessionEnded();
         CleanupGuest();
         ConnectBtn.Content = LocalizationService.T("Conectar");
         StatusText.Text = LocalizationService.T("Desconectado.");
