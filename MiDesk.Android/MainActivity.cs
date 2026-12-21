@@ -41,6 +41,24 @@ public class MainActivity : AvaloniaMainActivity<App>
         StartActivity(new global::Android.Content.Intent(global::Android.Provider.Settings.ActionAccessibilitySettings));
 
     /// <summary>
+    /// Abre el ajuste «Acceso a todos los archivos», necesario para leer el fondo de
+    /// pantalla del sistema (miniatura de «Sesiones recientes»). Si ya está, avisa.
+    /// </summary>
+    public void OpenWallpaperAccessSettings()
+    {
+        if (global::Android.OS.Environment.IsExternalStorageManager)
+        {
+            global::Android.Widget.Toast.MakeText(this,
+                global::MiDesk.Services.LocalizationService.T("El fondo del sistema ya se usa"),
+                global::Android.Widget.ToastLength.Short)?.Show();
+            return;
+        }
+        StartActivity(new global::Android.Content.Intent(
+            global::Android.Provider.Settings.ActionManageAllFilesAccessPermission,
+            global::Android.Net.Uri.Parse("package:" + PackageName)));
+    }
+
+    /// <summary>
     /// True si el servicio de accesibilidad de MiDesk está habilitado. MIUI lo
     /// desengancha al actualizar o reiniciar la app, así que conviene comprobarlo.
     /// </summary>

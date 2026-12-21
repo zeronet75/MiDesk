@@ -26,6 +26,7 @@
           <Button x:Name="ShareBtn" Content="Compartir pantalla" FontSize="12" />
           <Button x:Name="StopShareBtn" Content="Detener" FontSize="12" />
           <Button x:Name="AccessibilityBtn" Content="Permitir control" FontSize="12" />
+          <Button x:Name="WallpaperBtn" Content="Usar el fondo" FontSize="12" />
           <Button x:Name="ChatBtnHost" Content="Chat" FontSize="12" />
         </StackPanel>
       </StackPanel>

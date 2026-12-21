@@ -80,6 +80,7 @@ public partial class MainView : UserControl
         ShareBtn.Click += (_, _) => MainActivity.Current?.RequestScreenShare();
         StopShareBtn.Click += (_, _) => MainActivity.Current?.StopScreenShare();
         AccessibilityBtn.Click += (_, _) => MainActivity.Current?.OpenAccessibilitySettings();
+        WallpaperBtn.Click += (_, _) => MainActivity.Current?.OpenWallpaperAccessSettings();
         // MIUI desengancha el servicio de accesibilidad tras actualizar la app:
         // el botón refleja su estado real y se refresca solo.
         var accessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -87,6 +88,9 @@ public partial class MainView : UserControl
         {
             var enabled = MainActivity.Current?.IsAccessibilityServiceEnabled() ?? false;
             AccessibilityBtn.Content = enabled ? LocalizationService.T("Control permitido ✓") : LocalizationService.T("Permitir control");
+            // Igual con el permiso del fondo: el botón dice si ya se puede leer.
+            var wallpaper = global::Android.OS.Environment.IsExternalStorageManager;
+            WallpaperBtn.Content = wallpaper ? LocalizationService.T("Fondo activado ✓") : LocalizationService.T("Usar el fondo");
         };
         accessTimer.Start();
         IncomingAccept.Click += (_, _) => ResolveIncoming(true);

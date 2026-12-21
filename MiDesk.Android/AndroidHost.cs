@@ -148,6 +148,25 @@ public sealed class AndroidHost
                 new List<MonitorDto> { new() { Index = 0, Name = "Pantalla", Width = width, Height = height } },
                 ct: cts.Token);
 
+            // Fondo de escritorio del equipo, para la miniatura de «Sesiones recientes».
+            try
+            {
+                var wallpaper = AndroidWallpaper.Thumbnail();
+                if (wallpaper is { Length: > 0 })
+                {
+                    Android.Util.Log.Info("MiDesk", $"Fondo enviado: {wallpaper.Length} bytes");
+                    await Protocol.SendAsync(stream, "wallpaper", binary: wallpaper, ct: cts.Token);
+                }
+                else
+                {
+                    Android.Util.Log.Info("MiDesk", "Sin fondo del sistema para enviar");
+                }
+            }
+            catch
+            {
+                // la miniatura es opcional: nunca debe impedir la sesión
+            }
+
             // Fotogramas de la proyección (se descartan si el envío va lento).
             frames = Channel.CreateBounded<(byte[], int, int)>(
                 new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
