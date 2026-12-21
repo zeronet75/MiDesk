@@ -106,94 +106,11 @@ public sealed class RemoteHost : IAsyncDisposable
     private Task? _acceptTask;
     private string _lastAppliedClip = "";
 
-    // Protección contra fuerza bruta: tras 5 fallos en 5 minutos se bloquea 1 minuto.
-    private const int MaxAuthFailures = 5;
-    private const int MaxAuthFailureEntries = 1024;
-    private static readonly TimeSpan AuthFailureWindow = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan AuthBlockDuration = TimeSpan.FromMinutes(1);
-    private readonly object _authGate = new();
-    private readonly Dictionary<string, (int Failures, DateTime First, DateTime BlockedUntil)> _authFailures = new();
+    // Protección contra fuerza bruta (compartida con los hosts Linux y Android).
+    private readonly AuthThrottle _authThrottle = new();
 
-    private static string AuthKey(string label)
-    {
-        var raw = label.StartsWith("udp:", StringComparison.OrdinalIgnoreCase) ? label[4..] : label;
-        var host = raw;
-        if (raw.StartsWith('['))
-        {
-            var end = raw.IndexOf(']');
-            if (end > 0) host = raw[1..end];
-        }
-        else
-        {
-            var first = raw.IndexOf(':');
-            if (first > 0 && first == raw.LastIndexOf(':')) host = raw[..first];
-        }
-        if (IPAddress.TryParse(host, out var address)) return address.ToString();
-        var normalized = raw.Trim().ToLowerInvariant();
-        if (normalized.Length > 128) normalized = normalized[..128];
-        return "label:" + normalized;
-    }
-
-    private void PruneAuthFailuresLocked(DateTime now)
-    {
-        if (_authFailures.Count == 0) return;
-        var expired = new List<string>();
-        foreach (var (key, state) in _authFailures)
-        {
-            if (state.BlockedUntil > now) continue;
-            if (state.BlockedUntil != default || now - state.First > AuthFailureWindow)
-                expired.Add(key);
-        }
-        foreach (var key in expired) _authFailures.Remove(key);
-    }
-
-    private bool IsAuthBlocked(string key)
-    {
-        lock (_authGate)
-        {
-            if (!_authFailures.TryGetValue(key, out var state)) return false;
-            var now = DateTime.UtcNow;
-            if (state.BlockedUntil > now) return true;
-            if (now - state.First > AuthFailureWindow || state.BlockedUntil != default)
-            {
-                _authFailures.Remove(key);
-                return false;
-            }
-            return false;
-        }
-    }
-
-    private TimeSpan RegisterAuthFailure(string key)
-    {
-        lock (_authGate)
-        {
-            var now = DateTime.UtcNow;
-            PruneAuthFailuresLocked(now);
-            if (!_authFailures.TryGetValue(key, out var state) || now - state.First > AuthFailureWindow)
-            {
-                if (!_authFailures.ContainsKey(key) && _authFailures.Count >= MaxAuthFailureEntries)
-                {
-                    var oldest = _authFailures.OrderBy(pair => pair.Value.First).First();
-                    _authFailures.Remove(oldest.Key);
-                }
-                state = (0, now, default);
-            }
-            state.Failures++;
-            if (state.Failures >= MaxAuthFailures)
-            {
-                state.BlockedUntil = now + AuthBlockDuration;
-                Log.Write($"Acceso: bloqueo temporal para {key} tras {state.Failures} intentos fallidos.");
-            }
-            _authFailures[key] = state;
-            var delayMs = Math.Min(3000, 200 * state.Failures);
-            return TimeSpan.FromMilliseconds(delayMs);
-        }
-    }
-
-    private void ResetAuthFailures(string key)
-    {
-        lock (_authGate) _authFailures.Remove(key);
-    }
+    // Cuota de las transferencias entrantes por el host.
+    private const long MaxIncomingFileBytes = 8L * 1024 * 1024 * 1024;
 
     public event Action? UdpInfoChanged;
     public int UdpLocalPort { get; private set; }
@@ -361,11 +278,9 @@ public sealed class RemoteHost : IAsyncDisposable
             return;
         }
 
-        var authKey = AuthKey(label);
-        // Por relay la etiqueta lleva un token único por intento: se comparte un contador
-        // global para que los fallos acumulen y la fuerza bruta sea detectable.
-        if (authKey.StartsWith("label:relay:", StringComparison.OrdinalIgnoreCase)) authKey = "relay";
-        if (IsAuthBlocked(authKey))
+        var authKey = AuthThrottle.KeyFor(label);
+        // Por relay la etiqueta lleva un token único por intento: KeyFor ya lo agrupa en «relay».
+        if (_authThrottle.IsBlocked(authKey))
         {
             Log.Write($"Acceso: intento bloqueado desde {authKey}.");
             await Protocol.SendAsync(stream, "rejected",
@@ -398,7 +313,7 @@ public sealed class RemoteHost : IAsyncDisposable
 
         if (!ok)
         {
-            var delay = RegisterAuthFailure(authKey);
+            var delay = _authThrottle.RegisterFailure(authKey);
             Log.Write($"Acceso: contraseña incorrecta desde {authKey}.");
             try { await Task.Delay(delay, cts.Token); } catch { }
             await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
@@ -409,14 +324,14 @@ public sealed class RemoteHost : IAsyncDisposable
             && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow,
                 preventReplay: true))
         {
-            var delay = RegisterAuthFailure(authKey);
+            var delay = _authThrottle.RegisterFailure(authKey);
             Log.Write($"Acceso: código 2FA incorrecto desde {authKey}.");
             try { await Task.Delay(delay, cts.Token); } catch { }
             await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "código 2FA incorrecto" }, ct: cts.Token);
             return;
         }
 
-        ResetAuthFailures(authKey);
+        _authThrottle.Reset(authKey);
         cts.CancelAfter(Timeout.Infinite);
 
         if (Interlocked.CompareExchange(ref _sessionBusy, 1, 0) != 0)
@@ -740,11 +655,23 @@ public sealed class RemoteHost : IAsyncDisposable
                             {
                                 if (start.Size < 0)
                                     throw new InvalidDataException("tamaño de archivo no válido");
+                                // Cuota: máximo por archivo y espacio libre suficiente antes de aceptar.
+                                if (start.Size > MaxIncomingFileBytes)
+                                    throw new InvalidDataException("el archivo supera el tamaño máximo (8 GB)");
                                 var dir = string.IsNullOrWhiteSpace(_config.DownloadDirectory)
                                     ? Path.Combine(
                                         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                                         "Downloads", "MiDesk")
                                     : _config.DownloadDirectory;
+                                long? free = null;
+                                try
+                                {
+                                    var root = Path.GetPathRoot(Path.GetFullPath(dir));
+                                    if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace;
+                                }
+                                catch { }
+                                if (free is { } available && available < start.Size)
+                                    throw new InvalidDataException("no hay espacio libre suficiente");
                                 var transfer = IncomingFileTransfer.Begin(dir, start, out var offset);
                                 incoming = transfer;
                                 incomingTotal = start.Size;
