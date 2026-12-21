@@ -84,11 +84,24 @@ public sealed class RelayClient : IAsyncDisposable
 
     /// <summary>Tras un relay que no entiende la prueba de identidad se vuelve al REG clásico.</summary>
     private bool _legacyRegistration;
+    private DateTime _legacyUntil;
+
+    /// <summary>
+    /// Pasa a modo clásico un tiempo limitado: un fallo transitorio (timeout al leer
+    /// el nonce) no debe desactivar la prueba de identidad para siempre.
+    /// </summary>
+    private void DegradeToLegacy()
+    {
+        _legacyRegistration = true;
+        _legacyUntil = DateTime.UtcNow.AddMinutes(1);
+    }
 
     private async Task ControlLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
+            // Cumplido el plazo, se vuelve a intentar con prueba de identidad.
+            if (_legacyRegistration && DateTime.UtcNow > _legacyUntil) _legacyRegistration = false;
             Stream? s = null;
             try
             {
@@ -113,7 +126,7 @@ public sealed class RelayClient : IAsyncDisposable
                     catch (Exception ex) when (ex is System.IO.IOException or OperationCanceledException)
                     {
                         // Relay antiguo (cierra la conexión o no responde): se reintenta sin prueba.
-                        _legacyRegistration = true;
+                        DegradeToLegacy();
                         Log.Write("Relay sin prueba de identidad; se reintenta en modo clásico: " + ex.Message);
                         throw;
                     }
@@ -122,7 +135,7 @@ public sealed class RelayClient : IAsyncDisposable
                         // Un ERROR explícito no se degrada: es un rechazo real del relay.
                         if (challenge.StartsWith("ERROR ", StringComparison.Ordinal))
                             throw new InvalidOperationException("El relay rechazó el registro: " + challenge);
-                        _legacyRegistration = true;
+                        DegradeToLegacy();
                         throw new InvalidOperationException("El relay no pidió prueba de identidad.");
                     }
                     var nonce = Convert.FromBase64String(challenge[6..].Trim());

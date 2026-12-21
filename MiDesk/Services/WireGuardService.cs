@@ -92,6 +92,11 @@ public static class WireGuardService
     {
         if (!IsValidKey(hostPublicKey))
             throw new InvalidOperationException("La clave pública del host no es válida.");
+        // El destino lo elige el host: se valida para que no inyecte líneas en el .conf.
+        if (Uri.CheckHostName(endpoint) is UriHostNameType.Unknown or UriHostNameType.IPv6)
+            throw new InvalidOperationException("El destino del host no es válido.");
+        if (port is < 1 or > 65535)
+            throw new InvalidOperationException("El puerto del host no es válido.");
         var conf = string.Join(Environment.NewLine,
             "[Interface]",
             $"PrivateKey = {privateKey}",

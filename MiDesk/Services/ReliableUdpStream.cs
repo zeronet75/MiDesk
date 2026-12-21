@@ -20,6 +20,9 @@ public sealed class ReliableUdpStream : Stream
     private const int WindowPackets = 512;
     private const int MaxSendBurst = 128;
     private const int MaxOutOfOrder = 2048;
+    // Tope de memoria de los paquetes fuera de orden: sin él, 2048 fragmentos
+    // grandes por sesión y por conexión podrían agotar la memoria antes de TLS.
+    private const int MaxOutOfOrderBytes = 2 * 1024 * 1024;
     private const int WriteHighWater = 2 * 1024 * 1024;
     private const int RetransmitMs = 150;
     private const int CloseTimeoutMs = 1500;
@@ -58,6 +61,7 @@ public sealed class ReliableUdpStream : Stream
     private readonly Queue<byte[]> _unsent = new();
     private readonly Dictionary<uint, Unacked> _unacked = new();
     private readonly Dictionary<uint, byte[]> _outOfOrder = new();
+    private long _outOfOrderBytes;
     private byte[] _inBuf = new byte[65536];
     private int _inPos;
     private int _inLen;
@@ -247,6 +251,8 @@ public sealed class ReliableUdpStream : Stream
         var seq = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(10, 4));
         var ack = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(14, 4));
         byte[]? payload = data.Length > HeaderSize ? data[HeaderSize..] : null;
+        // Un peer legítimo fragmenta a MaxPayload: un fragmento mayor es un abuso y se descarta.
+        if (payload is { Length: > MaxPayload }) return;
 
         IPEndPoint? expectedRemote;
         lock (_gate) expectedRemote = _remote;
@@ -333,8 +339,9 @@ public sealed class ReliableUdpStream : Stream
                         _nextRecvSeq++;
                         while (_outOfOrder.Remove(_nextRecvSeq, out var next))
                         {
+                            _outOfOrderBytes -= next.Length;
                             // Si no cabe se devuelve a la cola: nada se pierde.
-                            if (!AppendLocked(next)) { _outOfOrder[_nextRecvSeq] = next; break; }
+                            if (!AppendLocked(next)) { _outOfOrder[_nextRecvSeq] = next; _outOfOrderBytes += next.Length; break; }
                             _nextRecvSeq++;
                         }
                         // Contrapresión: con el consumidor retrasado no se confirma.
@@ -346,9 +353,11 @@ public sealed class ReliableUdpStream : Stream
                 }
                 else if (seq > _nextRecvSeq && seq - _nextRecvSeq < MaxOutOfOrder)
                 {
-                    if (!_outOfOrder.ContainsKey(seq))
+                    // Con el tope de memoria superado no se acepta más: sin ACK, el emisor reintenta.
+                    if (!_outOfOrder.ContainsKey(seq) && _outOfOrderBytes + payload.Length <= MaxOutOfOrderBytes)
                     {
                         _outOfOrder[seq] = payload;
+                        _outOfOrderBytes += payload.Length;
                         needAck = true;
                     }
                 }

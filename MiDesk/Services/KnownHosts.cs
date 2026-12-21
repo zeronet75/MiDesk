@@ -81,27 +81,30 @@ public static class KnownHosts
     /// </summary>
     public static void RequireUnchanged(string id, string fingerprint)
     {
-        var all = Load();
-        if (all is null)
-            throw new InvalidOperationException(
-                "No se pudo leer la lista de huellas conocidas (knownhosts.json).\n\n" +
-                "Por seguridad no se ha conectado. Restaure o borre ese fichero y vuelva a intentarlo.");
-        var known = all.TryGetValue(Normalize("id:" + IdentityService.NormalizeId(id)), out var fp) ? fp : null;
-        if (known is null) return;
-        if (!string.Equals(known, SecureTransport.NormalizeFingerprint(fingerprint),
-                StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                "La huella del certificado de ese equipo ha cambiado desde la última conexión.\n\n" +
-                "Por seguridad no se ha conectado. Verifique la huella en el equipo remoto " +
-                "(Configuración → Cuenta) y olvide las huellas guardadas si el cambio es legítimo.");
+        lock (Gate)
+        {
+            var all = Load();
+            if (all is null)
+                throw new InvalidOperationException(
+                    "No se pudo leer la lista de huellas conocidas (knownhosts.json).\n\n" +
+                    "Por seguridad no se ha conectado. Restaure o borre ese fichero y vuelva a intentarlo.");
+            var known = all.TryGetValue(Normalize("id:" + IdentityService.NormalizeId(id)), out var fp) ? fp : null;
+            if (known is null) return;
+            if (!string.Equals(known, SecureTransport.NormalizeFingerprint(fingerprint),
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    "La huella del certificado de ese equipo ha cambiado desde la última conexión.\n\n" +
+                    "Por seguridad no se ha conectado. Verifique la huella en el equipo remoto " +
+                    "(Configuración → Cuenta) y olvide las huellas guardadas si el cambio es legítimo.");
+        }
     }
 
     private static void Save(Dictionary<string, string> all)
     {
         try
         {
-            Directory.CreateDirectory(ConfigStore.DataDir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(all, JsonOpts));
+            // Escritura atómica: un corte a medias perdería todas las fijaciones.
+            ConfigStore.WriteAllTextAtomic(FilePath, JsonSerializer.Serialize(all, JsonOpts));
         }
         catch (Exception ex)
         {
