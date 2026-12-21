@@ -183,34 +183,36 @@ Quedan abiertos los que necesitan diseño o decisión:
 - `MiDesk.Relay/Program.cs` (case `INVITE`)
 - Cualquiera puede mandar una invitación que aparece en el destino como si
   viniera de un equipo de confianza (suplantación de ID y phishing).
-- Opciones:
-  1. Exigir que el `fromId` esté registrado y que el `INVITE` llegue por su
-     conexión de control (compatible con los clientes actuales que ya mantienen
-     la conexión de control abierta).
-  2. Prueba de posesión de la clave del `fromId` (nonce/firma como en `REG`):
-     más fuerte pero cambia el protocolo del cliente.
-- Verificar: un tercero sin conexión registrada como `fromId` recibe rechazo;
-  el flujo normal de invitación sigue funcionando.
+- **Hecho (21/12/2026):** el relay exige que el `fromId` tenga su conexión de
+  control registrada y que el `INVITE` venga desde la misma IP que ella; si no,
+  responde `DENIED`. Cubierto por `RelayServerTests` (entrega y rechazo).
+- Queda: la prueba criptográfica del emisor (nonce/firma) cambiaría el protocolo
+  del cliente y no se ha hecho.
 
 ### T20 · Un ID libre se registra sin prueba de identidad
 - `MiDesk.Relay/Program.cs:211-241`
 - `if (parts.Length < 7 && hosts.ContainsKey(id))` solo protege IDs ya
   registrados: un ID libre se ocupa sin certificado y el dueño legítimo recibe
   `ERROR fingerprint` mientras el ocupante esté conectado.
-- Opciones:
-  1. Exigir prueba en todo registro nuevo (rompe clientes antiguos).
-  2. Permitir la recuperación con prueba aunque la huella registrada difiera,
-     avisando del conflicto (compatibilidad a cambio de un aviso).
-- Verificar: ocupar un ID desde un cliente sin prueba y comprobar el resultado
-  del dueño legítimo en ambos modos.
+- **Decisión (21/12/2026):** se mantiene. La «recuperación con prueba» no
+  aportaría seguridad: la prueba solo demuestra posesión del certificado
+  *nuevo*, no del dueño original; para eso el relay tendría que guardar la clave
+  pública del dueño (cambio de protocolo). Ocupar un ID libre es inherente al
+  modelo TOFU (igual que fijar una huella la primera vez), y `ERROR fingerprint`
+  protege al dueño mientras está conectado.
+- Verificar algún día: ocupar un ID desde un cliente sin prueba y comprobar el
+  resultado del dueño legítimo.
 
 ### T21 · La confianza sigue decidida por el ID autodeclarado (sigue abierto el T1)
 - `MiDesk/Services/RemoteHost.cs` (hello → `IsTrustedId`)
 - El invitado declara su ID sin autenticarse; con un ID de confianza y la
   contraseña entra sin mostrar la solicitud.
-- Corrección: ligar la confianza a un certificado de cliente verificado (huella
-  en KnownHosts inverso) o pedir consentimiento siempre que el ID no sea
-  verificable criptográficamente.
+- **Decisión (21/12/2026):** se mantiene el auto-acceso, que exige la contraseña
+  correcta. Quitarlo del todo (consentimiento siempre) rompería una función
+  pedida y la verificación criptográfica real exige un certificado de cliente,
+  que es un cambio de protocolo mayor. Mitigación actual: contraseña obligatoria.
+- Corrección definitiva: ligar la confianza a un certificado de cliente
+  verificado (huella en KnownHosts inverso).
 
 ### T22 · Secretos en claro en disco (PFX exportable, hash de contraseña, 2FA)
 - `MiDesk/Services/ConfigStore.cs:146-159`, `SecureTransport.cs:26-29,79`
@@ -220,9 +222,10 @@ Quedan abiertos los que necesitan diseño o decisión:
   `config.json` se cifran con DPAPI en Windows (`SecretProtection` +
   `ProtectedStringConverter`), con migración transparente del formato en claro.
 - **Pendiente:** el `midesk.pfx` sigue exportable sin contraseña
-  (`SecureTransport.cs:79`). Protegerlo con DPAPI en Windows rompería
-  Android/Linux (no tienen DPAPI): el diseño debe ser por plataforma
-  (Keystore / clave del usuario).
+  (`SecureTransport.cs:79`). **Decisión (21/12/2026):** no se cifra con DPAPI
+  porque ataría la identidad a un usuario de Windows y rompería moverla entre
+  equipos y plataformas (y la restauración de copias); una protección real
+  exigiría una contraseña maestra, que es un cambio de producto.
 - Verificar: tras migrar, la app arranca con los datos existentes y un fichero
   copiado a otra máquina no sirve para descifrar.
 
@@ -230,17 +233,22 @@ Quedan abiertos los que necesitan diseño o decisión:
 - `MiDesk.Android/AndroidManifest.xml`
 - Se declara para leer el fondo de pantalla de la miniatura; Google Play exige
   justificación y ese uso no está entre los admitidos.
-- Opciones: distribuir fuera de Play, justificar el caso de uso, o volver a la
-  captura como miniatura en Android.
+- **Decisión (21/12/2026):** se mantiene. MiDesk Android se distribuye por APK
+  (se instala con adb), no por Play. Si algún día se publica en Play, habría que
+  justificar el uso, quitarlo (volviendo a la captura como miniatura) o pedir el
+  permiso solo en una variante fuera de Play.
 
 ### T24 · `file_get` sin confinamiento con FileManager
 - `MiDesk/Services/RemoteHost.cs` (case `file_get`)
 - El invitado con ese permiso lee cualquier archivo del usuario del host; el
-  texto del permiso no refleja ese alcance.
-- Decisión de producto: o se mantiene (y se cambia el texto del consentimiento)
-  o se confina a carpetas compartidas.
+  texto del permiso no reflejaba ese alcance.
+- **Hecho (21/12/2026):** se mantiene el gestor completo y el consentimiento
+  ahora dice el alcance real: «Autorizado para leer y guardar cualquier archivo
+  de este equipo con el gestor de archivos remoto» (`Models.cs`).
 
 ### T25 · El proyecto Android no hereda las políticas de avisos del resto
 - `MiDesk.Android/MiDesk.Android.csproj`
 - Sin `TreatWarningsAsErrors` ni `AnalysisLevel`; con ellas activadas hay 23
   avisos preexistentes que habría que limpiar primero.
+- **Decisión (21/12/2026):** no se activan todavía. Primero hay que limpiar los
+  23 avisos (nulabilidad sobre todo) y luego se igualará con el resto.

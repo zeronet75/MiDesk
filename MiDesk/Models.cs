@@ -128,7 +128,7 @@ public sealed class Permissions
         (nameof(Control), "Permitir usar el teclado y el ratón"),
         (nameof(Clipboard), "Permitir usar el portapapeles"),
         (nameof(ClipboardFiles), "Permitir portapapeles de archivos"),
-        (nameof(FileManager), "Autorizado para usar el gestor de archivos"),
+        (nameof(FileManager), "Autorizado para leer y guardar cualquier archivo de este equipo con el gestor de archivos remoto"),
         (nameof(BlockInput), "Autorizado para bloquear teclado y ratón"),
         (nameof(Record), "Autorizado para grabar la sesión"),
         (nameof(Whiteboard), "Permitir dibujar en la pantalla"),

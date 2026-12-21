@@ -523,6 +523,7 @@ public static class LocalizationService
         ["Permitir usar el portapapeles"] = "Allow using the clipboard",
         ["Permitir portapapeles de archivos"] = "Allow file clipboard",
         ["Autorizado para usar el gestor de archivos"] = "Allowed to use the file manager",
+        ["Autorizado para leer y guardar cualquier archivo de este equipo con el gestor de archivos remoto"] = "Allowed to read and save any file on this computer with the remote file manager",
         ["Autorizado para bloquear teclado y ratón"] = "Allowed to block keyboard and mouse",
         ["Autorizado para grabar la sesión"] = "Allowed to record the session",
         ["Permitir dibujar en la pantalla"] = "Allow drawing on the screen",
