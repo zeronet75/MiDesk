@@ -364,12 +364,13 @@ public partial class MainWindow : Window
         var texts = new StackPanel();
         texts.Children.Add(new TextBlock
         {
-            Text = title,
+            // Los textos llegan construidos en código: se traducen aquí, al mostrarse.
+            Text = LocalizationService.T(title),
             FontWeight = FontWeights.SemiBold,
             FontSize = compact ? 12 : 13
         });
         if (!compact)
-            texts.Children.Add(new TextBlock { Text = subtitle, FontSize = 11, Foreground = (Brush)FindResource("Muted") });
+            texts.Children.Add(new TextBlock { Text = LocalizationService.T(subtitle), FontSize = 11, Foreground = (Brush)FindResource("Muted") });
         panel.Children.Add(texts);
         box.Items.Add(new ListBoxItem { Content = panel, Tag = tag });
     }
@@ -802,7 +803,7 @@ public partial class MainWindow : Window
         menu.Items.Add(RecentAction("Olvidar permisos guardados", () =>
         {
             ConfigStore.ForgetPermissionsFor(r.Id);
-            Ui.Status(StatusBar, "Permisos olvidados para " + r.Display);
+            Ui.Status(StatusBar, LocalizationService.Format("Permisos olvidados para {0}", r.Display));
         }));
         menu.Items.Add(RecentAction("Poner en el escritorio", () => CreateDesktopShortcut(r)));
         menu.Items.Add(RecentAction("Cambiar nombre…", () => RenameRecent(r)));
@@ -832,7 +833,7 @@ public partial class MainWindow : Window
         {
             WakeOnLan.Send(mac);
             ConfigStore.SetRecentMac(r.Id, mac);
-            Ui.Status(StatusBar, "Wake-on-LAN enviado a " + r.Display);
+            Ui.Status(StatusBar, LocalizationService.Format("Wake-on-LAN enviado a {0}", r.Display));
         }
         catch (Exception ex)
         {
@@ -917,7 +918,7 @@ public partial class MainWindow : Window
             link.Description = "MiDesk: conectar con " + r.Display;
             link.Save();
 
-            Ui.Status(StatusBar, "Acceso directo creado: " + Path.GetFileName(path));
+            Ui.Status(StatusBar, LocalizationService.Format("Acceso directo creado: {0}", Path.GetFileName(path)));
         }
         catch (Exception ex)
         {

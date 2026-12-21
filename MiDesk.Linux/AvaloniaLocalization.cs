@@ -33,6 +33,12 @@ public static class AvaloniaLocalization
                 break;
         }
 
+        // También los tooltips y las cabeceras de menú, que no son contenido visual.
+        if (ToolTip.GetTip(node) is string tip && tip.Length > 0)
+            ToolTip.SetTip(node, LocalizationService.T(tip));
+        if (node is MenuItem item && item.Header is string header && header.Length > 0)
+            item.Header = LocalizationService.T(header);
+
         foreach (var child in node.GetVisualChildren().OfType<Control>()) Walk(child);
     }
 }
