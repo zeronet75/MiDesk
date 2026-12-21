@@ -15,6 +15,7 @@ public partial class IncomingWindow : Window
     private readonly Action<string> _chatHandler;
     private readonly Action<string, bool> _filesHandler;
     private readonly Action _sessionClosedHandler;
+    private string _remoteAlias = "";
     private bool _accepted;
     private bool _localClose;
     private bool _sessionEnded;
@@ -33,9 +34,10 @@ public partial class IncomingWindow : Window
         InitializeComponent();
         _request = request;
 
-        RemoteText.Text = string.IsNullOrWhiteSpace(request.RemoteAlias)
+        _remoteAlias = string.IsNullOrWhiteSpace(request.RemoteAlias)
             ? LocalizationService.Format("Equipo {0}", MainWindow.FormatId(request.RemoteId))
             : request.RemoteAlias;
+        RemoteText.Text = _remoteAlias;
         IdText.Text = LocalizationService.Format("ID: {0}", MainWindow.FormatId(request.RemoteId));
         AddressText.Text = LocalizationService.Format("Desde: {0}", request.RemoteAddress);
 
@@ -45,7 +47,7 @@ public partial class IncomingWindow : Window
                      .Where(item => item.PeerId == _request.RemoteId)
                      .TakeLast(50))
         {
-            var prefix = record.Direction == "out" ? LocalizationService.T("Yo: ") : RemoteText.Text + ": ";
+            var prefix = record.Direction == "out" ? LocalizationService.T("Yo: ") : _remoteAlias + ": ";
             AddChatLine(prefix + record.Text, record.When);
         }
 
@@ -162,7 +164,7 @@ public partial class IncomingWindow : Window
         RejectButton.Visibility = Visibility.Collapsed;
         CloseButton.Visibility = Visibility.Visible;
         Title = LocalizationService.T("Sesión activa");
-        RemoteText.Text = LocalizationService.Format("Sesión activa con {0}", RemoteText.Text);
+        RemoteText.Text = LocalizationService.Format("Sesión activa con {0}", _remoteAlias);
         StatusMessage("Sesión aceptada. Puede chatear con el usuario remoto.");
 
         if (ConfigStore.Config.RecordIncoming)
@@ -285,11 +287,11 @@ public partial class IncomingWindow : Window
             {
                 if (_closed) return;
                 ConfigStore.AddChatMessage(_request.RemoteId, "in", text);
-                AddChatLine(RemoteText.Text + ": " + text);
+                AddChatLine(_remoteAlias + ": " + text);
                 if (ConfigStore.Config.NotifyChat && !IsActive)
                 {
                     AlertSound.ChatMessage();
-                    App.Tray?.ShowBalloon("Mensaje de " + RemoteText.Text, text);
+                    App.Tray?.ShowBalloon("Mensaje de " + _remoteAlias, text);
                 }
             }));
         }

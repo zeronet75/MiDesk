@@ -1035,7 +1035,7 @@ public partial class MainWindow : Window
 
     private Task<string?> AskPasswordAsync()
     {
-        var dlg = new PasswordWindow { Owner = this };
+        var dlg = new PasswordWindow { Owner = IsVisible ? this : null };
         var ok = dlg.ShowDialog() == true;
         if (ok) _lastPassword = dlg.Password;
         return Task.FromResult(ok ? dlg.Password : null);

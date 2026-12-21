@@ -666,7 +666,7 @@ public sealed class MainWindow : Window
             Fill = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
             VerticalAlignment = VerticalAlignment.Center
         };
-        ToolTip.SetTip(dot, "Comprobando si está en línea…");
+        ToolTip.SetTip(dot, LocalizationService.T("Comprobando si está en línea…"));
         if (recent.Id.Length > 0) _presenceDots[recent.Id] = dot;
         return dot;
     }
@@ -953,9 +953,9 @@ public sealed class MainWindow : Window
             if (!_presenceDots.TryGetValue(id, out var dot)) continue;
             var (color, tip) = online switch
             {
-                true => (Color.FromRgb(0x2E, 0xCC, 0x71), "En línea"),
-                false => (Color.FromRgb(0x99, 0x99, 0x99), "Sin conexión"),
-                _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), "Estado desconocido")
+                true => (Color.FromRgb(0x2E, 0xCC, 0x71), LocalizationService.T("En línea")),
+                false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
+                _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
             };
             dot.Fill = new SolidColorBrush(color);
             ToolTip.SetTip(dot, tip);

@@ -75,8 +75,21 @@ public sealed class TrayService : IDisposable
             graphics.DrawString("M", font, text, new Drawing.RectangleF(0, 0, 32, 32), format);
         }
 
-        return Drawing.Icon.FromHandle(bitmap.GetHicon());
+        var handle = bitmap.GetHicon();
+        try
+        {
+            // FromHandle no se queda el HICON: se clona y se destruye el temporal.
+            using var temp = Drawing.Icon.FromHandle(handle);
+            return (Drawing.Icon)temp.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
 
     public void Dispose()
     {
