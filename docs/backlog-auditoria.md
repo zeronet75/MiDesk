@@ -168,3 +168,75 @@ Cada ticket: archivo(s), qué falla, corrección propuesta y verificación neces
   unitario del mapeo ID → varios puntos.
 - **Verificación necesaria:** prueba real con tablet y PC (conectar, cerrar la app de la tablet,
   esperar ≤ 60 s), además de `dotnet build` y `dotnet test`.
+
+## Auditoría completa del 21/12/2026 (3 revisores en paralelo)
+
+63 hallazgos: 2 altas, 23 medias, 38 bajas. Ya corregidos: las 2 altas
+(`ReliableUdpStream` fuera de orden sin tope de bytes; lectura de
+`IsExternalStorageManager` sin guarda de API 30) y 34 más (entre otros
+escritura atómica de `knownhosts`, validación del endpoint de WireGuard,
+limitador de fuerza bruta compartido, cuota de transferencias, FIN UDP
+incompleto, notificación de Android, owner de diálogos y varias fugas).
+Quedan abiertos los que necesitan diseño o decisión:
+
+### T19 · El relay reenvía `INVITE` sin autenticar al remitente
+- `MiDesk.Relay/Program.cs` (case `INVITE`)
+- Cualquiera puede mandar una invitación que aparece en el destino como si
+  viniera de un equipo de confianza (suplantación de ID y phishing).
+- Opciones:
+  1. Exigir que el `fromId` esté registrado y que el `INVITE` llegue por su
+     conexión de control (compatible con los clientes actuales que ya mantienen
+     la conexión de control abierta).
+  2. Prueba de posesión de la clave del `fromId` (nonce/firma como en `REG`):
+     más fuerte pero cambia el protocolo del cliente.
+- Verificar: un tercero sin conexión registrada como `fromId` recibe rechazo;
+  el flujo normal de invitación sigue funcionando.
+
+### T20 · Un ID libre se registra sin prueba de identidad
+- `MiDesk.Relay/Program.cs:211-241`
+- `if (parts.Length < 7 && hosts.ContainsKey(id))` solo protege IDs ya
+  registrados: un ID libre se ocupa sin certificado y el dueño legítimo recibe
+  `ERROR fingerprint` mientras el ocupante esté conectado.
+- Opciones:
+  1. Exigir prueba en todo registro nuevo (rompe clientes antiguos).
+  2. Permitir la recuperación con prueba aunque la huella registrada difiera,
+     avisando del conflicto (compatibilidad a cambio de un aviso).
+- Verificar: ocupar un ID desde un cliente sin prueba y comprobar el resultado
+  del dueño legítimo en ambos modos.
+
+### T21 · La confianza sigue decidida por el ID autodeclarado (sigue abierto el T1)
+- `MiDesk/Services/RemoteHost.cs` (hello → `IsTrustedId`)
+- El invitado declara su ID sin autenticarse; con un ID de confianza y la
+  contraseña entra sin mostrar la solicitud.
+- Corrección: ligar la confianza a un certificado de cliente verificado (huella
+  en KnownHosts inverso) o pedir consentimiento siempre que el ID no sea
+  verificable criptográficamente.
+
+### T22 · Secretos en claro en disco (PFX exportable, hash de contraseña, 2FA)
+- `MiDesk/Services/ConfigStore.cs:146-159`, `SecureTransport.cs:26-29,79`
+- Cualquier proceso o cuenta con acceso a `%APPDATA%\MiDesk` puede suplantar
+  el equipo o generar códigos 2FA.
+- Corrección: DPAPI en Windows para el PFX y los campos sensibles, con migración
+  (leer el formato antiguo y reescribir cifrado). Android/Linux no tienen DPAPI:
+  ahí el diseño debe ser por plataforma (Keystore / clave del usuario).
+- Verificar: tras migrar, la app arranca con los datos existentes y un fichero
+  copiado a otra máquina no sirve.
+
+### T23 · `MANAGE_EXTERNAL_STORAGE` es un permiso restringido de Play
+- `MiDesk.Android/AndroidManifest.xml`
+- Se declara para leer el fondo de pantalla de la miniatura; Google Play exige
+  justificación y ese uso no está entre los admitidos.
+- Opciones: distribuir fuera de Play, justificar el caso de uso, o volver a la
+  captura como miniatura en Android.
+
+### T24 · `file_get` sin confinamiento con FileManager
+- `MiDesk/Services/RemoteHost.cs` (case `file_get`)
+- El invitado con ese permiso lee cualquier archivo del usuario del host; el
+  texto del permiso no refleja ese alcance.
+- Decisión de producto: o se mantiene (y se cambia el texto del consentimiento)
+  o se confina a carpetas compartidas.
+
+### T25 · El proyecto Android no hereda las políticas de avisos del resto
+- `MiDesk.Android/MiDesk.Android.csproj`
+- Sin `TreatWarningsAsErrors` ni `AnalysisLevel`; con ellas activadas hay 23
+  avisos preexistentes que habría que limpiar primero.
