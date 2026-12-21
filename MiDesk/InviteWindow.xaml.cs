@@ -80,13 +80,13 @@ public partial class InviteWindow : Window
         var id = IdentityService.NormalizeId(TargetBox.Text);
         if (!IdentityService.IsValidId(id))
         {
-            ErrorText.Text = "ID no válido: introduzca el ID numérico del equipo (6-12 dígitos).";
+            ErrorText.Text = LocalizationService.T("ID no válido: introduzca el ID numérico del equipo (6-12 dígitos).");
             TargetBox.Focus();
             return;
         }
         if (id == ConfigStore.Config.Id)
         {
-            ErrorText.Text = "No puede invitarse a sí mismo.";
+            ErrorText.Text = LocalizationService.T("No puede invitarse a sí mismo.");
             TargetBox.Focus();
             return;
         }

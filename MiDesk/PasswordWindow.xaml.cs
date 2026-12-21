@@ -22,10 +22,10 @@ public partial class PasswordWindow : Window
 
         if (mode == Mode.Set)
         {
-            TitleText.Text = "Cambiar la contraseña de este puesto de trabajo";
-            HintText.Text = "Deje el campo vacío para quitar la contraseña de acceso no vigilado.";
+            TitleText.Text = LocalizationService.T("Cambiar la contraseña de este puesto de trabajo");
+            HintText.Text = LocalizationService.T("Deje el campo vacío para quitar la contraseña de acceso no vigilado.");
             ConfirmPanel.Visibility = Visibility.Visible;
-            OkButton.Content = "Guardar";
+            OkButton.Content = LocalizationService.T("Guardar");
         }
     }
 
@@ -40,12 +40,12 @@ public partial class PasswordWindow : Window
 
         if (Box1.Password.Length is > 0 and < 4)
         {
-            ErrorText.Text = "La contraseña debe tener al menos 4 caracteres.";
+            ErrorText.Text = LocalizationService.T("La contraseña debe tener al menos 4 caracteres.");
             return;
         }
         if (Box1.Password != Box2.Password)
         {
-            ErrorText.Text = "Las contraseñas no coinciden.";
+            ErrorText.Text = LocalizationService.T("Las contraseñas no coinciden.");
             return;
         }
 
