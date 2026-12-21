@@ -16,6 +16,7 @@
     <Compile Include="GlobalUsings.cs" />
     <Compile Include="..\MiDesk\Models.cs" Link="Models.cs" />
     <Compile Include="..\MiDesk\ProtocolModels.cs" Link="ProtocolModels.cs" />
+    <Compile Include="..\MiDesk\Services\AlertTone.cs" Link="AlertTone.cs" />
     <Compile Include="..\MiDesk\Services\ConfigStore.cs" Link="ConfigStore.cs" />
     <Compile Include="..\MiDesk\Services\AuthThrottle.cs" Link="AuthThrottle.cs" />
     <Compile Include="..\MiDesk\Services\PresenceTracker.cs" Link="PresenceTracker.cs" />

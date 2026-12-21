@@ -1,34 +1,78 @@
 using Android.Media;
+using MiDesk.Services;
 
 namespace MiDesk.Droid;
 
 /// <summary>
-/// Avisos sonoros de la app Android con los tonos del sistema (mismas alertas que
-/// la versión de escritorio: chat, solicitud entrante, sesión terminada o perdida).
+/// Avisos sonoros de Android: tonos PCM generados en memoria y reproducidos con
+/// AudioTrack. Son los mismos tonos que la versión de escritorio, cada aviso con
+/// el suyo: chat, solicitud entrante, sesión terminada o conexión perdida.
 /// </summary>
 public static class AndroidAlerts
 {
-    public static void Chat() => Play(RingtoneType.Notification);
+    private static readonly short[] IncomingWave = AlertTone.Pcm(
+        (784, 130), (1047, 130), (1319, 220));
 
-    public static void IncomingRequest() => Play(RingtoneType.Notification);
+    private static readonly short[] EndedWave = AlertTone.Pcm(
+        (659, 150), (523, 240));
 
-    public static void SessionEnded() => Play(RingtoneType.Notification);
+    private static readonly short[] LostWave = AlertTone.Pcm(
+        (440, 140), (0, 90), (440, 140), (0, 90), (294, 260));
 
-    public static void ConnectionLost() => Play(RingtoneType.Alarm);
+    private static readonly short[] ChatWave = AlertTone.Pcm(
+        (1175, 90), (0, 45), (1175, 110));
 
-    private static void Play(RingtoneType type)
+    public static void Chat() => Play(ChatWave);
+
+    public static void IncomingRequest() => Play(IncomingWave);
+
+    public static void SessionEnded() => Play(EndedWave);
+
+    public static void ConnectionLost() => Play(LostWave);
+
+    private static void Play(short[] samples)
     {
         try
         {
-            var uri = RingtoneManager.GetDefaultUri(type);
-            if (uri is null) return;
-            var ringtone = RingtoneManager.GetRingtone(global::Android.App.Application.Context, uri);
-            // Sin Dispose inmediato: el objeto se libera con el GC y el tono termina solo.
-            ringtone?.Play();
+            var track = CreateTrack(samples.Length * 2);
+            track.Write(samples, 0, samples.Length);
+            track.Play();
+            // Se libera cuando el tono ya ha terminado; si falla, el GC lo recoge.
+            var milliseconds = samples.Length * 1000 / AlertTone.SampleRate;
+            _ = ReleaseLaterAsync(track, milliseconds);
         }
         catch
         {
-            // sin tono disponible: nunca debe romper la app
+            // un aviso sonoro nunca debe tumbar la aplicación
+        }
+    }
+
+    private static AudioTrack CreateTrack(int bufferBytes)
+    {
+        // Constructor con AudioAttributes/AudioFormat: disponible desde Android 5 (API 21).
+        var attributes = new AudioAttributes.Builder()
+            .SetUsage(AudioUsageKind.Notification)!
+            .SetContentType(AudioContentType.Sonification)!
+            .Build()!;
+        var format = new AudioFormat.Builder()
+            .SetEncoding(Encoding.Pcm16bit)!
+            .SetSampleRate(AlertTone.SampleRate)!
+            .SetChannelMask(ChannelOut.Mono)!
+            .Build()!;
+        return new AudioTrack(attributes, format, bufferBytes, AudioTrackMode.Static, 0);
+    }
+
+    private static async Task ReleaseLaterAsync(AudioTrack track, int milliseconds)
+    {
+        await Task.Delay(milliseconds + 500).ConfigureAwait(false);
+        try
+        {
+            track.Stop();
+            track.Release();
+        }
+        catch
+        {
+            // la pista ya no existe: nada que liberar
         }
     }
 }
