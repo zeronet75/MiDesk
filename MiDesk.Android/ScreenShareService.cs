@@ -42,7 +42,6 @@ public class ScreenShareService : Service
     private int _width;
     private int _height;
     private int _density;
-    private long _lastCaptureAt;
     // La codificación JPEG es pesada: se hace en su propio hilo, no en el de la interfaz.
     private HandlerThread? _captureThread;
     private Handler? _captureHandler;
@@ -149,7 +148,7 @@ public class ScreenShareService : Service
         return StartCommandResult.NotSticky;
     }
 
-    /// <summary>Recrea la captura cuando el display cambia de rotación o tamaño.</summary>
+    /// <summary>Avisa de cambios del display (rotación o tamaño); la captura no se recrea (ver StartCapture).</summary>
     private sealed class DisplayListener(ScreenShareService owner)
         : Java.Lang.Object, global::Android.Hardware.Display.DisplayManager.IDisplayListener
     {
@@ -162,27 +161,26 @@ public class ScreenShareService : Service
         }
     }
 
-    /// <summary>(Re)crea la captura con el tamaño real actual del display.</summary>
+    /// <summary>
+    /// Crea la captura una sola vez por consentimiento. Al girar no se recrea:
+    /// MediaProjection solo admite UN CreateVirtualDisplay por consentimiento
+    /// (crear otro destruye la captura y deja la sesión abierta pero sin imagen,
+    /// como se vio en pruebas reales). El display virtual escala la pantalla
+    /// espejada en la superficie fija, así que girar no rompe el envío.
+    /// </summary>
     private void StartCapture(int density)
     {
-        if (_projection is null) return;
-        // Al girar pueden dispararse OnDisplayChanged y OnConfigurationChanged a la vez:
-        // el segundo cierre dejaría al primero con una callback de imagen sobre un reader cerrado.
-        var now = System.Environment.TickCount64;
-        if (_reader is not null && now - _lastCaptureAt < 1000) return;
-        _lastCaptureAt = now;
+        if (_projection is null || _display is not null) return;
         var metrics = RealMetrics();
         _width = metrics.WidthPixels;
         _height = metrics.HeightPixels;
-        try { _display?.Release(); } catch { }
-        try { _reader?.Close(); } catch { }
-        _reader = ImageReader.NewInstance(_width, _height, (ImageFormatType)1 /* PixelFormat.Rgba8888 */, 2);
         if (_captureThread is null)
         {
             _captureThread = new HandlerThread("midesk-capture");
             _captureThread.Start();
             _captureHandler = new Handler(_captureThread.Looper!);
         }
+        _reader = ImageReader.NewInstance(_width, _height, (ImageFormatType)1 /* PixelFormat.Rgba8888 */, 2);
         // El listener corre en el hilo de captura: ahí se codifica el JPEG.
         _reader.SetOnImageAvailableListener(new ImageListener(this), _captureHandler);
         try
