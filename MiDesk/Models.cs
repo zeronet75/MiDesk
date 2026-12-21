@@ -9,10 +9,14 @@ public sealed class AppConfig
 {
     public string Id { get; set; } = "";
     public string Alias { get; set; } = "";
+    // Secretos: se cifran al guardarse en config.json (DPAPI en Windows) y se descifran al leer.
+    [System.Text.Json.Serialization.JsonConverter(typeof(MiDesk.Services.ProtectedStringConverter))]
     public string PasswordHash { get; set; } = "";
+    [System.Text.Json.Serialization.JsonConverter(typeof(MiDesk.Services.ProtectedStringConverter))]
     public string PasswordSalt { get; set; } = "";
     public bool Unattended { get; set; }
     public bool TwoFactorEnabled { get; set; }
+    [System.Text.Json.Serialization.JsonConverter(typeof(MiDesk.Services.ProtectedStringConverter))]
     public string TwoFactorSecret { get; set; } = "";
     public int ListenPort { get; set; } = 7070;
     public int DiscoveryPort { get; set; } = 7071;
