@@ -21,6 +21,8 @@ public partial class MainView : UserControl
     private AndroidIncomingRequest? _incoming;
     private RemoteGuest? _guest;
     private bool _connecting;
+    private DispatcherTimer? _accessTimer;
+    private DispatcherTimer? _incomingTimer;
     private TaskCompletionSource<string?>? _passwordTcs;
     private readonly List<(string Key, Avalonia.Controls.CheckBox Box)> _incomingChecks = new();
 
@@ -84,7 +86,7 @@ public partial class MainView : UserControl
         WallpaperBtn.Click += (_, _) => MainActivity.Current?.OpenWallpaperAccessSettings();
         // MIUI desengancha el servicio de accesibilidad tras actualizar la app:
         // el botón refleja su estado real y se refresca solo.
-        var accessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        var accessTimer = _accessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         accessTimer.Tick += (_, _) =>
         {
             var enabled = MainActivity.Current?.IsAccessibilityServiceEnabled() ?? false;
@@ -197,6 +199,19 @@ public partial class MainView : UserControl
         };
     }
 
+    /// <summary>Al desprenderse la vista (se cierra la activity) no se deja nada vivo.</summary>
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _accessTimer?.Stop();
+        _accessTimer = null;
+        if (_relay is not null)
+        {
+            _ = _relay.DisposeAsync();
+            _relay = null;
+        }
+        base.OnDetachedFromVisualTree(e);
+    }
+
     /// <summary>Aplica el idioma configurado a la pantalla ya cargada.</summary>
     private void ApplyLanguage()
     {
@@ -271,10 +286,21 @@ public partial class MainView : UserControl
             IncomingPerms.Children.Add(box);
         }
         IncomingPanel.IsVisible = true;
+        // El host deja de esperar a los 120 s: si nadie responde, el panel se cierra solo
+        // en vez de quedarse bloqueando las siguientes solicitudes.
+        _incomingTimer?.Stop();
+        _incomingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(120) };
+        _incomingTimer.Tick += (_, _) =>
+        {
+            if (ReferenceEquals(_incoming, request)) ResolveIncoming(false);
+        };
+        _incomingTimer.Start();
     });
 
     private void ResolveIncoming(bool accept)
     {
+        _incomingTimer?.Stop();
+        _incomingTimer = null;
         IncomingPanel.IsVisible = false;
         var request = _incoming;
         if (accept && request is not null)

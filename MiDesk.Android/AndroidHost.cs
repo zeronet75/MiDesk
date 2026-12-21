@@ -223,6 +223,9 @@ public sealed class AndroidHost
                             Dispatcher.UIThread.Post(() => ClipboardReceived?.Invoke(clip.Text));
                         }
                         break;
+                    case "bye":
+                        // El invitado cierra la sesión: se termina en vez de quedarse bloqueado.
+                        return;
                 }
             }
         }
