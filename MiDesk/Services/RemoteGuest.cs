@@ -118,7 +118,9 @@ public sealed class RemoteGuest : IAsyncDisposable
     private volatile bool _hostRejectedFile;
     private const int MaxFileChunkBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan FileStartDecisionTimeout = TimeSpan.FromMilliseconds(800);
+    // El host puede tardar en decidir el reinicio de una transferencia (disco lento, parte
+    // grande): con un plazo corto el invitado empezaría en 0 y el host rechazaría los trozos.
+    private static readonly TimeSpan FileStartDecisionTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>Cancela la transferencia de archivo saliente en curso.</summary>
     public void CancelFileTransfer()
