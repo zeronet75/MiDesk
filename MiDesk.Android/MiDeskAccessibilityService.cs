@@ -99,6 +99,7 @@ public class MiDeskAccessibilityService : AccessibilityService
         else if (vk == 0x0D) // Intro
         {
             _textBuffer = "";
+            // La binding no expone ACTION_IME_ENTER: queda pendiente enviar formularios.
             return false;
         }
         else if (VkToChar(vk, shift) is { } ch)
