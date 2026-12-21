@@ -216,11 +216,15 @@ Quedan abiertos los que necesitan diseño o decisión:
 - `MiDesk/Services/ConfigStore.cs:146-159`, `SecureTransport.cs:26-29,79`
 - Cualquier proceso o cuenta con acceso a `%APPDATA%\MiDesk` puede suplantar
   el equipo o generar códigos 2FA.
-- Corrección: DPAPI en Windows para el PFX y los campos sensibles, con migración
-  (leer el formato antiguo y reescribir cifrado). Android/Linux no tienen DPAPI:
-  ahí el diseño debe ser por plataforma (Keystore / clave del usuario).
+- **Hecho (21/12/2026, `addba83`):** el hash, la sal y el secreto 2FA de
+  `config.json` se cifran con DPAPI en Windows (`SecretProtection` +
+  `ProtectedStringConverter`), con migración transparente del formato en claro.
+- **Pendiente:** el `midesk.pfx` sigue exportable sin contraseña
+  (`SecureTransport.cs:79`). Protegerlo con DPAPI en Windows rompería
+  Android/Linux (no tienen DPAPI): el diseño debe ser por plataforma
+  (Keystore / clave del usuario).
 - Verificar: tras migrar, la app arranca con los datos existentes y un fichero
-  copiado a otra máquina no sirve.
+  copiado a otra máquina no sirve para descifrar.
 
 ### T23 · `MANAGE_EXTERNAL_STORAGE` es un permiso restringido de Play
 - `MiDesk.Android/AndroidManifest.xml`
