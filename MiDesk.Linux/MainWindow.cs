@@ -84,7 +84,7 @@ public sealed class MainWindow : Window
     private readonly Button _viewCardsButton;
     private readonly Button _viewListButton;
     private readonly Button _viewCompactButton;
-    private readonly Dictionary<string, Ellipse> _presenceDots = new();
+    private readonly PresenceTracker<Ellipse> _presence = new();
     private readonly List<Bitmap> _recentBitmaps = new();
     private readonly DispatcherTimer _presenceTimer;
     private IReadOnlyList<RecentSession> _recents = Array.Empty<RecentSession>();
@@ -102,6 +102,7 @@ public sealed class MainWindow : Window
     {
         ConfigStore.Load();
         LocalizationService.Initialize(ConfigStore.Config.Language);
+        _presence.SeedLastSeen(ConfigStore.LoadLastSeen());
         Opened += (_, _) => AvaloniaLocalization.Apply(this);
         var cfg = ConfigStore.Config;
         var changed = false;
@@ -571,7 +572,7 @@ public sealed class MainWindow : Window
         _recents = recents;
         _recentsWrap.Children.Clear();
         _recentsList.Children.Clear();
-        _presenceDots.Clear();
+        _presence.ClearDots();
         foreach (var bitmap in _recentBitmaps) bitmap.Dispose();
         _recentBitmaps.Clear();
 
@@ -671,7 +672,7 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
         ToolTip.SetTip(dot, LocalizationService.T("Comprobando si está en línea…"));
-        if (recent.Id.Length > 0) _presenceDots[recent.Id] = dot;
+        if (recent.Id.Length > 0) _presence.AddDot(recent.Id, dot);
         return dot;
     }
 
@@ -948,22 +949,37 @@ public sealed class MainWindow : Window
         if (relay is null) return;
         var generation = ++_presenceGeneration;
         var ids = recents.Select(r => r.Id).Where(id => id.Length > 0).Distinct().ToList();
+        var sawOnline = false;
         foreach (var id in ids)
         {
             bool? online = null;
             try { online = await relay.IsOnlineAsync(id, CancellationToken.None); }
             catch { }
             if (generation != _presenceGeneration) return;
-            if (!_presenceDots.TryGetValue(id, out var dot)) continue;
-            var (color, tip) = online switch
+            _presence.Update(id, online, DateTime.UtcNow);
+            sawOnline |= online == true;
+            var tip = online switch
             {
-                true => (Color.FromRgb(0x2E, 0xCC, 0x71), LocalizationService.T("En línea")),
-                false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
-                _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
+                true => LocalizationService.T("En línea"),
+                false => _presence.LastSeenOf(id) is { } seen
+                    ? LocalizationService.Format("Sin conexión desde {0}", seen.ToLocalTime().ToString("g"))
+                    : LocalizationService.T("Sin conexión"),
+                _ => LocalizationService.T("Estado desconocido")
             };
-            dot.Fill = new SolidColorBrush(color);
-            ToolTip.SetTip(dot, tip);
+            var color = online switch
+            {
+                true => Color.FromRgb(0x2E, 0xCC, 0x71),
+                false => Color.FromRgb(0x99, 0x99, 0x99),
+                _ => Color.FromRgb(0xCC, 0xCC, 0xCC)
+            };
+            foreach (var dot in _presence.DotsFor(id))
+            {
+                dot.Fill = new SolidColorBrush(color);
+                ToolTip.SetTip(dot, tip);
+            }
         }
+        // Una sola escritura por sondeo, como en Windows.
+        if (sawOnline) ConfigStore.SaveLastSeen(_presence.LastSeen);
     }
 
     /// <summary>Fondo recibido del host: se guarda como miniatura de la sesión reciente.</summary>

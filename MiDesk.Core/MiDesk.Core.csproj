@@ -18,6 +18,7 @@
     <Compile Include="..\MiDesk\ProtocolModels.cs" Link="ProtocolModels.cs" />
     <Compile Include="..\MiDesk\Services\ConfigStore.cs" Link="ConfigStore.cs" />
     <Compile Include="..\MiDesk\Services\AuthThrottle.cs" Link="AuthThrottle.cs" />
+    <Compile Include="..\MiDesk\Services\PresenceTracker.cs" Link="PresenceTracker.cs" />
     <Compile Include="..\MiDesk\Services\FileNames.cs" Link="FileNames.cs" />
     <Compile Include="..\MiDesk\Services\IncomingFileTransfer.cs" Link="IncomingFileTransfer.cs" />
     <Compile Include="..\MiDesk\Services\DiscoveryService.cs" Link="DiscoveryService.cs" />
