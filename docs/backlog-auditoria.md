@@ -194,7 +194,7 @@ Quedan abiertos los que necesitan diseño o decisión:
 - `if (parts.Length < 7 && hosts.ContainsKey(id))` solo protege IDs ya
   registrados: un ID libre se ocupa sin certificado y el dueño legítimo recibe
   `ERROR fingerprint` mientras el ocupante esté conectado.
-- **Decisión (21/12/2026):** se mantiene. La «recuperación con prueba» no
+- **Pendiente de decidir (21/12/2026):** se aplaza para más adelante; mientras tanto se mantiene el comportamiento actual. La «recuperación con prueba» no
   aportaría seguridad: la prueba solo demuestra posesión del certificado
   *nuevo*, no del dueño original; para eso el relay tendría que guardar la clave
   pública del dueño (cambio de protocolo). Ocupar un ID libre es inherente al
@@ -207,7 +207,7 @@ Quedan abiertos los que necesitan diseño o decisión:
 - `MiDesk/Services/RemoteHost.cs` (hello → `IsTrustedId`)
 - El invitado declara su ID sin autenticarse; con un ID de confianza y la
   contraseña entra sin mostrar la solicitud.
-- **Decisión (21/12/2026):** se mantiene el auto-acceso, que exige la contraseña
+- **Pendiente de decidir (21/12/2026):** se aplaza para más adelante; mientras tanto se mantiene el auto-acceso, que exige la contraseña
   correcta. Quitarlo del todo (consentimiento siempre) rompería una función
   pedida y la verificación criptográfica real exige un certificado de cliente,
   que es un cambio de protocolo mayor. Mitigación actual: contraseña obligatoria.
@@ -221,8 +221,8 @@ Quedan abiertos los que necesitan diseño o decisión:
 - **Hecho (21/12/2026, `addba83`):** el hash, la sal y el secreto 2FA de
   `config.json` se cifran con DPAPI en Windows (`SecretProtection` +
   `ProtectedStringConverter`), con migración transparente del formato en claro.
-- **Pendiente:** el `midesk.pfx` sigue exportable sin contraseña
-  (`SecureTransport.cs:79`). **Decisión (21/12/2026):** no se cifra con DPAPI
+- **Pendiente de decidir (21/12/2026):** se aplaza; el `midesk.pfx` sigue
+  exportable sin contraseña (`SecureTransport.cs:79`). No se cifra con DPAPI
   porque ataría la identidad a un usuario de Windows y rompería moverla entre
   equipos y plataformas (y la restauración de copias); una protección real
   exigiría una contraseña maestra, que es un cambio de producto.
@@ -233,7 +233,7 @@ Quedan abiertos los que necesitan diseño o decisión:
 - `MiDesk.Android/AndroidManifest.xml`
 - Se declara para leer el fondo de pantalla de la miniatura; Google Play exige
   justificación y ese uso no está entre los admitidos.
-- **Decisión (21/12/2026):** se mantiene. MiDesk Android se distribuye por APK
+- **Pendiente de decidir (21/12/2026):** se aplaza; mientras tanto se mantiene. MiDesk Android se distribuye por APK
   (se instala con adb), no por Play. Si algún día se publica en Play, habría que
   justificar el uso, quitarlo (volviendo a la captura como miniatura) o pedir el
   permiso solo en una variante fuera de Play.
@@ -257,8 +257,8 @@ Quedan abiertos los que necesitan diseño o decisión:
 ### T26 · Restos de deuda de la auditoría del 21/12
 - **Sesión UDP sin timeout total**: `MiDesk/Services/ReliableUdpStream.cs`. Si el FIN
   se pierde por completo, la sesión puede quedar abierta (el caso «FIN con hueco» ya
-  se cierra a los 10 s). Un timeout total cortaría sesiones ociosas legítimas:
-  hace falta decidir un keepalive antes.
+  se cierra a los 10 s). **Pendiente de decidir:** un timeout total cortaría sesiones
+  ociosas legítimas; primero hay que decidir un keepalive.
 - **Intro en Android**: `MiDesk.Android/MiDeskAccessibilityService.cs`. La binding
   de .NET no expone `ACTION_IME_ENTER` (el enum `Action` no lo tiene y la acción
   existe solo como objeto `AccessibilityAction`, cuyo id interno sale de un `R.id`
