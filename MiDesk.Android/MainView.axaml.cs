@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MiDesk.Services;
 
@@ -169,15 +170,29 @@ public partial class MainView : UserControl
             var files = await top.StorageProvider.OpenFilePickerAsync(
                 new Avalonia.Platform.Storage.FilePickerOpenOptions { AllowMultiple = false });
             if (files.Count == 0) return;
-            var path = files[0].Path.LocalPath;
+            // En Android el selector devuelve URIs content:// sin ruta de disco: se copia a caché.
+            var path = files[0].TryGetLocalPath();
+            string? temp = null;
             try
             {
+                if (path is null)
+                {
+                    temp = Path.Combine(Path.GetTempPath(), files[0].Name);
+                    await using (var source = await files[0].OpenReadAsync())
+                    await using (var target = File.Create(temp))
+                        await source.CopyToAsync(target);
+                    path = temp;
+                }
                 await _guest.SendFile(path);
                 AddChat(LocalizationService.Format("Enviado: {0}", Path.GetFileName(path)));
             }
             catch (Exception ex)
             {
                 AddChat(LocalizationService.Format("Error al enviar: {0}", ex.Message));
+            }
+            finally
+            {
+                if (temp is not null) { try { File.Delete(temp); } catch { } }
             }
         };
     }

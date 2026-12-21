@@ -68,6 +68,7 @@ public class MiDeskAccessibilityService : AccessibilityService
     }
 
     private string _textBuffer = "";
+    private string _textBufferField = "";
 
     /// <summary>
     /// Escribe una tecla en el campo de texto enfocado con ACTION_SET_TEXT.
@@ -81,7 +82,14 @@ public class MiDeskAccessibilityService : AccessibilityService
         var node = FindFocusedEditable(root);
         if (node is null) return false;
 
-        // En campos de contraseña el texto no se puede leer: se lleva un búfer propio.
+        // En campos de contraseña el texto no se puede leer: se lleva un búfer propio,
+        // que se reinicia al cambiar de campo (si no, el texto se compondría sobre el otro).
+        var field = (node.ViewIdResourceName ?? "") + "|" + node.WindowId;
+        if (field != _textBufferField)
+        {
+            _textBuffer = "";
+            _textBufferField = field;
+        }
         var text = node.Password ? _textBuffer : node.Text ?? "";
         if (vk == 0x08) // Retroceso
         {

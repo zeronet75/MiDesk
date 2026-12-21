@@ -78,7 +78,12 @@ public class ScreenShareService : Service
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
-        if (intent is null) return StartCommandResult.NotSticky;
+        if (intent is null)
+        {
+            // Sin intent no hay consentimiento que reutilizar: no se queda el servicio vivo.
+            StopSelf();
+            return StartCommandResult.NotSticky;
+        }
         Current = this;
         CreateChannel();
         var notification = new Notification.Builder(this, ChannelId)
@@ -104,6 +109,8 @@ public class ScreenShareService : Service
         var density = (int)metrics.DensityDpi;
 
         var manager = (MediaProjectionManager)GetSystemService(MediaProjectionService)!;
+        // Cada consentimiento nuevo reemplaza al anterior: el viejo se suelta primero.
+        _projection?.Stop();
         _projection = manager.GetMediaProjection(resultCode, data);
         if (_projection is null)
         {
@@ -116,7 +123,9 @@ public class ScreenShareService : Service
         _displayListener = new DisplayListener(this);
         dm?.RegisterDisplayListener(_displayListener, null);
         StartCapture(density);
-        return StartCommandResult.Sticky;
+        // No «pegajoso»: el consentimiento de MediaProjection es de un solo uso y, si
+        // el sistema reinicia el servicio con el mismo intent, la proyección fallaría.
+        return StartCommandResult.NotSticky;
     }
 
     /// <summary>Recrea la captura cuando el display cambia de rotación o tamaño.</summary>
