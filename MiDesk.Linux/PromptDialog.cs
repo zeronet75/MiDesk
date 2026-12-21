@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using MiDesk.Services;
 
 namespace MiDesk.Linux;
 
@@ -51,5 +52,6 @@ public sealed class PromptDialog : Window
 
         Content = panel;
         Loaded += (_, _) => _box.Focus();
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
     }
 }

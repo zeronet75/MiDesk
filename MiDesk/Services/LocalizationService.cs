@@ -37,6 +37,8 @@ public static class LocalizationService
         ["Actualizar"] = "Refresh",
         ["Añadir"] = "Add",
         ["Añadir a favoritos"] = "Add to favorites",
+        ["ID numérico"] = "Numeric ID",
+        ["ID no válido (6-12 dígitos)."] = "Invalid ID (6-12 digits).",
         ["Usar el fondo"] = "Use wallpaper",
         ["Fondo activado ✓"] = "Wallpaper on ✓",
         ["El fondo del sistema ya se usa"] = "The system wallpaper is already in use",

@@ -37,6 +37,7 @@ public sealed class ConfirmDialog : Window
         buttons.Children.Add(accept);
         panel.Children.Add(buttons);
         Content = panel;
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
     }
 }
 
@@ -114,6 +115,7 @@ public sealed class InviteDialog : Window
         panel.Children.Add(buttons);
         Content = panel;
         Loaded += (_, _) => _target.Focus();
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
     }
 }
 
@@ -171,6 +173,7 @@ public sealed class NewsWindow : Window
             });
         }
         Content = new ScrollViewer { Content = panel };
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
     }
 }
 
@@ -187,6 +190,7 @@ public sealed class InvitationsWindow : Window
         Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x24));
         Content = new ScrollViewer { Content = _list };
         LoadList();
+        Opened += (_, _) => AvaloniaLocalization.Apply(this);
     }
 
     private void LoadList()
