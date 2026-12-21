@@ -148,6 +148,8 @@ public class MiDeskAccessibilityService : AccessibilityService
             var child = node.GetChild(i);
             if (child is null) continue;
             var found = FindDeepest(child, x, y);
+            // Los nodos que no se devuelven se reciclan (en API 33+ es no-op).
+            if (!ReferenceEquals(found, child)) child.Recycle();
             if (found is not null) deepest = found;
         }
         return deepest;
@@ -160,6 +162,7 @@ public class MiDeskAccessibilityService : AccessibilityService
             var child = node.GetChild(i);
             if (child is null) continue;
             var found = FindFocusedEditable(child);
+            if (!ReferenceEquals(found, child)) child.Recycle();
             if (found is not null) return found;
         }
         return null;

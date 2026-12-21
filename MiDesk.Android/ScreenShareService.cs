@@ -42,6 +42,7 @@ public class ScreenShareService : Service
     private int _width;
     private int _height;
     private int _density;
+    private long _lastCaptureAt;
     private global::Android.Hardware.Display.DisplayManager.IDisplayListener? _displayListener;
 
     /// <summary>Rotación actual del display en grados (0/90/180/270).</summary>
@@ -150,6 +151,11 @@ public class ScreenShareService : Service
     private void StartCapture(int density)
     {
         if (_projection is null) return;
+        // Al girar pueden dispararse OnDisplayChanged y OnConfigurationChanged a la vez:
+        // el segundo cierre dejaría al primero con una callback de imagen sobre un reader cerrado.
+        var now = System.Environment.TickCount64;
+        if (_reader is not null && now - _lastCaptureAt < 1000) return;
+        _lastCaptureAt = now;
         var metrics = RealMetrics();
         _width = metrics.WidthPixels;
         _height = metrics.HeightPixels;
