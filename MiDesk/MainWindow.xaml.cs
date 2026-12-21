@@ -24,7 +24,9 @@ public partial class MainWindow : Window
     public static MainWindow? Instance { get; private set; }
     private readonly ObservableCollection<Contact> _contacts = new();
     private List<RecentSession> _recents = new();
-    private readonly Dictionary<string, Ellipse> _presenceDots = new();
+    // Un mismo equipo puede tener varias tarjetas (tira inferior y pestaña): se guardan todos sus puntos.
+    private readonly Dictionary<string, List<Ellipse>> _presenceDots = new();
+    private readonly Dictionary<string, bool?> _presenceLast = new();
     private int _presenceGeneration;
     private bool _presenceRefreshing;
     private bool _presenceRefreshPending;
@@ -80,7 +82,10 @@ public partial class MainWindow : Window
     private void OnRelayStatusChanged() =>
         Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (!_exiting) UpdateStatus();
+            if (_exiting) return;
+            UpdateStatus();
+            // Al cambiar el estado del relay puede haber presencia nueva que pintar.
+            OnPresenceContextChanged(refresh: true);
         }));
 
     private void OnPeerSeen(PeerInfo _)
@@ -539,25 +544,36 @@ public partial class MainWindow : Window
                     bool? online = null;
                     try
                     {
-                        online = await App.Relay.IsOnlineAsync(id, CancellationToken.None);
+                        // Tope duro: si la consulta al relay se cuelga, el sondeo no queda bloqueado.
+                        online = await App.Relay.IsOnlineAsync(id, CancellationToken.None)
+                            .WaitAsync(TimeSpan.FromSeconds(15));
                     }
                     catch
                     {
-                        // sin relay disponible: queda como desconocido
+                        // sin relay disponible o consulta colgada: queda como desconocido
                     }
                     if (generation != _presenceGeneration || _exiting) return;
-                    if (!_presenceDots.TryGetValue(id, out var dot)) continue;
+                    if (!_presenceLast.TryGetValue(id, out var last) || last != online)
+                    {
+                        _presenceLast[id] = online;
+                        Log.Write("Presencia " + id + ": " +
+                            (online is null ? "desconocido" : online == true ? "en línea" : "sin conexión"));
+                    }
+                    if (!_presenceDots.TryGetValue(id, out var dots)) continue;
                     var (color, tip) = online switch
                     {
                         true => (Color.FromRgb(0x2E, 0xCC, 0x71), LocalizationService.T("En línea")),
                         false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
                         _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
                     };
-                    // Desconocido se dibuja como anillo hueco para no confundirlo con «sin conexión».
-                    dot.Fill = online is null ? System.Windows.Media.Brushes.Transparent : new SolidColorBrush(color);
-                    dot.Stroke = online is null ? new SolidColorBrush(color) : null;
-                    dot.StrokeThickness = online is null ? 1.5 : 0;
-                    dot.ToolTip = tip;
+                    foreach (var dot in dots)
+                    {
+                        // Desconocido se dibuja como anillo hueco para no confundirlo con «sin conexión».
+                        dot.Fill = online is null ? System.Windows.Media.Brushes.Transparent : new SolidColorBrush(color);
+                        dot.Stroke = online is null ? new SolidColorBrush(color) : null;
+                        dot.StrokeThickness = online is null ? 1.5 : 0;
+                        dot.ToolTip = tip;
+                    }
                 }
             }
             while (_presenceRefreshPending && CanRefreshPresence());
@@ -676,7 +692,15 @@ public partial class MainWindow : Window
             ToolTip = LocalizationService.T("Comprobando si está en línea…")
         };
         grid.Children.Add(dot);
-        if (r.Id.Length > 0) _presenceDots[r.Id] = dot;
+        if (r.Id.Length > 0)
+        {
+            if (!_presenceDots.TryGetValue(r.Id, out var dotList))
+            {
+                dotList = new List<Ellipse>();
+                _presenceDots[r.Id] = dotList;
+            }
+            dotList.Add(dot);
+        }
 
         var menu = RecentMenu(r);
         var dots = new StackPanel

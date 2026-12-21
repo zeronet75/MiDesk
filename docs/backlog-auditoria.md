@@ -132,3 +132,39 @@ Cada ticket: archivo(s), qué falla, corrección propuesta y verificación neces
   - **Sin verificar visualmente**: los flujos secundarios (diálogos de consentimiento, chat,
     transferencias, acciones, XDND/SOCKS y actualización) porque exigen una sesión remota real en
     cada plataforma; están compilados y cubiertos por los tests, pero no vistos en pantalla.
+
+### T18 · El punto de presencia de «Sesiones recientes» se queda en verde (21/12/2026)
+- `MiDesk/MainWindow.xaml.cs:27,31,410-452,512-594,611-679`
+- **Síntoma (visto en la build instalada 1.0.31):** tras cerrar la sesión y la app en la tablet,
+  la tarjeta «Npad X» seguía con el punto verde en el PC durante minutos; reiniciar MiDesk lo
+  dejó gris. Otras tarjetas sí conservaban colores coherentes.
+- **Evidencia:** consultando el protocolo del relay directamente (`ONLINE 498539348`) los tres
+  relays configurados respondían `ONLINE 0` (10 consultas seguidas a `midesk.movileslaguna.com:7080`,
+  más `:7081` y `vps.movileslaguna.com:443`), mientras la UI seguía en verde. El relay no
+  conservaba ningún registro del equipo; tras reiniciar la app, gris.
+- **Análisis del código:**
+  - El sondeo vive en un `DispatcherTimer` de 30 s y solo corre mientras `CanRefreshPresence()`:
+    ventana visible, sin sesión remota activa (`HasActiveRemoteSession`) y con tarjetas. Si en un
+    momento dado hay sesión, se para; solo lo reanudan `Activated`, cambios de pestaña,
+    `SessionWindow.Closed`, `IncomingWindow.Closed` y `Host.SessionClosed`.
+  - `_presenceDots` es `Dictionary<string, Ellipse>` y `LoadRecents` crea **dos tarjetas por
+    equipo** (la tira inferior y las de la pestaña «Sesiones Recientes»): la segunda escritura
+    pisa a la primera, así que una de las dos nunca se actualiza.
+  - Si `App.Relay.IsOnlineAsync` no termina (conexión de relay/proxy que ignora el token de
+    cancelación), `_presenceRefreshing` queda en `true` y los refrescos siguientes solo marcan
+    `_presenceRefreshPending`: no hay watchdog que lo recupere. `PerRelayTimeout` es de 4 s.
+  - No hay traza de los resultados de presencia, así que no se distingue entre «sondeo parado»,
+    «sondeo colgado» y «punto equivocado».
+- **Causa no confirmada:** no se reprodujo de forma determinista. Hipótesis, por orden:
+  1. el sondeo quedó parado por una transición de sesión que no disparó la reanudación;
+  2. el sondeo quedó colgado en `_presenceRefreshing`;
+  3. el punto visible no era el actualizado por el diccionario duplicado.
+- **Corrección propuesta:** (1) guardar una lista de puntos por ID en vez de uno solo;
+  (2) timeout duro por consulta y reinicio de seguridad de `_presenceRefreshing`;
+  (3) log de presencia por ID cuando cambie (o al fallar);
+  (4) revisar que toda transición de sesión reanuda el sondeo.
+- **Criterios de aceptación:** con la tablet desconectada del relay, el punto pasa a gris en
+  ≤ 2 ciclos (60 s) sin reiniciar la app, y vuelve a verde al reconectarse. Si es viable, test
+  unitario del mapeo ID → varios puntos.
+- **Verificación necesaria:** prueba real con tablet y PC (conectar, cerrar la app de la tablet,
+  esperar ≤ 60 s), además de `dotnet build` y `dotnet test`.
