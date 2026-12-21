@@ -260,6 +260,8 @@ Quedan abiertos los que necesitan diseño o decisión:
   se cierra a los 10 s). Un timeout total cortaría sesiones ociosas legítimas:
   hace falta decidir un keepalive antes.
 - **Intro en Android**: `MiDesk.Android/MiDeskAccessibilityService.cs`. La binding
-  de .NET no expone `ACTION_IME_ENTER`: no se pueden enviar formularios. Queda un
-  id numérico fijo como alternativa (no se inventó).
+  de .NET no expone `ACTION_IME_ENTER` (el enum `Action` no lo tiene y la acción
+  existe solo como objeto `AccessibilityAction`, cuyo id interno sale de un `R.id`
+  del framework: no es un número documentado). Comprobado con `javap` sobre
+  `android.jar`. No se inventa el valor: queda bloqueado hasta que la binding lo exponga.
 - **JPEG en hilo de captura**: **hecho** (HandlerThread propio en `ScreenShareService`).
