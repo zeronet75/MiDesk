@@ -324,7 +324,7 @@ public sealed class AndroidHost
         }
     }
 
-    private void SetClipboard(string text)
+    private static void SetClipboard(string text)
     {
         try
         {

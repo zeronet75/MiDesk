@@ -43,6 +43,9 @@ public class ScreenShareService : Service
     private int _height;
     private int _density;
     private long _lastCaptureAt;
+    // La codificación JPEG es pesada: se hace en su propio hilo, no en el de la interfaz.
+    private HandlerThread? _captureThread;
+    private Handler? _captureHandler;
     private global::Android.Hardware.Display.DisplayManager.IDisplayListener? _displayListener;
 
     /// <summary>Rotación actual del display en grados (0/90/180/270).</summary>
@@ -174,7 +177,14 @@ public class ScreenShareService : Service
         try { _display?.Release(); } catch { }
         try { _reader?.Close(); } catch { }
         _reader = ImageReader.NewInstance(_width, _height, (ImageFormatType)1 /* PixelFormat.Rgba8888 */, 2);
-        _reader.SetOnImageAvailableListener(new ImageListener(this), null);
+        if (_captureThread is null)
+        {
+            _captureThread = new HandlerThread("midesk-capture");
+            _captureThread.Start();
+            _captureHandler = new Handler(_captureThread.Looper!);
+        }
+        // El listener corre en el hilo de captura: ahí se codifica el JPEG.
+        _reader.SetOnImageAvailableListener(new ImageListener(this), _captureHandler);
         try
         {
             _display = _projection.CreateVirtualDisplay("MiDesk", _width, _height, density,
@@ -222,6 +232,8 @@ public class ScreenShareService : Service
         _display = null;
         _reader = null;
         _projection = null;
+        try { _captureHandler = null; _captureThread?.QuitSafely(); _captureThread?.Dispose(); } catch { }
+        _captureThread = null;
         if (ReferenceEquals(Current, this)) Current = null;
         base.OnDestroy();
     }
