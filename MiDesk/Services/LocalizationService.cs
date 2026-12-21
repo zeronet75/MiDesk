@@ -735,6 +735,9 @@ public static class LocalizationService
 
 #if WINDOWS
     private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Originals = new();
+    // Último texto que escribió este servicio en cada propiedad: si el actual no es
+    // ese ni el original, lo cambió el código (estado, conexión…) y no se debe pisar.
+    private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Written = new();
     private static readonly object Gate = new();
     private static bool _initialized;
 #endif
@@ -848,8 +851,15 @@ public static class LocalizationService
             }
         }
 
+        // Texto cambiado por el código desde el último pase: no se pisa con el valor viejo.
+        var current = node.GetValue(property) as string;
+        string? written;
+        lock (Gate) Written.GetOrCreateValue(node).TryGetValue(property, out written);
+        if (written is not null && !Equals(current, written) && !Equals(current, original)) return;
+
         var translated = T(original);
-        if (!Equals(node.GetValue(property), translated)) node.SetValue(property, translated);
+        if (!Equals(current, translated)) node.SetValue(property, translated);
+        lock (Gate) Written.GetOrCreateValue(node)[property] = translated;
     }
 #endif
 }

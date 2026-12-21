@@ -1557,9 +1557,10 @@ public sealed class MainWindow : Window
 
     private void OnAudioFormat(AudioFormatMsg format)
     {
-        if (_soundCheck.IsChecked != true) return;
+        // _soundCheck es un control: solo se toca en el hilo de la interfaz.
         Dispatcher.UIThread.Post(() =>
         {
+            if (_soundCheck.IsChecked != true) return;
             _audioPlayer?.Dispose();
             _audioPlayer = LinuxAudioPlayback.TryStart(format.Rate, format.Channels);
             if (_audioPlayer is null) SetStatus("No se pudo iniciar la salida de audio (pw-cat).");
