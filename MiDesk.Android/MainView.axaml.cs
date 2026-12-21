@@ -50,6 +50,9 @@ public partial class MainView : UserControl
         LocalizationService.Initialize(ConfigStore.Config.Language);
         Loaded += (_, _) => AvaloniaLocalization.Apply(this);
         var cfg = ConfigStore.Config;
+        _trackpad = cfg.TrackpadMode;
+        // El XAML trae «Modo: Trackpad» fijo: hay que reflejar la preferencia guardada.
+        ModeBtn.Content = _trackpad ? LocalizationService.T("Modo: Trackpad") : LocalizationService.T("Modo: Toque");
         _host = new AndroidHost(cfg);
         _host.Incoming += OnIncoming;
         _host.ChatReceived += text => Dispatcher.UIThread.Post(() => AddChat(LocalizationService.Format("Remoto: {0}", text)));
@@ -94,6 +97,9 @@ public partial class MainView : UserControl
         ModeBtn.Click += (_, _) =>
         {
             _trackpad = !_trackpad;
+            // Se recuerda entre sesiones: antes volvía al modo por defecto al abrir la app.
+            cfg.TrackpadMode = _trackpad;
+            ConfigStore.Save();
             ModeBtn.Content = _trackpad ? LocalizationService.T("Modo: Trackpad") : LocalizationService.T("Modo: Toque");
         };
         PasswordOk.Click += (_, _) =>
@@ -220,11 +226,24 @@ public partial class MainView : UserControl
             request.RemoteAlias, request.RemoteId, request.Label);
         // Permisos por equipo (recordados) o los predeterminados, editables antes de aceptar.
         var initial = ConfigStore.LoadPermissionsFor(request.RemoteId) ?? ConfigStore.Config.DefaultPermissions;
+        // Sin el servicio de accesibilidad no se puede inyectar ratón ni teclado:
+        // se avisa y se retira ese permiso en vez de aceptar un control que no funcionará.
+        var canControl = MainActivity.Current?.IsAccessibilityServiceEnabled() ?? false;
+        IncomingWarning.Text = LocalizationService.T(
+            "Este equipo no puede recibir ratón ni teclado: activa «Permitir control» (servicio de accesibilidad).");
+        IncomingWarning.IsVisible = !canControl;
         IncomingPerms.Children.Clear();
         _incomingChecks.Clear();
         foreach (var (key, label) in Permissions.All)
         {
-            var box = new Avalonia.Controls.CheckBox { Content = LocalizationService.T(label), FontSize = 11, IsChecked = initial.Get(key) };
+            var isControl = key == nameof(Permissions.Control);
+            var box = new Avalonia.Controls.CheckBox
+            {
+                Content = LocalizationService.T(label),
+                FontSize = 11,
+                IsChecked = isControl && !canControl ? false : initial.Get(key),
+                IsEnabled = !isControl || canControl
+            };
             _incomingChecks.Add((key, box));
             IncomingPerms.Children.Add(box);
         }

@@ -27,6 +27,8 @@ public sealed class AppConfig
 
     public string Theme { get; set; } = "oscuro";
     public string Language { get; set; } = "es";
+    /// <summary>Android: true = modo trackpad, false = toque directo sobre la pantalla.</summary>
+    public bool TrackpadMode { get; set; } = true;
 
     public bool AllowDirect { get; set; } = true;
     public string RelayHost { get; set; } = "";

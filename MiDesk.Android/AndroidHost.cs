@@ -126,6 +126,21 @@ public sealed class AndroidHost
                 Name = global::Android.OS.Build.Model ?? "Android"
             }, ct: cts.Token);
 
+            // Si el control está desactivado en este equipo, el invitado debe saberlo
+            // en vez de mover el ratón sin efecto.
+            if (MainActivity.Current?.IsAccessibilityServiceEnabled() != true)
+            {
+                try
+                {
+                    await Protocol.SendAsync(stream, "chat", new ChatMsg
+                    {
+                        Text = LocalizationService.T(
+                            "Aviso: este equipo no tiene activado el control remoto (servicio de accesibilidad). Solo se puede ver la pantalla.")
+                    }, ct: cts.Token);
+                }
+                catch { }
+            }
+
             var metrics = (MainActivity.Current?.Resources?.DisplayMetrics) ?? null;
             var width = metrics?.WidthPixels ?? 1080;
             var height = metrics?.HeightPixels ?? 2400;

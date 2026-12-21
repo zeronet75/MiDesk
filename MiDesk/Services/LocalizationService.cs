@@ -99,6 +99,7 @@ public static class LocalizationService
         ["Comprobando si está en línea…"] = "Checking if online…",
         ["Estado desconocido"] = "Unknown status",
         ["Sin conexión"] = "Offline",
+        ["Sin conexión desde {0}"] = "Offline since {0}",
         ["Libreta"] = "Address book",
         ["Libreta de direcciones"] = "Address book",
         ["Maximizar"] = "Maximize",
@@ -563,6 +564,10 @@ public static class LocalizationService
         ["Compartir pantalla"] = "Share screen",
         ["Permitir control"] = "Allow control",
         ["Control permitido ✓"] = "Control allowed ✓",
+        ["Este equipo no puede recibir ratón ni teclado: activa «Permitir control» (servicio de accesibilidad)."] =
+            "This device can't receive mouse or keyboard input: turn on “Allow control” (accessibility service).",
+        ["Aviso: este equipo no tiene activado el control remoto (servicio de accesibilidad). Solo se puede ver la pantalla."] =
+            "Notice: remote control is off on this device (accessibility service). Only the screen can be viewed.",
         ["Teclado"] = "Keyboard",
         ["Pegar"] = "Paste",
         ["Mensaje…"] = "Message…",

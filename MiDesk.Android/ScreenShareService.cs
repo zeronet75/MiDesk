@@ -165,6 +165,16 @@ public class ScreenShareService : Service
         StartCapture(density);
     }
 
+    /// <summary>
+    /// El usuario cerró la app desde la lista de tareas: se deja de compartir la
+    /// pantalla en vez de seguir en segundo plano (y aparecer «en línea» sin querer).
+    /// </summary>
+    public override void OnTaskRemoved(Intent? rootIntent)
+    {
+        StopSelf();
+        base.OnTaskRemoved(rootIntent);
+    }
+
     public override void OnDestroy()
     {
         try
