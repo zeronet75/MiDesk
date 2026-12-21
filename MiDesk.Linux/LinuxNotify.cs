@@ -10,6 +10,8 @@ public static class LinuxNotify
 {
     private const string ChatSound = "/usr/share/sounds/freedesktop/stereo/message-new-instant.oga";
     private const string AlertSoundFile = "/usr/share/sounds/freedesktop/stereo/bell.oga";
+    private const string IncomingSound = "/usr/share/sounds/freedesktop/stereo/dialog-warning.oga";
+    private const string EndedSound = "/usr/share/sounds/freedesktop/stereo/complete.oga";
 
     public static void Show(string title, string body)
     {
@@ -39,6 +41,12 @@ public static class LinuxNotify
     }
 
     public static void Invitation(string title, string body) => Show(title, body);
+
+    /// <summary>Solicitud de conexión entrante (igual que AlertSound.IncomingRequest en Windows).</summary>
+    public static void IncomingRequest() => PlaySound(IncomingSound);
+
+    /// <summary>La sesión terminó (cierre voluntario o desde el otro equipo).</summary>
+    public static void SessionEnded() => PlaySound(EndedSound);
 
     public static void ConnectionLost() => PlaySound(AlertSoundFile);
 

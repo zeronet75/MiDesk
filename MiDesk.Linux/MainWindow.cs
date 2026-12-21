@@ -1026,6 +1026,8 @@ public sealed class MainWindow : Window
         {
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
+            // Aviso sonoro de solicitud entrante (en Windows suena igual).
+            LinuxNotify.IncomingRequest();
             if (ConfigStore.Config.NotifyInvitations && !IsActive)
             {
                 LinuxNotify.Invitation("Solicitud de conexión",
@@ -1387,6 +1389,7 @@ public sealed class MainWindow : Window
         StopMicrophone();
         if (guest is not null)
         {
+            LinuxNotify.SessionEnded();
             await ReleaseGuestAsync(guest);
         }
         CleanupUi();
@@ -1416,6 +1419,9 @@ public sealed class MainWindow : Window
             var guest = _guest;
             if (guest is null) return;
             _guest = null;
+            // Fin pedido por el otro equipo o caída: se distingue igual que en Windows.
+            if (guest.RemoteSaidBye) LinuxNotify.SessionEnded();
+            else LinuxNotify.ConnectionLost();
             _ = ReleaseGuestAsync(guest);
             StopAudio();
             StopMicrophone();
