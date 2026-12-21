@@ -539,6 +539,7 @@ public partial class MainWindow : Window
                 _presenceRefreshPending = false;
                 var generation = ++_presenceGeneration;
                 var ids = _recents.Select(r => r.Id).Where(id => id.Length > 0).Distinct().ToList();
+                var sawOnline = false;
                 foreach (var id in ids)
                 {
                     bool? online = null;
@@ -552,13 +553,14 @@ public partial class MainWindow : Window
                     {
                         // sin relay disponible o consulta colgada: queda como desconocido
                     }
-                    if (generation != _presenceGeneration || _exiting) return;
+                    // Si empezó una sesión remota (o se cerró la app) no se sigue consultando.
+                    if (generation != _presenceGeneration || _exiting || !CanRefreshPresence()) return;
                     if (_presence.Update(id, online, DateTime.UtcNow))
                     {
                         Log.Write("Presencia " + id + ": " +
                             (online is null ? "desconocido" : online == true ? "en línea" : "sin conexión"));
-                        if (online == true) ConfigStore.SaveLastSeen(_presence.LastSeen);
                     }
+                    sawOnline |= online == true;
                     var dots = _presence.DotsFor(id);
                     if (dots.Count == 0) continue;
                     var color = online switch
@@ -584,6 +586,8 @@ public partial class MainWindow : Window
                         dot.ToolTip = tip;
                     }
                 }
+                // Una sola escritura por sondeo en vez de una por transición.
+                if (_presence.Prune(ids) || sawOnline) ConfigStore.SaveLastSeen(_presence.LastSeen);
             }
             while (_presenceRefreshPending && CanRefreshPresence());
         }

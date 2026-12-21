@@ -45,13 +45,26 @@ public sealed class PresenceTracker<TDot>
 
     /// <summary>
     /// Registra el estado consultado. Devuelve true solo si cambió desde la última
-    /// vez, para no repetir logs ni guardar en disco en cada sondeo.
+    /// vez, para no repetir logs ni guardar en disco en cada sondeo. La marca de
+    /// última presencia sí se refresca en cada observación en línea, aunque el
+    /// estado no cambie: si no, «sin conexión desde» mostraría la primera vez vista.
     /// </summary>
     public bool Update(string id, bool? online, DateTime nowUtc)
     {
+        if (online == true) _lastSeen[id] = nowUtc;
         if (_states.TryGetValue(id, out var previous) && previous == online) return false;
         _states[id] = online;
-        if (online == true) _lastSeen[id] = nowUtc;
+        return true;
+    }
+
+    /// <summary>Descarta las marcas de equipos que ya no están en recientes. True si quitó alguna.</summary>
+    public bool Prune(IReadOnlyCollection<string> keep)
+    {
+        List<string>? stale = null;
+        foreach (var id in _lastSeen.Keys)
+            if (!keep.Contains(id)) (stale ??= new List<string>()).Add(id);
+        if (stale is null) return false;
+        foreach (var id in stale) _lastSeen.Remove(id);
         return true;
     }
 }

@@ -41,11 +41,12 @@ public sealed class PresenceTrackerTests
 
         Assert.True(tracker.Update("111", true, now));
         Assert.False(tracker.Update("111", true, now.AddMinutes(1)));
-        Assert.Equal(now, tracker.LastSeenOf("111"));
+        // Sin cambio de estado, pero la marca sí se refresca: es la ÚLTIMA vez visto.
+        Assert.Equal(now.AddMinutes(1), tracker.LastSeenOf("111"));
 
         // Al desconectarse no se pisa la última vez visto.
         Assert.True(tracker.Update("111", false, now.AddMinutes(2)));
-        Assert.Equal(now, tracker.LastSeenOf("111"));
+        Assert.Equal(now.AddMinutes(1), tracker.LastSeenOf("111"));
 
         // Al volver se actualiza.
         Assert.True(tracker.Update("111", true, now.AddMinutes(3)));
