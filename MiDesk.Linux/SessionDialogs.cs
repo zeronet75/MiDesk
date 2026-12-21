@@ -96,8 +96,22 @@ public sealed class ConsentDialog : Window
         });
         root.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
         Content = root;
-        Opened += (_, _) => AvaloniaLocalization.Apply(this);
+        _expiry.Tick += (_, _) =>
+        {
+            _expiry.Stop();
+            Close(null);
+        };
+        Opened += (_, _) =>
+        {
+            AvaloniaLocalization.Apply(this);
+            // El host deja de esperar a los 120 s: el diálogo se cierra solo para no
+            // aceptar (ni guardar permisos) de una conexión que ya no existe.
+            _expiry.Start();
+        };
+        Closed += (_, _) => _expiry.Stop();
     }
+
+    private readonly DispatcherTimer _expiry = new() { Interval = TimeSpan.FromSeconds(120) };
 
     private CheckBox TrustBox { get; } = new();
 }
@@ -351,7 +365,11 @@ public sealed class LinuxTunnelWindow : Window
         Content = panel;
 
         Opened += (_, _) => AvaloniaLocalization.Apply(this);
-        Closed += async (_, _) => await DisposeSessionAsync();
+        Closed += async (_, _) =>
+        {
+            try { await DisposeSessionAsync(); }
+            catch (Exception ex) { Log.Write("túnel: error al cerrar: " + ex.Message); }
+        };
     }
 
     private void Start()

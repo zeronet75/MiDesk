@@ -60,6 +60,8 @@ public sealed class MainWindow : Window
     private DiscoveryService? _discovery;
     private LinuxHost? _host;
     private RemoteGuest? _guest;
+    // Cambia al conectar o desconectar: descarta fotogramas encolados de una sesión cerrada.
+    private int _sessionGeneration;
     private Bitmap? _bitmap;
     private LinuxAudioPlayback? _audioPlayer;
     private LinuxAudioCapture? _audioCapture;
@@ -497,6 +499,8 @@ public sealed class MainWindow : Window
             }
         });
         _host.IncomingSessionChanged += () => Dispatcher.UIThread.Post(UpdateStatus);
+        // Estado del host (escuchando, portal de captura, sesión finalizada): se mostraba perdido.
+        _host.Status += text => Dispatcher.UIThread.Post(() => SetStatus(text));
         _host.UdpInfoChanged += () =>
         {
             var relay = _relay;
@@ -1118,6 +1122,7 @@ public sealed class MainWindow : Window
 
             RemoteGuest guest = await ConnectGuestAsync(id, passwordProvider, twoFactorProvider, cts.Token);
             _guest = guest;
+            _sessionGeneration++;
             _guest.FrameData += OnFrameData;
             _guest.Disconnected += OnGuestDisconnected;
             _guest.ChatReceived += OnChatReceived;
@@ -1160,6 +1165,14 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             _connecting = false;
+            // Si se llegó a asignar el invitado, se suelta para no dejar el estado a medias.
+            if (_guest is not null)
+            {
+                var broken = _guest;
+                _guest = null;
+                _sessionGeneration++;
+                try { await broken.DisposeAsync(); } catch { }
+            }
             _connectButton.Content = "Conectar";
             _connectButton.IsEnabled = true;
             SetStatus("No se pudo conectar: " + ex.Message);
@@ -1397,6 +1410,7 @@ public sealed class MainWindow : Window
 
     private void CleanupUi()
     {
+        _sessionGeneration++;
         _connecting = false;
         _connectButton.Content = "Conectar";
         _connectButton.IsEnabled = true;
@@ -1526,10 +1540,17 @@ public sealed class MainWindow : Window
             return;
         }
 
+        var generation = _sessionGeneration;
         var width = info.Width > 0 ? info.Width : bitmap.PixelSize.Width;
         var height = info.Height > 0 ? info.Height : bitmap.PixelSize.Height;
         Dispatcher.UIThread.Post(() =>
         {
+            // Un fotograma encolado de una sesión ya cerrada no debe repintar la pantalla.
+            if (generation != _sessionGeneration)
+            {
+                bitmap.Dispose();
+                return;
+            }
             var old = _bitmap;
             _bitmap = bitmap;
             _image.Source = bitmap;
