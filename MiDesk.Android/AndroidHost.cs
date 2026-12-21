@@ -32,6 +32,7 @@ public sealed class AndroidIncomingRequest
 public sealed class AndroidHost
 {
     private readonly AppConfig _config;
+    private static readonly AuthThrottle _authThrottle = new();
 
     public event Action<AndroidIncomingRequest>? Incoming;
     public event Action<string>? ChatReceived;
@@ -73,6 +74,14 @@ public sealed class AndroidHost
 
             var auth = await Protocol.ReceiveAsync(stream, maxJson: 8 * 1024, maxBinary: 0, ct: cts.Token);
             var ah = auth.Get<AuthInfo>() ?? new AuthInfo();
+            // Misma protección contra fuerza bruta que los hosts de escritorio.
+            var authKey = AuthThrottle.KeyFor(label);
+            if (_authThrottle.IsBlocked(authKey))
+            {
+                await Protocol.SendAsync(stream, "rejected",
+                    new RejectInfo { Reason = "demasiados intentos fallidos; espere un minuto" }, ct: cts.Token);
+                return;
+            }
             if (IdentityService.HasPassword(_config))
             {
                 bool ok;
@@ -85,9 +94,12 @@ public sealed class AndroidHost
                 catch { ok = false; }
                 if (!ok)
                 {
+                    var delay = _authThrottle.RegisterFailure(authKey);
+                    try { await Task.Delay(delay, cts.Token); } catch { }
                     await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
                     return;
                 }
+                _authThrottle.Reset(authKey);
             }
 
             var handler = Incoming;
