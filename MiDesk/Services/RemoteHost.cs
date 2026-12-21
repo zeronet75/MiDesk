@@ -530,7 +530,20 @@ public sealed class RemoteHost : IAsyncDisposable
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token, ct);
                 var token = linked.Token;
                 await sendLock.WaitAsync(token);
-                try { await Protocol.SendAsync(stream, type, payload, binary, token); }
+                try
+                {
+                    var send = Protocol.SendAsync(stream, type, payload, binary, token);
+                    try { await send.WaitAsync(token); }
+                    catch (OperationCanceledException) when (!send.IsCompleted)
+                    {
+                        // Escritura cancelada a medias: la trama queda incompleta y la sesión rota.
+                        try { sessionCts.Cancel(); } catch { }
+                        _ = send.ContinueWith(static t => { _ = t.Exception; }, CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
+                        throw;
+                    }
+                }
                 finally { sendLock.Release(); }
             }
 
