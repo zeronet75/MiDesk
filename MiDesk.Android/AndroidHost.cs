@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Channels;
@@ -266,6 +268,73 @@ public sealed class AndroidHost
     }
 
     private int _busy;
+
+    private TcpListener? _lanListener;
+    private CancellationTokenSource? _lanCts;
+
+    /// <summary>
+    /// Escucha conexiones directas en la red local (mismo protocolo que por relay).
+    /// Sin esto todo el tráfico del móvil iba por el relay de internet incluso estando
+    /// en la misma red, con mucho retardo.
+    /// </summary>
+    public void StartLan()
+    {
+        if (_lanListener is not null) return;
+        var listener = new TcpListener(IPAddress.Any, _config.ListenPort);
+        try
+        {
+            listener.Start();
+        }
+        catch (Exception ex)
+        {
+            try { listener.Stop(); } catch { }
+            Log.Write($"Host Android LAN: no se pudo abrir el puerto {_config.ListenPort}: {ex.Message}");
+            return;
+        }
+        _lanCts = new CancellationTokenSource();
+        _lanListener = listener;
+        _ = Task.Run(() => AcceptLanAsync(listener, _lanCts.Token));
+        Log.Write($"Host Android escuchando en LAN (puerto {_config.ListenPort}).");
+    }
+
+    public void StopLan()
+    {
+        try { _lanCts?.Cancel(); } catch { }
+        try { _lanListener?.Stop(); } catch { }
+        _lanListener = null;
+        _lanCts = null;
+    }
+
+    private async Task AcceptLanAsync(TcpListener listener, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception)
+            {
+                if (ct.IsCancellationRequested) return;
+                continue;
+            }
+            var label = client.Client.RemoteEndPoint?.ToString() ?? "LAN";
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using (client)
+                        await HandleStreamAsync(client.GetStream(), label, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Host Android LAN: " + ex.Message);
+                }
+            }, CancellationToken.None);
+        }
+    }
 
     private double _downX, _downY;
     private bool _isDown;

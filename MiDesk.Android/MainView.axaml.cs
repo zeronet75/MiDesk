@@ -18,6 +18,8 @@ public partial class MainView : UserControl
 {
     private RelayPool? _relay;
     private AndroidHost? _host;
+    private DiscoveryService? _discovery;
+    private global::Android.Net.Wifi.WifiManager.MulticastLock? _multicastLock;
     private AndroidIncomingRequest? _incoming;
     private RemoteGuest? _guest;
     private bool _connecting;
@@ -65,6 +67,9 @@ public partial class MainView : UserControl
         };
         _relay = new RelayPool(cfg, (stream, label) => _host.HandleStreamAsync(stream, label));
         _relay.Start();
+        // Red local: escucha directa y descubrimiento, para no ir siempre por el relay.
+        _host.StartLan();
+        StartLanDiscovery(cfg);
         if (string.IsNullOrEmpty(cfg.DownloadDirectory))
         {
             var ext = global::Android.App.Application.Context.GetExternalFilesDir(null)?.AbsolutePath;
@@ -204,11 +209,46 @@ public partial class MainView : UserControl
         };
     }
 
+    /// <summary>
+    /// Descubrimiento en LAN: responde a «MIDESK_WHO» para que el PC encuentre el móvil
+    /// por su ID sin pasar por el relay. El candado de multidifusión es necesario en
+    /// Wi-Fi para que el sistema entregue los paquetes de difusión.
+    /// </summary>
+    private void StartLanDiscovery(AppConfig cfg)
+    {
+        try
+        {
+            var wifi = (global::Android.Net.Wifi.WifiManager?)global::Android.App.Application.Context
+                .GetSystemService(global::Android.Content.Context.WifiService);
+            if (wifi is not null)
+            {
+                _multicastLock = wifi.CreateMulticastLock("midesk-discovery");
+                _multicastLock?.SetReferenceCounted(false);
+                _multicastLock?.Acquire();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Descubrimiento Android: " + ex.Message);
+        }
+        _discovery = new DiscoveryService(cfg);
+        _discovery.Start();
+    }
+
     /// <summary>Al desprenderse la vista (se cierra la activity) no se deja nada vivo.</summary>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _accessTimer?.Stop();
         _accessTimer = null;
+        _host?.StopLan();
+        if (_discovery is not null)
+        {
+            var discovery = _discovery;
+            _discovery = null;
+            _ = discovery.DisposeAsync().AsTask();
+        }
+        try { _multicastLock?.Release(); } catch { }
+        _multicastLock = null;
         if (_relay is not null)
         {
             var relay = _relay;
