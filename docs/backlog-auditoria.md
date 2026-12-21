@@ -250,5 +250,6 @@ Quedan abiertos los que necesitan diseño o decisión:
 - `MiDesk.Android/MiDesk.Android.csproj`
 - Sin `TreatWarningsAsErrors` ni `AnalysisLevel`; con ellas activadas hay 23
   avisos preexistentes que habría que limpiar primero.
-- **Decisión (21/12/2026):** no se activan todavía. Primero hay que limpiar los
-  23 avisos (nulabilidad sobre todo) y luego se igualará con el resto.
+- **Hecho (21/12/2026, `8d734bd`):** políticas activadas. Avisos limpiados:
+  guardas de API por versión, nulabilidad, APIs obsoletas justificadas con
+  pragma local y XA0141 (SkiaSharp, terceros) suprimido en el csproj.
