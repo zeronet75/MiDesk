@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     private int _presenceGeneration;
     private bool _presenceRefreshing;
     private bool _presenceRefreshPending;
-    private readonly DispatcherTimer _presenceTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly DispatcherTimer _presenceTimer = new() { Interval = TimeSpan.FromSeconds(10) };
     private ScreenRecorder? _screenRecorder;
     private bool _exiting;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
@@ -60,7 +60,7 @@ public partial class MainWindow : Window
         App.Relay.InvitationReceived += OnInvitationReceived;
         App.Discovery.PeerSeen += OnPeerSeen;
 
-        // Presencia de «Sesiones recientes»: se sondea cada 30 s mientras la pestaña
+        // Presencia de «Sesiones recientes»: se sondea cada 10 s mientras la pestaña
         // está a la vista y no hay sesión remota, y al volver a la ventana.
         _presenceTimer.Tick += (_, _) => RefreshPresenceIfIdle();
         Activated += (_, _) => OnPresenceContextChanged(refresh: true);
