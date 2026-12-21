@@ -65,6 +65,15 @@ public sealed class AndroidHost
             }
             var hi = hello.Get<HelloInfo>() ?? new HelloInfo();
 
+            // Una sola sesión activa: el estado de entrada (botones, mayúsculas, cursor)
+            // es de esta instancia y dos invitados a la vez se lo pisaban entre sí.
+            if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            {
+                await Protocol.SendAsync(stream, "rejected",
+                    new RejectInfo { Reason = "ya hay una sesión activa" }, ct: cts.Token);
+                return;
+            }
+
             await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
             {
                 Salt = _config.PasswordSalt,
@@ -249,8 +258,11 @@ public sealed class AndroidHost
             if (onFrame is not null) ScreenShareService.FrameReady -= onFrame;
             frames?.Writer.TryComplete();
             sendLock.Dispose();
+            Interlocked.Exchange(ref _busy, 0);
         }
     }
+
+    private int _busy;
 
     private double _downX, _downY;
     private bool _isDown;
