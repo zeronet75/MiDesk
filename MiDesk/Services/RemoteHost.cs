@@ -467,7 +467,13 @@ public sealed class RemoteHost : IAsyncDisposable
                 handler(request);
                 (bool Accept, Permissions Permissions) result;
                 try { result = await request.Decision.Task.WaitAsync(TimeSpan.FromSeconds(120), cts.Token); }
-                catch { await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "sin respuesta" }, ct: cts.Token); return; }
+                catch
+                {
+                    // Avisa a la ventana de que la solicitud ya no se puede aceptar.
+                    request.Session.RaiseClosed();
+                    await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "sin respuesta" }, ct: cts.Token);
+                    return;
+                }
                 if (!result.Accept)
                 {
                     await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "rechazado" }, ct: cts.Token);

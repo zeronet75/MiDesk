@@ -53,6 +53,9 @@ public sealed class ReliableUdpStream : Stream
     private bool _closing;
     private bool _disposed;
     private uint? _pendingFinSeq;
+    private long _pendingFinAt;
+    // Hueco pendiente de un FIN: si no llega nada en este plazo, se da por cerrado el flujo.
+    private const int FinWaitMs = 10_000;
     private TaskCompletionSource<bool>? _connectedTcs;
     private TaskCompletionSource<bool>? _readTcs;
     private TaskCompletionSource<bool>? _writeTcs;
@@ -387,6 +390,7 @@ public sealed class ReliableUdpStream : Stream
                     else if (seq > _nextRecvSeq && seq - _nextRecvSeq < MaxOutOfOrder)
                     {
                         _pendingFinSeq = seq;
+                        _pendingFinAt = Environment.TickCount64;
                     }
                 }
             }
@@ -515,6 +519,25 @@ public sealed class ReliableUdpStream : Stream
                 {
                     var nextDue = _unacked.Values.Min(s => s.LastSent + RetransmitMs);
                     waitMs = (int)Math.Clamp(nextDue - now, 1, RetransmitMs);
+                }
+
+                // FIN esperando un hueco que no llega (el emisor ya no retransmite al cerrar):
+                // cumplido el plazo se cierra la lectura en vez de quedarse la sesión colgada.
+                if (_pendingFinSeq is not null)
+                {
+                    if (now - _pendingFinAt >= FinWaitMs)
+                    {
+                        _remoteFin = true;
+                        _pendingFinSeq = null;
+                        _readTcs?.TrySetResult(true);
+                        _readTcs = null;
+                        Monitor.PulseAll(_gate);
+                    }
+                    else
+                    {
+                        var due = (int)Math.Clamp(_pendingFinAt + FinWaitMs - now, 1, 1000);
+                        waitMs = waitMs == Timeout.Infinite ? due : Math.Min(waitMs, due);
+                    }
                 }
             }
 
