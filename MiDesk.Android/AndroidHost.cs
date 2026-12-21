@@ -35,7 +35,6 @@ public sealed class AndroidHost
 
     public event Action<AndroidIncomingRequest>? Incoming;
     public event Action<string>? ChatReceived;
-    public event Action<string>? ClipboardReceived;
 
     /// <summary>Envía un mensaje de chat al invitado durante la sesión (null si no hay).</summary>
     public Func<string, Task>? SendChatAsync { get; private set; }
@@ -208,9 +207,7 @@ public sealed class AndroidHost
                         // Se mapea con el tamaño real del fotograma, que es el espacio
                         // de coordenadas que ve el invitado (no el DisplayMetrics inicial).
                         if (msg.Get<InputEvent>() is { } input)
-                            ApplyInput(input,
-                                ScreenShareService.FrameWidth > 0 ? ScreenShareService.FrameWidth : width,
-                                ScreenShareService.FrameHeight > 0 ? ScreenShareService.FrameHeight : height);
+                            ApplyInput(input);
                         break;
                     case "chat":
                         if (msg.Get<ChatMsg>() is { } chat)
@@ -219,8 +216,8 @@ public sealed class AndroidHost
                     case "clipboard":
                         if (msg.Get<ChatMsg>() is { } clip)
                         {
+                            // El portapapeles remoto se aplica directamente en este equipo.
                             SetClipboard(clip.Text);
-                            Dispatcher.UIThread.Post(() => ClipboardReceived?.Invoke(clip.Text));
                         }
                         break;
                     case "bye":
@@ -248,14 +245,14 @@ public sealed class AndroidHost
     private bool _shift;
     private float _lastX, _lastY;
 
-    private void ApplyInput(InputEvent e, int width, int height)
+    private void ApplyInput(InputEvent e)
     {
         var service = MiDeskAccessibilityService.Instance;
         if (service is null) return;
         // El espacio de inyección es el display real en su rotación actual.
         var real = ScreenShareService.RealMetrics();
-        width = real.WidthPixels;
-        height = real.HeightPixels;
+        int width = real.WidthPixels;
+        int height = real.HeightPixels;
         // El fotograma mostrado puede ser de otra orientación (el espejo se congela
         // mientras el móvil gira): se ajusta la rotación antes de escalar.
         var nx = Math.Clamp(e.X, 0, 1);

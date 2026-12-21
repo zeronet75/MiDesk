@@ -86,10 +86,15 @@ public class ScreenShareService : Service
         }
         Current = this;
         CreateChannel();
+        // Tocar la notificación vuelve a la app.
+        var open = PendingIntent.GetActivity(this, 0,
+            new global::Android.Content.Intent(this, typeof(MainActivity)),
+            PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
         var notification = new Notification.Builder(this, ChannelId)
             .SetContentTitle(GetString(Resource.String.share_title))
             .SetContentText(GetString(Resource.String.share_text))
             .SetSmallIcon(global::Android.Resource.Drawable.IcMenuShare)
+            .SetContentIntent(open)
             .SetOngoing(true)
             .Build();
         // Android 14 exige el servicio en primer plano ANTES de usar la proyección.
