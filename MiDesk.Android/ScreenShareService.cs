@@ -69,7 +69,9 @@ public class ScreenShareService : Service
         var display = dm?.GetDisplay(global::Android.Views.Display.DefaultDisplay);
         if (display is not null)
         {
+#pragma warning disable CA1422 // GetRealMetrics está obsoleto en 31+, pero sigue devolviendo el tamaño real
             display.GetRealMetrics(metrics);
+#pragma warning restore CA1422
             return metrics;
         }
         var baseMetrics = context.Resources!.DisplayMetrics!;
@@ -91,7 +93,15 @@ public class ScreenShareService : Service
         var open = PendingIntent.GetActivity(this, 0,
             new global::Android.Content.Intent(this, typeof(MainActivity)),
             PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
-        var notification = new Notification.Builder(this, ChannelId)
+        // En Android 8+ el builder lleva canal (obligatorio); en versiones anteriores no existe.
+        Notification.Builder builder;
+        if (OperatingSystem.IsAndroidVersionAtLeast(26))
+            builder = new Notification.Builder(this, ChannelId);
+        else
+#pragma warning disable CA1416 // rama solo alcanzable en versiones anteriores a 26
+            builder = new Notification.Builder(this);
+#pragma warning restore CA1416
+        var notification = builder
             .SetContentTitle(GetString(Resource.String.share_title))
             .SetContentText(GetString(Resource.String.share_text))
             .SetSmallIcon(global::Android.Resource.Drawable.IcMenuShare)
@@ -102,7 +112,9 @@ public class ScreenShareService : Service
         StartForeground(NotificationId, notification);
 
         var resultCode = intent.GetIntExtra(ExtraResultCode, 0);
+#pragma warning disable CA1422 // GetParcelableExtra(string) está obsoleto en 33+ pero sigue funcionando
         var data = intent.GetParcelableExtra(ExtraData) as Intent;
+#pragma warning restore CA1422
         if (data is null)
         {
             StopSelf();
@@ -177,8 +189,9 @@ public class ScreenShareService : Service
         }
     }
 
-    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration? newConfig)
     {
+        if (newConfig is null) return;
         base.OnConfigurationChanged(newConfig);
         if (_projection is null) return;
         var density = (int)RealMetrics().DensityDpi;
@@ -215,7 +228,7 @@ public class ScreenShareService : Service
 
     private void CreateChannel()
     {
-        if (Build.VERSION.SdkInt < BuildVersionCodes.O) return;
+        if (!OperatingSystem.IsAndroidVersionAtLeast(26)) return;
         var manager = (NotificationManager?)GetSystemService(NotificationService);
         if (manager is null) return;
         var channel = new NotificationChannel(ChannelId, "MiDesk", NotificationImportance.Low);
@@ -239,7 +252,9 @@ public class ScreenShareService : Service
             {
                 image = reader.AcquireLatestImage();
                 if (image is null) return;
-                var plane = image.GetPlanes()[0];
+                var planes = image.GetPlanes();
+                if (planes is null || planes.Length == 0) return;
+                var plane = planes[0];
                 var buffer = plane.Buffer;
                 if (buffer is null) return;
                 var bytes = new byte[buffer.Remaining()];

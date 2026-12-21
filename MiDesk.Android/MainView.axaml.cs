@@ -163,7 +163,7 @@ public partial class MainView : UserControl
         {
             if (_guest is null) return;
             if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-            var text = await clipboard.GetTextAsync();
+            var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
             if (!string.IsNullOrEmpty(text)) await _guest.SendClipboard(text);
         };
         FileBtn.Click += async (_, _) =>
@@ -207,10 +207,16 @@ public partial class MainView : UserControl
         _accessTimer = null;
         if (_relay is not null)
         {
-            _ = _relay.DisposeAsync();
+            var relay = _relay;
             _relay = null;
+            _ = DisposeRelayAsync(relay);
         }
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private static async Task DisposeRelayAsync(RelayPool relay)
+    {
+        try { await relay.DisposeAsync(); } catch { }
     }
 
     /// <summary>Aplica el idioma configurado a la pantalla ya cargada.</summary>

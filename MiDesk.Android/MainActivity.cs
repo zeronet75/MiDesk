@@ -15,8 +15,9 @@ public class MainActivity : AvaloniaMainActivity<App>
     public static MainActivity? Current { get; private set; }
 
     /// <summary>Acción a ejecutar con el gesto Atrás (terminar la sesión remota).</summary>
-    public Action? BackRequested { get; set; }
+    public new Action? BackRequested { get; set; }
 
+#pragma warning disable CA1422 // OnBackPressed está obsoleto en Android 33+, pero Avalonia lo sigue usando y funciona
     public override void OnBackPressed()
     {
         if (BackRequested is { } action)
@@ -26,6 +27,7 @@ public class MainActivity : AvaloniaMainActivity<App>
         }
         base.OnBackPressed();
     }
+#pragma warning restore CA1422
 
     /// <summary>Pide permiso de proyección de pantalla (diálogo del sistema).</summary>
     public void RequestScreenShare()
@@ -79,7 +81,7 @@ public class MainActivity : AvaloniaMainActivity<App>
             var intent = new global::Android.Content.Intent(this, typeof(ScreenShareService));
             intent.PutExtra(ScreenShareService.ExtraResultCode, (int)resultCode);
             intent.PutExtra(ScreenShareService.ExtraData, data);
-            if (global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.O)
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
                 StartForegroundService(intent);
             else
                 StartService(intent);
@@ -107,7 +109,7 @@ public class MainActivity : AvaloniaMainActivity<App>
     {
         try
         {
-            if (global::Android.OS.Build.VERSION.SdkInt < global::Android.OS.BuildVersionCodes.R) return;
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30)) return;
             var controller = Window!.InsetsController;
             if (controller is null) return;
             if (on)

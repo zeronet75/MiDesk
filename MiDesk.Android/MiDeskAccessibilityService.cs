@@ -57,9 +57,10 @@ public class MiDeskAccessibilityService : AccessibilityService
 
     private void Dispatch(Android.Graphics.Path path, long startMs, long durationMs)
     {
-        var gesture = new GestureDescription.Builder()
-            .AddStroke(new GestureDescription.StrokeDescription(path, startMs, Math.Max(50, durationMs)))
-            .Build();
+        var builder = new GestureDescription.Builder();
+        builder.AddStroke(new GestureDescription.StrokeDescription(path, startMs, Math.Max(50, durationMs)));
+        var gesture = builder.Build();
+        if (gesture is null) return;
         var bounds = new Android.Graphics.RectF();
         path.ComputeBounds(bounds, true);
         var ok = DispatchGesture(gesture, null, null);
@@ -137,6 +138,15 @@ public class MiDeskAccessibilityService : AccessibilityService
         return ok;
     }
 
+    /// <summary>Recicla un nodo que no se devuelve (en API 33+ Recycle ya es no-op).</summary>
+    private static void RecycleIfUnused(AccessibilityNodeInfo node, AccessibilityNodeInfo? kept)
+    {
+        if (ReferenceEquals(node, kept)) return;
+#pragma warning disable CA1422 // obsoleto en 33+, donde no hace nada; antes libera recursos nativos
+        node.Recycle();
+#pragma warning restore CA1422
+    }
+
     private static AccessibilityNodeInfo? FindDeepest(AccessibilityNodeInfo node, int x, int y)
     {
         var rect = new Android.Graphics.Rect();
@@ -148,8 +158,7 @@ public class MiDeskAccessibilityService : AccessibilityService
             var child = node.GetChild(i);
             if (child is null) continue;
             var found = FindDeepest(child, x, y);
-            // Los nodos que no se devuelven se reciclan (en API 33+ es no-op).
-            if (!ReferenceEquals(found, child)) child.Recycle();
+            RecycleIfUnused(child, found);
             if (found is not null) deepest = found;
         }
         return deepest;
@@ -162,7 +171,7 @@ public class MiDeskAccessibilityService : AccessibilityService
             var child = node.GetChild(i);
             if (child is null) continue;
             var found = FindFocusedEditable(child);
-            if (!ReferenceEquals(found, child)) child.Recycle();
+            RecycleIfUnused(child, found);
             if (found is not null) return found;
         }
         return null;
