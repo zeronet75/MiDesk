@@ -253,3 +253,13 @@ Quedan abiertos los que necesitan diseño o decisión:
 - **Hecho (21/12/2026, `8d734bd`):** políticas activadas. Avisos limpiados:
   guardas de API por versión, nulabilidad, APIs obsoletas justificadas con
   pragma local y XA0141 (SkiaSharp, terceros) suprimido en el csproj.
+
+### T26 · Restos de deuda de la auditoría del 21/12
+- **Sesión UDP sin timeout total**: `MiDesk/Services/ReliableUdpStream.cs`. Si el FIN
+  se pierde por completo, la sesión puede quedar abierta (el caso «FIN con hueco» ya
+  se cierra a los 10 s). Un timeout total cortaría sesiones ociosas legítimas:
+  hace falta decidir un keepalive antes.
+- **Intro en Android**: `MiDesk.Android/MiDeskAccessibilityService.cs`. La binding
+  de .NET no expone `ACTION_IME_ENTER`: no se pueden enviar formularios. Queda un
+  id numérico fijo como alternativa (no se inventó).
+- **JPEG en hilo de captura**: **hecho** (HandlerThread propio en `ScreenShareService`).
