@@ -239,8 +239,8 @@ async Task HandleAsync(TcpClient client)
                     hosts.TryRemove(id, out _);
                     try { old.Client.Dispose(); } catch { }
                 }
-                hosts[id] = new HostEntry(client, fingerprint, port, lanIp, publicIp);
-                var entry = hosts[id];
+                var entry = new HostEntry(client, fingerprint, port, lanIp, publicIp);
+                hosts[id] = entry;
                 Console.WriteLine($"[REG] {id} desde {publicIp} puerto={port} fp={fingerprint}");
 
                 // Mantener viva la conexión de control hasta que el equipo se desconecte.
