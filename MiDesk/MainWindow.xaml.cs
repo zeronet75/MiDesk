@@ -25,8 +25,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<Contact> _contacts = new();
     private List<RecentSession> _recents = new();
     // Un mismo equipo puede tener varias tarjetas (tira inferior y pestaña): se guardan todos sus puntos.
-    private readonly Dictionary<string, List<Ellipse>> _presenceDots = new();
-    private readonly Dictionary<string, bool?> _presenceLast = new();
+    private readonly PresenceTracker<Ellipse> _presence = new();
     private int _presenceGeneration;
     private bool _presenceRefreshing;
     private bool _presenceRefreshPending;
@@ -43,6 +42,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Instance = this;
         FitToWorkArea();
+        _presence.SeedLastSeen(ConfigStore.LoadLastSeen());
 
         var cfg = ConfigStore.Config;
         IdText.Text = FormatId(cfg.Id);
@@ -419,7 +419,7 @@ public partial class MainWindow : Window
         RecentsList.Items.Clear();
         RecentCards.Children.Clear();
         RecentsCardWrap.Children.Clear();
-        _presenceDots.Clear();
+        _presence.ClearDots();
 
         foreach (var r in _recents.Where(r => Matches(filter, r.Display, r.Id)))
         {
@@ -553,18 +553,27 @@ public partial class MainWindow : Window
                         // sin relay disponible o consulta colgada: queda como desconocido
                     }
                     if (generation != _presenceGeneration || _exiting) return;
-                    if (!_presenceLast.TryGetValue(id, out var last) || last != online)
+                    if (_presence.Update(id, online, DateTime.UtcNow))
                     {
-                        _presenceLast[id] = online;
                         Log.Write("Presencia " + id + ": " +
                             (online is null ? "desconocido" : online == true ? "en línea" : "sin conexión"));
+                        if (online == true) ConfigStore.SaveLastSeen(_presence.LastSeen);
                     }
-                    if (!_presenceDots.TryGetValue(id, out var dots)) continue;
-                    var (color, tip) = online switch
+                    var dots = _presence.DotsFor(id);
+                    if (dots.Count == 0) continue;
+                    var color = online switch
                     {
-                        true => (Color.FromRgb(0x2E, 0xCC, 0x71), LocalizationService.T("En línea")),
-                        false => (Color.FromRgb(0x99, 0x99, 0x99), LocalizationService.T("Sin conexión")),
-                        _ => (Color.FromRgb(0xCC, 0xCC, 0xCC), LocalizationService.T("Estado desconocido"))
+                        true => Color.FromRgb(0x2E, 0xCC, 0x71),
+                        false => Color.FromRgb(0x99, 0x99, 0x99),
+                        _ => Color.FromRgb(0xCC, 0xCC, 0xCC)
+                    };
+                    var tip = online switch
+                    {
+                        true => LocalizationService.T("En línea"),
+                        false => _presence.LastSeenOf(id) is { } seen
+                            ? LocalizationService.Format("Sin conexión desde {0}", seen.ToLocalTime().ToString("g"))
+                            : LocalizationService.T("Sin conexión"),
+                        _ => LocalizationService.T("Estado desconocido")
                     };
                     foreach (var dot in dots)
                     {
@@ -692,15 +701,7 @@ public partial class MainWindow : Window
             ToolTip = LocalizationService.T("Comprobando si está en línea…")
         };
         grid.Children.Add(dot);
-        if (r.Id.Length > 0)
-        {
-            if (!_presenceDots.TryGetValue(r.Id, out var dotList))
-            {
-                dotList = new List<Ellipse>();
-                _presenceDots[r.Id] = dotList;
-            }
-            dotList.Add(dot);
-        }
+        if (r.Id.Length > 0) _presence.AddDot(r.Id, dot);
 
         var menu = RecentMenu(r);
         var dots = new StackPanel
@@ -743,6 +744,28 @@ public partial class MainWindow : Window
             menu.IsOpen = true;
         };
         grid.Children.Add(more);
+
+        // Conectar directamente, sin abrir el menú de tres puntos.
+        var connect = new Button
+        {
+            Content = "▶",
+            Width = 24,
+            Height = 22,
+            Padding = new Thickness(0),
+            FontSize = 10,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 34, 4),
+            Background = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x66, 0xBB, 0x6A)),
+            BorderThickness = new Thickness(1),
+            Foreground = Brushes.White,
+            Cursor = Cursors.Hand,
+            ToolTip = LocalizationService.T("Conectar")
+        };
+        System.Windows.Automation.AutomationProperties.SetName(connect, LocalizationService.T("Conectar"));
+        connect.Click += (_, _) => _ = ConnectAsync(r.Id);
+        grid.Children.Add(connect);
 
         border.Child = grid;
         border.MouseLeftButtonDown += (_, e) =>

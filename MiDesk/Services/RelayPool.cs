@@ -335,25 +335,51 @@ public sealed class RelayPool : IAsyncDisposable
         return null;
     }
 
-    /// <summary>Presencia de un equipo según los relays, o null si ninguno lo sabe.</summary>
+    /// <summary>
+    /// Presencia de un equipo según los relays, o null si ninguno lo sabe.
+    /// Los relays se consultan a la vez y vale la primera respuesta clara: en serie,
+    /// con varios equipos recientes, un ciclo de sondeo podía superar su intervalo.
+    /// </summary>
     public async Task<bool?> IsOnlineAsync(string id, CancellationToken ct)
     {
-        foreach (var c in ForAttempt())
+        var clients = ForAttempt().ToArray();
+        if (clients.Length == 0) return null;
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pending = new List<Task<bool?>>(clients.Length);
+        foreach (var client in clients)
+            pending.Add(AskPresenceAsync(client, id, linked.Token));
+
+        bool? result = null;
+        while (pending.Count > 0)
         {
-            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            attempt.CancelAfter(PerRelayTimeout);
-            try
+            var done = await Task.WhenAny(pending);
+            pending.Remove(done);
+            var online = await done;
+            if (online is not null)
             {
-                var online = await c.IsOnlineAsync(id, attempt.Token);
-                if (online is not null) return online;
-            }
-            catch
-            {
-                // se prueba el siguiente relay
+                result = online;
+                break;
             }
         }
 
-        return null;
+        linked.Cancel();
+        return result;
+    }
+
+    private static async Task<bool?> AskPresenceAsync(RelayClient client, string id, CancellationToken ct)
+    {
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(PerRelayTimeout);
+        try
+        {
+            return await client.IsOnlineAsync(id, attempt.Token);
+        }
+        catch
+        {
+            // este relay no respondió
+            return null;
+        }
     }
 
     public async ValueTask DisposeAsync()

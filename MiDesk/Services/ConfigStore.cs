@@ -67,6 +67,7 @@ public static class ConfigStore
     public static string ContactsPath => Path.Combine(DataDir, "contacts.json");
     public static string PermissionsPath => Path.Combine(DataDir, "permissions.json");
     public static string RecentsPath => Path.Combine(DataDir, "recents.json");
+    public static string PresencePath => Path.Combine(DataDir, "presence.json");
     public static string InvitationsPath => Path.Combine(DataDir, "invitations.json");
     public static string SentInvitationsPath => Path.Combine(DataDir, "sent-invitations.json");
     public static string ChatHistoryPath => Path.Combine(DataDir, "chat-history.json");
@@ -217,6 +218,40 @@ public static class ConfigStore
             catch (Exception ex)
             {
                 Log.Write("No se pudieron guardar las sesiones recientes: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>Última vez visto en línea de cada equipo (UTC), para el punto gris de recientes.</summary>
+    public static Dictionary<string, DateTime> LoadLastSeen()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (File.Exists(PresencePath))
+                    return JsonSerializer.Deserialize<Dictionary<string, DateTime>>(
+                        File.ReadAllText(PresencePath), Opts) ?? new();
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudo leer la última presencia: " + ex.Message);
+            }
+            return new Dictionary<string, DateTime>();
+        }
+    }
+
+    public static void SaveLastSeen(IReadOnlyDictionary<string, DateTime> lastSeen)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                WriteAllTextAtomic(PresencePath, JsonSerializer.Serialize(lastSeen, Opts));
+            }
+            catch (Exception ex)
+            {
+                Log.Write("No se pudo guardar la última presencia: " + ex.Message);
             }
         }
     }
