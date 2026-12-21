@@ -291,8 +291,22 @@ async Task HandleAsync(TcpClient client)
                 var udp = host.UdpLocalPort > 0
                     ? $" {(host.UdpPublicIp.Length > 0 ? host.UdpPublicIp : "-")} {host.UdpPublicPort} {host.UdpLocalPort}"
                     : "";
+                // La IP local del host solo se revela a quien pueda estar en su red:
+                // mismo equipo (loopback), misma /24 o misma IP pública (mismo NAT).
+                var requesterIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+                var lanVisible = false;
+                if (requesterIp is not null && IPAddress.TryParse(host.LanIp, out var lanAddr))
+                {
+                    var ra = requesterIp.GetAddressBytes();
+                    var la = lanAddr.GetAddressBytes();
+                    lanVisible = IPAddress.IsLoopback(requesterIp)
+                        || (ra.Length == 4 && la.Length == 4 && ra[0] == la[0] && ra[1] == la[1] && ra[2] == la[2])
+                        || requesterIp.ToString() == host.PublicIp;
+                }
+                var lanIp = host.LanIp;
+                if (lanIp.Length > 0 && !lanVisible) lanIp = "-";
                 await WriteLineAsync(stream,
-                    $"CANDIDATES {host.Fingerprint} {host.PublicIp} {host.Port} {host.LanIp} {host.Port}{udp}");
+                    $"CANDIDATES {host.Fingerprint} {host.PublicIp} {host.Port} {lanIp} {host.Port}{udp}");
                 client.Dispose();
                 break;
             }
