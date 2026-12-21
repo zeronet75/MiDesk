@@ -131,6 +131,7 @@ public partial class MainView : UserControl
         ScreenArea.PointerPressed += OnPointerPressed;
         ScreenArea.PointerMoved += OnPointerMoved;
         ScreenArea.PointerReleased += OnPointerReleased;
+        ScreenArea.PointerCaptureLost += OnPointerCaptureLost;
         ScreenArea.PointerWheelChanged += OnWheel;
         KeyboardBtn.Click += (_, _) =>
         {
@@ -609,7 +610,10 @@ public partial class MainView : UserControl
             try
             {
                 var bitmap = new Bitmap(new MemoryStream(data));
+                var old = ScreenImage.Source as Bitmap;
                 ScreenImage.Source = bitmap;
+                // El fotograma anterior ya no se usa: se libera en vez de esperar al GC.
+                old?.Dispose();
                 var size = new Size(bitmap.PixelSize.Width, bitmap.PixelSize.Height);
                 if (size != _frameSize)
                 {
@@ -767,8 +771,16 @@ public partial class MainView : UserControl
         }
     }
 
-    private async void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
+        // El sistema puede retirar la captura (gesto de Android): sin limpiar, quedaría
+        // un botón «pulsado» para siempre y el pinch roto.
+        _pointers.Clear();
+        _pinchDistance = -1;
+        _pressed = false;
+    }
+
+    private async void OnPointerReleased(object? sender, PointerReleasedEventArgs e)    {
         _pointers.Remove(e.Pointer.Id);
         if (_pointers.Count < 2) _pinchDistance = -1;
         if (_guest is null) return;
