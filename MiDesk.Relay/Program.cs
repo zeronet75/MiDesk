@@ -382,6 +382,18 @@ async Task HandleAsync(TcpClient client)
                     client.Dispose();
                     return;
                 }
+                // Solo se invita en nombre propio: el fromId debe tener su conexión de
+                // control registrada y el INVITE venir desde la misma IP que ella.
+                var requesterIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+                var senderIp = hosts.TryGetValue(fromId, out var sender) && sender.Client.Connected
+                    ? (sender.Client.Client.RemoteEndPoint as IPEndPoint)?.Address
+                    : null;
+                if (requesterIp is null || senderIp is null || !requesterIp.Equals(senderIp))
+                {
+                    await WriteLineAsync(stream, "DENIED");
+                    client.Dispose();
+                    return;
+                }
                 if (!hosts.TryGetValue(toId, out var target) || !target.Client.Connected)
                 {
                     await WriteLineAsync(stream, "OFFLINE");

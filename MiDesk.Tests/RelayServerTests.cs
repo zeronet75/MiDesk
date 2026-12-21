@@ -213,6 +213,41 @@ public sealed class RelayServerTests : IClassFixture<RelayServerFixture>
         Assert.Equal(second, await ReadLineAsync(from));
     }
 
+    [Fact]
+    public async Task Invite_From_A_Registered_Device_Is_Delivered()
+    {
+        var (fromId, fromControl) = await RegisterClassicAsync();
+        var (toId, toControl) = await RegisterClassicAsync();
+        using var _ = fromControl;
+        using var __ = toControl;
+
+        using var sender = await ConnectAsync();
+        await WriteLineAsync(sender.GetStream(), $"INVITE {fromId} {toId} alias hola");
+        Assert.Equal("SENT", await ReadLineAsync(sender.GetStream()));
+
+        var line = await ReadLineAsync(toControl.GetStream());
+        Assert.NotNull(line);
+        Assert.StartsWith($"INVITE {fromId}", line);
+    }
+
+    [Fact]
+    public async Task Invite_Requires_The_Sender_To_Be_Registered()
+    {
+        var (toId, toControl) = await RegisterClassicAsync();
+        using var __ = toControl;
+
+        // Sin una conexión de control registrada con ese ID no se invita en su nombre.
+        var fromId = UniqueId();
+        using (var impostor = await ConnectAsync())
+        {
+            await WriteLineAsync(impostor.GetStream(), $"INVITE {fromId} {toId} alias hola");
+            Assert.Equal("DENIED", await ReadLineAsync(impostor.GetStream()));
+        }
+
+        // Y nada llega al destino.
+        await Assert.ThrowsAsync<TimeoutException>(() => ReadLineAsync(toControl.GetStream(), 700));
+    }
+
     private async Task<(string Id, TcpClient Control)> RegisterClassicAsync()
     {
         var id = UniqueId();
