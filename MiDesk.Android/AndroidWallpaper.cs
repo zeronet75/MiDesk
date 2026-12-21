@@ -15,9 +15,13 @@ public static class AndroidWallpaper
     /// <summary>Fondo actual en JPEG con el ancho máximo indicado, o null si no se puede leer.</summary>
     public static byte[]? Thumbnail(int width = 480, int quality = 70)
     {
+        // Solo se crea un bitmap propio cuando el drawable no trae uno: ese se libera.
+        Bitmap? created = null;
         try
         {
-            // Android 13+ solo deja leer el fondo del sistema con «Acceso a todos los archivos».
+            // Android 13+ solo deja leer el fondo del sistema con «Acceso a todos los archivos»,
+            // y el ajuste ni existe antes de Android 11 (API 30).
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30)) return null;
             if (!Android.OS.Environment.IsExternalStorageManager) return null;
             var manager = WallpaperManager.GetInstance(Application.Context);
             var drawable = manager?.Drawable;
@@ -32,7 +36,8 @@ public static class AndroidWallpaper
             {
                 var w = Math.Max(1, drawable.IntrinsicWidth);
                 var h = Math.Max(1, drawable.IntrinsicHeight);
-                full = Bitmap.CreateBitmap(w, h, Bitmap.Config.Argb8888!)!;
+                created = Bitmap.CreateBitmap(w, h, Bitmap.Config.Argb8888!)!;
+                full = created;
                 using var canvas = new Canvas(full);
                 drawable.SetBounds(0, 0, w, h);
                 drawable.Draw(canvas);
@@ -51,6 +56,10 @@ public static class AndroidWallpaper
             // la miniatura es opcional: nunca debe impedir la sesión
             Android.Util.Log.Warn("MiDesk", "Fondo no disponible: " + ex.Message);
             return null;
+        }
+        finally
+        {
+            created?.Dispose();
         }
     }
 }

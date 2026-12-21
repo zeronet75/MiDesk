@@ -46,6 +46,8 @@ public class MainActivity : AvaloniaMainActivity<App>
     /// </summary>
     public void OpenWallpaperAccessSettings()
     {
+        // «Acceso a todos los archivos» solo existe desde Android 11 (API 30).
+        if (!OperatingSystem.IsAndroidVersionAtLeast(30)) return;
         if (global::Android.OS.Environment.IsExternalStorageManager)
         {
             global::Android.Widget.Toast.MakeText(this,

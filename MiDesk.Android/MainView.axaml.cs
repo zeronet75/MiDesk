@@ -89,7 +89,11 @@ public partial class MainView : UserControl
             var enabled = MainActivity.Current?.IsAccessibilityServiceEnabled() ?? false;
             AccessibilityBtn.Content = enabled ? LocalizationService.T("Control permitido ✓") : LocalizationService.T("Permitir control");
             // Igual con el permiso del fondo: el botón dice si ya se puede leer.
-            var wallpaper = global::Android.OS.Environment.IsExternalStorageManager;
+            // IsExternalStorageManager existe desde Android 11 (API 30); en versiones
+            // anteriores el botón no tiene sentido y ni se muestra.
+            var canUseWallpaper = OperatingSystem.IsAndroidVersionAtLeast(30);
+            var wallpaper = canUseWallpaper && global::Android.OS.Environment.IsExternalStorageManager;
+            WallpaperBtn.IsVisible = canUseWallpaper;
             WallpaperBtn.Content = wallpaper ? LocalizationService.T("Fondo activado ✓") : LocalizationService.T("Usar el fondo");
         };
         accessTimer.Start();
@@ -412,7 +416,16 @@ public partial class MainView : UserControl
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
             var (stream, fingerprint) = await _relay.ConnectAsync(id, cts.Token);
             // Fijado de huella: si el ID ya se usó con otro certificado, no se conecta.
-            KnownHosts.RequireUnchanged("id:" + id, fingerprint);
+            try
+            {
+                KnownHosts.RequireUnchanged("id:" + id, fingerprint);
+            }
+            catch
+            {
+                // No se escapa un stream abierto: quien lo abrió, lo cierra.
+                await stream.DisposeAsync();
+                throw;
+            }
             var guest = await RemoteGuest.ConnectStreamAsync(
                 stream, fingerprint, AskPasswordAsync, AskTwoFactorAsync, cts.Token);
             KnownHosts.Set("id:" + id, fingerprint);

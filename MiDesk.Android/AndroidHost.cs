@@ -294,7 +294,8 @@ public sealed class AndroidHost
                 break;
             case "key":
                 if (e.Vk is 0x10 or 0xA0 or 0xA1) { _shift = e.Down; break; } // Mayúsculas
-                if (!service.TypeKey(e.Vk, _shift, e.Down)) service.PerformGlobalActionForKey(e.Vk);
+                // La acción global solo en la pulsación (el soltar llegaría dos veces).
+                if (e.Down && !service.TypeKey(e.Vk, _shift, e.Down)) service.PerformGlobalActionForKey(e.Vk);
                 break;
         }
     }
