@@ -193,6 +193,9 @@ public sealed class AndroidHost
             var queue = frames;
             onFrame = (jpeg, w, h) => queue.Writer.TryWrite((jpeg, w, h));
             ScreenShareService.FrameReady += onFrame;
+            // Si la pantalla no cambia, el espectador nuevo se quedaría en negro:
+            // se le reenvía el último fotograma en cuanto se suscribe.
+            ScreenShareService.Current?.ResendLastFrame();
 
             _ = Task.Run(async () =>
             {
