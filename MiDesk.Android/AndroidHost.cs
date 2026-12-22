@@ -279,22 +279,40 @@ public sealed class AndroidHost
     /// </summary>
     public void StartLan()
     {
-        if (_lanListener is not null) return;
-        var listener = new TcpListener(IPAddress.Any, _config.ListenPort);
-        try
+        if (_lanCts is not null) return;
+        _lanCts = new CancellationTokenSource();
+        _ = Task.Run(() => ListenLanAsync(_lanCts.Token));
+    }
+
+    private async Task ListenLanAsync(CancellationToken ct)
+    {
+        // Al reabrir la app desde recientes, la vista anterior puede tener el puerto
+        // unos instantes: se reintenta en vez de quedarse sin escucha para siempre.
+        const int attempts = 10;
+        for (var attempt = 1; attempt <= attempts && !ct.IsCancellationRequested; attempt++)
         {
-            listener.Start();
-        }
-        catch (Exception ex)
-        {
-            try { listener.Stop(); } catch { }
-            Log.Write($"Host Android LAN: no se pudo abrir el puerto {_config.ListenPort}: {ex.Message}");
+            var listener = new TcpListener(IPAddress.Any, _config.ListenPort);
+            try
+            {
+                listener.Start();
+            }
+            catch (Exception ex)
+            {
+                try { listener.Stop(); } catch { }
+                if (attempt == attempts)
+                {
+                    Log.Write($"Host Android LAN: no se pudo abrir el puerto {_config.ListenPort}: {ex.Message}");
+                    return;
+                }
+                try { await Task.Delay(500, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+                continue;
+            }
+            _lanListener = listener;
+            Log.Write($"Host Android escuchando en LAN (puerto {_config.ListenPort}).");
+            await AcceptLanAsync(listener, ct).ConfigureAwait(false);
             return;
         }
-        _lanCts = new CancellationTokenSource();
-        _lanListener = listener;
-        _ = Task.Run(() => AcceptLanAsync(listener, _lanCts.Token));
-        Log.Write($"Host Android escuchando en LAN (puerto {_config.ListenPort}).");
     }
 
     public void StopLan()
