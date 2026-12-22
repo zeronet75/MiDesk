@@ -188,23 +188,34 @@ if (-not $SkipRelease) {
     if (-not $SkipWindows) {
         $assets += Join-Path $root "publish\installer\MiDesk-$Version-win-x64-setup.exe"
         $assets += Join-Path $root "publish\portable\MiDesk-$Version-win-x64-portable.zip"
-        # Firma SHA-256 junto a cada asset, por si la API no publica el digest.
-        foreach ($file in @($assets)) {
-            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $(Split-Path $file -Leaf)" | Set-Content "$file.sha256" -Encoding ASCII
-            $assets += "$file.sha256"
-        }
+    }
+    if (-not $SkipLinux -and (Test-Path $linuxTar)) {
+        $assets += $linuxTar
+    }
+    if (-not $SkipAndroid) {
+        # APK de Release ya compilado (el de Debug del despliegue no se publica).
+        $releaseApk = Join-Path $root 'MiDesk.Android\bin\Release\net11.0-android\com.zerotools.midesk-Signed.apk'
+        if (Test-Path $releaseApk) { $assets += $releaseApk }
+    }
+    # Firma SHA-256 junto a cada asset, por si la API no publica el digest.
+    foreach ($file in @($assets)) {
+        $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$hash  $(Split-Path $file -Leaf)" | Set-Content "$file.sha256" -Encoding ASCII
+        $assets += "$file.sha256"
     }
     $notesFile = Join-Path $env:TEMP "midesk-$Version-notes.md"
     git -C $root fetch --tags --force 2>$null | Out-Null
     $prevTag = (git -C $root describe --tags --abbrev=0 2>$null)
     $range = if ($prevTag) { "$prevTag..HEAD" } else { 'HEAD' }
+    # La cabecera nombra la versión del tag anterior (puede haber varias versiones
+    # de proyecto sin release, como pasó entre la 1.0.31 y la 1.0.33).
+    $prevName = if ($prevTag) { $prevTag.TrimStart('v') } else { $prev }
     $changes = (git -C $root log $range --pretty=format:'- %s' --reverse |
         Where-Object { $_ -notmatch 'Subir la version' }) -join "`n"
     @"
 ## MiDesk $Version
 
-Cambios desde ${prev}:
+Cambios desde ${prevName}:
 
 $changes
 "@ | Set-Content $notesFile -Encoding UTF8
