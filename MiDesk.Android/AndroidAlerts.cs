@@ -30,12 +30,25 @@ public static class AndroidAlerts
 
     public static void ConnectionLost() => Play(LostWave);
 
+    // Solo una pista a la vez: un par remoto podría mandar chats en ráfaga y
+    // cada aviso crea una pista nativa de audio.
+    private static readonly object Gate = new();
+    private static AudioTrack? _current;
+
     private static void Play(short[] samples)
     {
         try
         {
             var track = CreateTrack(samples.Length * 2);
             track.Write(samples, 0, samples.Length);
+            lock (Gate)
+            {
+                if (_current is not null)
+                {
+                    try { _current.Stop(); _current.Release(); } catch { }
+                }
+                _current = track;
+            }
             track.Play();
             // Se libera cuando el tono ya ha terminado; si falla, el GC lo recoge.
             var milliseconds = samples.Length * 1000 / AlertTone.SampleRate;
@@ -65,6 +78,12 @@ public static class AndroidAlerts
     private static async Task ReleaseLaterAsync(AudioTrack track, int milliseconds)
     {
         await Task.Delay(milliseconds + 500).ConfigureAwait(false);
+        lock (Gate)
+        {
+            // Si otro aviso la reemplazó, ya se liberó ahí.
+            if (!ReferenceEquals(_current, track)) return;
+            _current = null;
+        }
         try
         {
             track.Stop();

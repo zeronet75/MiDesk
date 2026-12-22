@@ -271,6 +271,9 @@ public sealed class AndroidHost
 
     private TcpListener? _lanListener;
     private CancellationTokenSource? _lanCts;
+    // Máximo de conexiones LAN atendidas a la vez: cualquiera en la red puede
+    // abrir conexiones y sin tope agotaría la memoria del móvil.
+    private readonly SemaphoreSlim _lanSlots = new(8, 8);
 
     /// <summary>
     /// Escucha conexiones directas en la red local (mismo protocolo que por relay).
@@ -309,6 +312,13 @@ public sealed class AndroidHost
                 continue;
             }
             _lanListener = listener;
+            if (ct.IsCancellationRequested)
+            {
+                // Se cerró justo entre el bind y la asignación: no dejar el puerto abierto.
+                try { listener.Stop(); } catch { }
+                _lanListener = null;
+                return;
+            }
             Log.Write($"Host Android escuchando en LAN (puerto {_config.ListenPort}).");
             await AcceptLanAsync(listener, ct).ConfigureAwait(false);
             return;
@@ -339,6 +349,12 @@ public sealed class AndroidHost
                 continue;
             }
             var label = client.Client.RemoteEndPoint?.ToString() ?? "LAN";
+            // Sin hueco libre se rechaza en el acto (no se acumulan tareas ni TLS).
+            if (!_lanSlots.Wait(0, CancellationToken.None))
+            {
+                try { client.Dispose(); } catch { }
+                continue;
+            }
             _ = Task.Run(async () =>
             {
                 try
@@ -349,6 +365,10 @@ public sealed class AndroidHost
                 catch (Exception ex)
                 {
                     Log.Write("Host Android LAN: " + ex.Message);
+                }
+                finally
+                {
+                    _lanSlots.Release();
                 }
             }, CancellationToken.None);
         }
