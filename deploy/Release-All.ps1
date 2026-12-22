@@ -26,6 +26,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# git log sale en UTF-8: sin esto las notas del release salían con acentos rotos.
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 $root = Split-Path $PSScriptRoot -Parent
 $windowsProj = Join-Path $root 'MiDesk\MiDesk.csproj'
 $linuxProj = Join-Path $root 'MiDesk.Linux\MiDesk.Linux.csproj'
