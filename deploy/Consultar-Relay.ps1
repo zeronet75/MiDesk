@@ -24,7 +24,9 @@ param(
     [string]$ZorinUnit = 'midesk-relay',
     [string]$VpsSsh = $(if ($env:MIDESK_VPS_SSH) { $env:MIDESK_VPS_SSH } else { 'root@46.183.117.181' }),
     [string]$VpsKey = $(if ($env:MIDESK_VPS_KEY) { $env:MIDESK_VPS_KEY } else { "$env:USERPROFILE\.ssh\clouding_midesk_rsa" }),
-    [string]$VpsUnit = $(if ($env:MIDESK_VPS_UNIT) { $env:MIDESK_VPS_UNIT } else { 'midesk-relay' })
+    [string]$VpsUnit = $(if ($env:MIDESK_VPS_UNIT) { $env:MIDESK_VPS_UNIT } else { 'midesk-relay' }),
+    # Correspondencia ID -> nombre de equipo. Es local (no se sube al repo).
+    [string]$NamesFile = "$env:APPDATA\MiDesk\device-names.json"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +40,19 @@ $id = ($Id -replace '\s', '')
 if ($hasId -and $id -notmatch '^\d{6,12}$')
 {
     throw "ID no válido: '$Id' (se esperan 6-12 dígitos)."
+}
+
+# Nombres de equipo: fichero local (por privacidad no se guardan en el repo).
+$deviceNames = @{}
+if (Test-Path $NamesFile)
+{
+    (Get-Content $NamesFile -Raw | ConvertFrom-Json).PSObject.Properties |
+        ForEach-Object { $deviceNames[$_.Name] = [string]$_.Value }
+}
+function Format-Device([string]$deviceId)
+{
+    if ($deviceNames.ContainsKey($deviceId)) { return "$deviceId ($($deviceNames[$deviceId]))" }
+    return $deviceId
 }
 
 # Líneas del día por relay: nombre -> líneas en orden cronológico.
@@ -88,6 +103,7 @@ if ($Hosts -contains 'VPS')
 }
 
 # ---------- Salida ----------
+if ($hasId) { "Equipo: $(Format-Device $id) · $Date`n" }
 foreach ($name in $sources.Keys)
 {
     "== $name"
@@ -126,6 +142,6 @@ foreach ($name in $sources.Keys)
     }
     $events | Group-Object Id | Sort-Object Name | ForEach-Object {
         $group = $_.Group
-        "   {0}  primera {1}  última {2}  eventos {3}" -f $_.Name, $group[0].Hora, $group[-1].Hora, $group.Count
+        "   {0}  primera {1}  última {2}  eventos {3}" -f (Format-Device $_.Name), $group[0].Hora, $group[-1].Hora, $group.Count
     }
 }
