@@ -4,7 +4,11 @@
 set -euo pipefail
 
 SOURCE="${1:-}"
-OUT="${2:-midesk-linux_0.1_amd64.deb}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Versión del paquete: la del proyecto Linux (MiDesk.Linux.csproj), no una fija.
+VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$SCRIPT_DIR/../../MiDesk.Linux/MiDesk.Linux.csproj" | head -1)"
+[[ -n "$VERSION" ]] || { echo "No se pudo leer <Version> de MiDesk.Linux.csproj" >&2; exit 1; }
+OUT="${2:-midesk-linux_${VERSION}_amd64.deb}"
 if [[ -z "$SOURCE" || ! -x "$SOURCE/MiDesk.Linux" ]]; then
   echo "Uso: bash build-deb.sh <carpeta-con-MiDesk.Linux> [salida.deb]" >&2
   exit 1
@@ -18,7 +22,6 @@ mkdir -p "$WORK/DEBIAN" "$WORK/opt/midesk-linux" "$WORK/usr/share/applications" 
 cp -a "$SOURCE/." "$WORK/opt/midesk-linux/"
 chmod +x "$WORK/opt/midesk-linux/MiDesk.Linux"
 ln -s /opt/midesk-linux/MiDesk.Linux "$WORK/usr/bin/midesk-linux"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SCRIPT_DIR/60-midesk-uinput.rules" ]]; then
   cp "$SCRIPT_DIR/60-midesk-uinput.rules" "$WORK/lib/udev/rules.d/60-midesk-uinput.rules"
 fi
@@ -43,9 +46,9 @@ Terminal=false
 Categories=Network;RemoteAccess;
 DESKTOP
 
-cat > "$WORK/DEBIAN/control" <<'CONTROL'
+cat > "$WORK/DEBIAN/control" <<CONTROL
 Package: midesk-linux
-Version: 1.0.3
+Version: $VERSION
 Section: net
 Priority: optional
 Architecture: amd64
