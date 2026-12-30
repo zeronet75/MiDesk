@@ -203,13 +203,21 @@ public static class UpdateService
             expected = text.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .FirstOrDefault() ?? "";
         }
-        if (expected.Length > 0)
+        // Falla cerrado: sin SHA-256 publicado no se acepta el archivo descargado.
+        if (expected.Length == 0)
         {
-            using var file = File.OpenRead(path);
+            try { File.Delete(path); } catch { }
+            throw new InvalidOperationException("El release no publica la firma SHA-256 de la descarga.");
+        }
+        using (var file = File.OpenRead(path))
+        {
             var hash = Convert.ToHexString(await System.Security.Cryptography.SHA256
                 .HashDataAsync(file, ct).ConfigureAwait(false));
             if (!hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(path); } catch { }
                 throw new InvalidOperationException("La descarga no coincide con la firma SHA-256 publicada.");
+            }
         }
         return path;
     }

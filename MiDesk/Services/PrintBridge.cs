@@ -103,7 +103,17 @@ public sealed class PrintBridge : IDisposable
                         var stable = state.Stable + 1;
                         if (stable >= 2 && CanRead(path))
                         {
-                            await _send(path);
+                            try
+                            {
+                                await _send(path);
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                // Falla visible y reintento con respaldo (vuelve a contar estabilidad).
+                                Log.Write($"Impresora virtual: no se pudo enviar {Path.GetFileName(path)}: {ex.Message}");
+                                _pending[path] = (state.Size, state.Modified, 0);
+                                continue;
+                            }
                             if (MoveToSent(path))
                                 _pending.TryRemove(path, out _);
                             else

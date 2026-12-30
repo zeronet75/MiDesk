@@ -633,6 +633,7 @@ public partial class SettingsWindow : Window
             },
             v => _cfg.ViewMode = v == "Estirar" ? "fill" : v == "Tamaño original" ? "original" : "stretch");
         Check("Mostrar el cursor del ordenador remoto", () => _cfg.ShowRemoteCursor, v => _cfg.ShowRemoteCursor = v);
+        Check("Compartir el portapapeles", () => _cfg.ClipboardSync, v => _cfg.ClipboardSync = v);
         Check("Transferir las teclas rápidas", () => _cfg.SuppressKeys, v => _cfg.SuppressKeys = v);
     }
 

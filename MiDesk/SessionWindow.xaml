@@ -20,7 +20,8 @@
 
         <Border Grid.Row="0" Background="{DynamicResource Bg2}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
             <Grid Margin="8,0">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button Style="{StaticResource IconBtn}" Content="←" FontSize="15" Click="CloseSession_Click" ToolTip="Cerrar sesión" />
                     <TextBlock x:Name="RemoteName" Text="Equipo remoto" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="RemoteId" Text="" Foreground="{DynamicResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11" />

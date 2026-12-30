@@ -81,7 +81,13 @@ public partial class App : Application
         }
 
         Host = new RemoteHost(ConfigStore.Config);
-        Host.HostVisible = () => MainWindow is { IsVisible: true };
+        // Application.MainWindow solo se puede leer en el hilo de interfaz: el host consulta
+        // HostVisible desde hilos del pool.
+        Host.HostVisible = () =>
+        {
+            if (Dispatcher.CheckAccess()) return MainWindow is { IsVisible: true };
+            return Dispatcher.Invoke(() => MainWindow is { IsVisible: true });
+        };
         Host.PrivacyRequested += enabled => Dispatcher.Invoke(() =>
         {
             ScreenCapturer.ForceGdi = enabled;

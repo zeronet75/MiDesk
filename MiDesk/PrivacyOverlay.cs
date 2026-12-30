@@ -25,6 +25,46 @@ public sealed class PrivacyOverlay : IDisposable
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int index, int value);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const int MdtEffectiveDpi = 0;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    /// <summary>
+    /// Escala del monitor (píxeles físicos / 96 ppp). WinForms.Screen.Bounds viene en píxeles
+    /// físicos (PerMonitorV2) y las ventanas WPF usan DIPs; hay que dividir por la escala.
+    /// </summary>
+    private static double ScaleFor(WinForms.Screen screen)
+    {
+        try
+        {
+            var center = new NativePoint
+            {
+                X = screen.Bounds.Left + screen.Bounds.Width / 2,
+                Y = screen.Bounds.Top + screen.Bounds.Height / 2
+            };
+            var monitor = MonitorFromPoint(center, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, MdtEffectiveDpi, out var dpiX, out _) == 0 && dpiX > 0)
+                return dpiX / 96.0;
+        }
+        catch
+        {
+            // Sin API de DPI: escala 100 %
+        }
+        return 1.0;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
@@ -43,6 +83,7 @@ public sealed class PrivacyOverlay : IDisposable
         {
             foreach (var screen in WinForms.Screen.AllScreens)
             {
+                var scale = ScaleFor(screen);
                 var window = new Window
                 {
                     WindowStyle = WindowStyle.None,
@@ -53,10 +94,10 @@ public sealed class PrivacyOverlay : IDisposable
                     Focusable = false,
                     IsHitTestVisible = false,
                     WindowStartupLocation = WindowStartupLocation.Manual,
-                    Left = screen.Bounds.X,
-                    Top = screen.Bounds.Y,
-                    Width = screen.Bounds.Width,
-                    Height = screen.Bounds.Height,
+                    Left = screen.Bounds.X / scale,
+                    Top = screen.Bounds.Y / scale,
+                    Width = screen.Bounds.Width / scale,
+                    Height = screen.Bounds.Height / scale,
                     Background = Brushes.Black
                 };
                 window.SourceInitialized += (_, _) => ApplyOverlayStyles(window, clickThrough: true);

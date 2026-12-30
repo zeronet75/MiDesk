@@ -23,6 +23,8 @@ public partial class SessionWindow : Window
     private readonly PcmMixer _mixer = new();
     private bool _recordingSession;
     private string? _sessionRecordingPath;
+    private int _sessionRecorderWidth;
+    private int _sessionRecorderHeight;
     private bool _whiteboardActive;
     private bool _drawing;
     private byte[]? _lastFrameJpeg;
@@ -49,12 +51,20 @@ public partial class SessionWindow : Window
     private long _adaptiveLastChange;
     private int _filePanelVersion;
     private bool _closed;
+    // Calidad/adaptativo de ESTA sesión: cambiarlos desde el menú no modifica la
+    // configuración global ni las próximas sesiones.
+    private int _qualityTarget;
+    private int _fpsTarget;
+    private bool _adaptiveQuality;
 
     public SessionWindow(RemoteGuest guest, string address, string hostName)
     {
         InitializeComponent();
         _guest = guest;
         _address = address;
+        _qualityTarget = ConfigStore.Config.JpegQuality;
+        _fpsTarget = ConfigStore.Config.Fps;
+        _adaptiveQuality = ConfigStore.Config.AdaptiveQuality;
 
         _audioEngine = new AudioEngine();
         _audioEngine.MicrophoneBlock += block =>
@@ -219,12 +229,12 @@ public partial class SessionWindow : Window
 
     private void ApplyAdaptiveQuality(long now)
     {
-        if (!ConfigStore.Config.AdaptiveQuality || _currentFrame is null) return;
+        if (!_adaptiveQuality || _currentFrame is null) return;
         if (now - _adaptiveLastChange < 4000) return;
         if (_fps <= 0) return;
 
-        var quality = ConfigStore.Config.JpegQuality;
-        var fps = ConfigStore.Config.Fps;
+        var quality = _qualityTarget;
+        var fps = _fpsTarget;
         var newQuality = quality;
         var newFps = fps;
         if (_fps < fps * 0.8)
@@ -242,8 +252,8 @@ public partial class SessionWindow : Window
 
         if (newQuality == quality && newFps == fps) return;
         _adaptiveLastChange = now;
-        ConfigStore.Config.JpegQuality = newQuality;
-        ConfigStore.Config.Fps = newFps;
+        _qualityTarget = newQuality;
+        _fpsTarget = newFps;
         _ = _guest.SetQuality(newQuality, newFps);
         Log.Write($"Calidad adaptativa: {_fps:0} fps → {newQuality} %, {newFps} fps.");
     }
@@ -398,7 +408,7 @@ public partial class SessionWindow : Window
             e.Handled = true;
             return;
         }
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V && Clipboard.ContainsImage())
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V && ClipboardHasImage())
         {
             SendClipboardImage();
             e.Handled = true;
@@ -409,6 +419,19 @@ public partial class SessionWindow : Window
         if (vk == 0) return;
         _ = _guest.SendKey(vk, true);
         e.Handled = true;
+    }
+
+    /// <summary>El portapapeles puede estar bloqueado por otro proceso (CLIPBRD_E_CANT_OPEN).</summary>
+    private static bool ClipboardHasImage()
+    {
+        try
+        {
+            return Clipboard.ContainsImage();
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void OnPreviewKeyUp(object sender, KeyEventArgs e)
@@ -422,14 +445,24 @@ public partial class SessionWindow : Window
 
     // ---------- Portapapeles ----------
 
+    /// <summary>Tope de texto de portapapeles enviado (una trama JSON por encima de 4 MB cierra la sesión).</summary>
+    internal const int MaxClipboardChars = 256 * 1024;
+
     private void ClipTimer_Tick(object? sender, EventArgs e)
     {
         try
         {
+            if (!ConfigStore.Config.ClipboardSync) return;
             if (!Clipboard.ContainsText()) return;
             var text = Clipboard.GetText();
             if (string.IsNullOrEmpty(text) || text == _lastClip) return;
             _lastClip = text;
+            if (text.Length > MaxClipboardChars)
+            {
+                Log.Write($"Portapapeles: {text.Length} caracteres supera el máximo ({MaxClipboardChars}); no se envía.");
+                Ui.Status(StatusText, "El texto copiado es demasiado grande para compartirlo con el equipo remoto.");
+                return;
+            }
             Log.Write($"Portapapeles: enviando {text.Length} caracteres.");
             _ = _guest.SendClipboard(text);
         }
@@ -441,6 +474,7 @@ public partial class SessionWindow : Window
 
     private void OnClipboard(string text)
     {
+        text ??= "";
         Log.Write($"Portapapeles: recibidos del host {text.Length} caracteres.");
         try
         {
@@ -893,9 +927,9 @@ public partial class SessionWindow : Window
 
     private void SetQuality(int quality, int fps, bool adaptive = false)
     {
-        ConfigStore.Config.JpegQuality = quality;
-        ConfigStore.Config.Fps = fps;
-        ConfigStore.Config.AdaptiveQuality = adaptive;
+        _qualityTarget = quality;
+        _fpsTarget = fps;
+        _adaptiveQuality = adaptive;
         _adaptiveLastChange = Environment.TickCount64;
         _ = _guest.SetQuality(quality, fps);
         Ui.Status(StatusText, $"Calidad: {quality} % · {fps} fps" + (adaptive ? " · adaptativa" : ""));
@@ -964,6 +998,16 @@ public partial class SessionWindow : Window
             var height = image.PixelHeight;
             if ((width & 1) != 0 || (height & 1) != 0) return;
 
+            if (_sessionRecorder is not null &&
+                (_sessionRecorderWidth != width || _sessionRecorderHeight != height))
+            {
+                // La pantalla cambió de tamaño (otro monitor o nueva resolución): el grabador
+                // actual no acepta otro tamaño; se cierra y se abre uno nuevo.
+                Log.Write($"Grabación de sesión: tamaño cambiado a {width}x{height}; se abre un grabador nuevo.");
+                CloseRecorder();
+                _sessionRecordingPath = null;
+            }
+
             if (_sessionRecorder is null)
             {
                 var directory = ConfigStore.Config.RecordingPath;
@@ -972,7 +1016,7 @@ public partial class SessionWindow : Window
 
                 var withAudio = _player is not null || ConfigStore.Config.TransmitSound || ConfigStore.Config.Microphone;
                 _sessionRecorder = Mp4Recorder.TryCreate(_sessionRecordingPath, width, height,
-                    ConfigStore.Config.Fps, withAudio,
+                    _fpsTarget, withAudio,
                     message =>
                     {
                         if (!_closed)
@@ -986,6 +1030,8 @@ public partial class SessionWindow : Window
                     return;
                 }
                 RecordingRegistry.Add(_sessionRecorder);
+                _sessionRecorderWidth = width;
+                _sessionRecorderHeight = height;
                 if (withAudio) _sessionRecorder.AddAudio(new byte[AudioBlock.BlockBytes]);
             }
 
@@ -1147,6 +1193,8 @@ public partial class SessionWindow : Window
         RecordingRegistry.Remove(_sessionRecorder);
         try { _sessionRecorder.Dispose(); } catch { }
         _sessionRecorder = null;
+        _sessionRecorderWidth = 0;
+        _sessionRecorderHeight = 0;
     }
 
     private Action ConfirmAndRun(string action, string question) => () =>
@@ -1439,6 +1487,20 @@ public partial class SessionWindow : Window
             try { _audioEngine.Dispose(); } catch { }
 
             try { await _guest.DisposeAsync(); } catch { }
+
+            // Ajuste «Bloquear el puesto de trabajo al finalizar la sesión».
+            if (ConfigStore.Config.LockAtEnd)
+            {
+                try
+                {
+                    var lockResult = SystemActions.Execute("lock");
+                    if (!lockResult.Ok) Log.Write("Bloqueo al finalizar: " + lockResult.Message);
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Bloqueo al finalizar: " + ex.Message);
+                }
+            }
         }
         catch (Exception ex)
         {

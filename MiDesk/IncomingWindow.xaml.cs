@@ -215,6 +215,7 @@ public partial class IncomingWindow : Window
             RecordingBadge.Visibility = Visibility.Collapsed;
         }
 
+        LockIfConfigured();
         if (!IsVisible || _closed) return;
         Ui.Toast(LocalizationService.T("Conexión remota finalizada"));
         if (ConfigStore.Config.CloseIncomingOnDisconnect)
@@ -242,8 +243,28 @@ public partial class IncomingWindow : Window
         // al marcar la sesión como notificada, NotifySessionEnd ya no corre.
         _sessionEndNotified = true;
         AlertSound.SessionEnded();
+        LockIfConfigured();
         Ui.Toast(LocalizationService.T("Conexión remota finalizada"));
         Close();
+    }
+
+    private bool _lockDone;
+
+    /// <summary>Ajuste «Bloquear el puesto de trabajo al finalizar la sesión».</summary>
+    private void LockIfConfigured()
+    {
+        if (_lockDone) return;
+        _lockDone = true;
+        if (!ConfigStore.Config.LockAtEnd) return;
+        try
+        {
+            var result = SystemActions.Execute("lock");
+            if (!result.Ok) Log.Write("Bloqueo al finalizar: " + result.Message);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Bloqueo al finalizar: " + ex.Message);
+        }
     }
 
     private void DisposeRecorder()
