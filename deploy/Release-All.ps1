@@ -78,6 +78,7 @@ if (-not $SkipWindows) {
 }
 
 $linuxTar = Join-Path $root 'publish\linux-x64.tar.gz'
+$debOut = $null
 if (-not $SkipLinux) {
     Step 'Linux: publicación'
     $linuxOut = Join-Path $root 'publish\linux-x64'
@@ -86,14 +87,34 @@ if (-not $SkipLinux) {
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish Linux falló' }
     if (Test-Path $linuxTar) { Remove-Item $linuxTar -Force }
     tar -czf $linuxTar -C $linuxOut .
+
+    # El actualizador de Linux busca un asset .deb: se construye con dpkg-deb en WSL.
+    $debOut = Join-Path $root "publish\midesk-linux_${Version}_amd64.deb"
+    if (Test-Path $debOut) { Remove-Item $debOut -Force }
+    if (Get-Command wsl -ErrorAction SilentlyContinue) {
+        $toWsl = { param($p) '/mnt/' + $p.Substring(0,1).ToLower() + ($p.Substring(2) -replace '\\','/') }
+        $wslScript = & $toWsl (Join-Path $PSScriptRoot 'linux\build-deb.sh')
+        $wslSource = & $toWsl $linuxOut
+        $wslTarget = & $toWsl $debOut
+        wsl -d Ubuntu -e bash -lc "bash '$wslScript' '$wslSource' '$wslTarget'"
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $debOut)) {
+            Write-Warning 'No se pudo construir el .deb en WSL.'
+            $debOut = $null
+        }
+    } else {
+        Write-Warning 'WSL no disponible: no se construye el .deb.'
+        $debOut = $null
+    }
 }
 
-$apk = Join-Path $root 'MiDesk.Android\bin\Debug\net11.0-android\com.zerotools.midesk-Signed.apk'
+# El APK de Release es el que se publica y se instala en el móvil.
+$apk = Join-Path $root 'MiDesk.Android\bin\Release\net11.0-android\com.zerotools.midesk-Signed.apk'
 if (-not $SkipAndroid) {
     Step 'Android: APK'
-    dotnet build (Join-Path $root 'MiDesk.Android\MiDesk.Android.csproj') -c Debug -nologo -v q `
+    dotnet build (Join-Path $root 'MiDesk.Android\MiDesk.Android.csproj') -c Release -nologo -v q `
         -p:EmbedAssembliesIntoApk=true -p:AndroidSdkDirectory="$env:LOCALAPPDATA\Android\Sdk"
     if ($LASTEXITCODE -ne 0) { throw 'dotnet build Android falló' }
+    if (-not (Test-Path $apk)) { throw 'No se generó el APK de Release.' }
 }
 
 # ---------- Despliegue ----------
@@ -193,11 +214,10 @@ if (-not $SkipRelease) {
     }
     if (-not $SkipLinux -and (Test-Path $linuxTar)) {
         $assets += $linuxTar
+        if ($debOut -and (Test-Path $debOut)) { $assets += $debOut }
     }
-    if (-not $SkipAndroid) {
-        # APK de Release ya compilado (el de Debug del despliegue no se publica).
-        $releaseApk = Join-Path $root 'MiDesk.Android\bin\Release\net11.0-android\com.zerotools.midesk-Signed.apk'
-        if (Test-Path $releaseApk) { $assets += $releaseApk }
+    if (-not $SkipAndroid -and (Test-Path $apk)) {
+        $assets += $apk
     }
     # Firma SHA-256 junto a cada asset, por si la API no publica el digest.
     foreach ($file in @($assets)) {
