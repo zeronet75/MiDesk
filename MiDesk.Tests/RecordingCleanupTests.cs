@@ -14,19 +14,24 @@ public sealed class RecordingCleanupTests
         Directory.CreateDirectory(dir);
         try
         {
-            var old = Path.Combine(dir, "vieja.mp4");
-            var recent = Path.Combine(dir, "nueva.mp4");
+            var old = Path.Combine(dir, "midesk_sesion_20261101_101010_123_abcdef12.mp4");
+            var recent = Path.Combine(dir, "midesk_sesion_20261220_101010_123_abcdef12.mp4");
+            var foreign = Path.Combine(dir, "vieja.mp4");
             var other = Path.Combine(dir, "nota.txt");
             File.WriteAllText(old, "x");
             File.WriteAllText(recent, "x");
+            File.WriteAllText(foreign, "x");
             File.WriteAllText(other, "x");
             File.SetLastWriteTime(old, DateTime.Now.AddDays(-40));
+            File.SetLastWriteTime(foreign, DateTime.Now.AddDays(-40));
 
             var removed = RecordingCleanup.Run(dir, 30);
 
             Assert.Equal(1, removed);
             Assert.False(File.Exists(old));
             Assert.True(File.Exists(recent));
+            // Un .mp4 ajeno a MiDesk nunca se borra, aunque sea antiguo.
+            Assert.True(File.Exists(foreign));
             Assert.True(File.Exists(other));
         }
         finally

@@ -152,6 +152,26 @@ public sealed class UpdateServiceTests
     }
 
     [Fact]
+    public async Task Download_Rejects_When_No_Sha256_Is_Published()
+    {
+        var payload = Encoding.UTF8.GetBytes("instalador sin firma " + Guid.NewGuid());
+        using var server = new LocalHttpServer(new Dictionary<string, byte[]>
+        {
+            ["/setup.exe"] = payload
+        });
+        var info = new UpdateInfo
+        {
+            Version = "99.0.0",
+            Name = "MiDesk-99.0.0-" + Guid.NewGuid().ToString("N") + "-setup.exe",
+            Url = server.Url("/setup.exe"),
+            Size = payload.Length
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            UpdateService.DownloadAsync(info, null, CancellationToken.None));
+    }
+
+    [Fact]
     public void IsPortable_Detects_The_Marker_File()
     {
         var marker = Path.Combine(AppContext.BaseDirectory, "portable.txt");
