@@ -144,8 +144,19 @@ public class ScreenShareService : Service
         var density = (int)metrics.DensityDpi;
 
         var manager = (MediaProjectionManager)GetSystemService(MediaProjectionService)!;
-        // Cada consentimiento nuevo reemplaza al anterior: el viejo se suelta primero.
+        // Cada consentimiento nuevo reemplaza al anterior: el viejo se suelta primero
+        // (display, reader y listener), o la captura nueva no se crearía.
         _projection?.Stop();
+        try { _display?.Release(); } catch { }
+        try { _reader?.Close(); } catch { }
+        _display = null;
+        _reader = null;
+        var dm = (global::Android.Hardware.Display.DisplayManager?)GetSystemService(DisplayService);
+        if (_displayListener is not null)
+        {
+            try { dm?.UnregisterDisplayListener(_displayListener); } catch { }
+            _displayListener = null;
+        }
         _projection = manager.GetMediaProjection(resultCode, data);
         if (_projection is null)
         {
@@ -154,7 +165,6 @@ public class ScreenShareService : Service
         }
         _projection.RegisterCallback(new ProjectionCallback(this), null);
         _density = density;
-        var dm = (global::Android.Hardware.Display.DisplayManager?)GetSystemService(DisplayService);
         _displayListener = new DisplayListener(this);
         dm?.RegisterDisplayListener(_displayListener, null);
         StartCapture(density);
@@ -333,7 +343,8 @@ public class ScreenShareService : Service
                 var bitmap = _bitmap;
                 Marshal.Copy(bytes, 0, bitmap.GetPixels(), bytes.Length);
                 var marshalMs = clock.ElapsedMilliseconds - copyMs;
-                using var jpeg = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Jpeg, 55);
+                using var skImage = SKImage.FromBitmap(bitmap);
+                using var jpeg = skImage.Encode(SKEncodedImageFormat.Jpeg, 55);
                 var jpegBytes = jpeg.ToArray();
                 var encodeMs = clock.ElapsedMilliseconds - copyMs - marshalMs;
                 owner._lastFrame = new LastFrame(jpegBytes, cropWidth, cropHeight);

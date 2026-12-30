@@ -487,7 +487,8 @@ public sealed class MainWindow : Window
 
         _host = new LinuxHost(cfg)
         {
-            IncomingConsent = OnHostIncomingConsent
+            IncomingConsent = OnHostIncomingConsent,
+            HostVisible = () => IsVisible
         };
         _host.ChatReceived += text => Dispatcher.UIThread.Post(() =>
         {
@@ -1494,10 +1495,18 @@ public sealed class MainWindow : Window
     private async Task CheckForUpdatesAsync()
     {
         SetStatus("Buscando actualizaciones…");
-        var release = await LinuxUpdateCheck.LatestReleaseAsync();
-        var latest = LinuxUpdateCheck.ParseVersion(release?.Tag);
+        var fetched = await LinuxUpdateCheck.FetchLatestAsync();
+        var release = fetched.Release;
         var current = LinuxUpdateCheck.CurrentVersion;
-        if (release is null || latest is null || current is null || latest <= current)
+        if (release is null)
+        {
+            SetStatus(fetched.Error is not null
+                ? LocalizationService.Format("No se pudo consultar si hay actualizaciones: {0}", fetched.Error)
+                : LocalizationService.Format("Ya tienes la última versión de MiDesk Linux ({0}).", current?.ToString() ?? ""));
+            return;
+        }
+        var latest = LinuxUpdateCheck.ParseVersion(release.Tag);
+        if (latest is null || current is null || latest <= current)
         {
             SetStatus(LocalizationService.Format("Ya tienes la última versión de MiDesk Linux ({0}).", current?.ToString() ?? ""));
             return;
@@ -2546,6 +2555,25 @@ public sealed class MainWindow : Window
             Key.Down => 0x28,
             Key.Insert => 0x2D,
             Key.Delete => 0x2E,
+            Key.CapsLock => 0x14,
+            Key.PrintScreen => 0x2C,
+            Key.Apps => 0x5D,
+            Key.OemSemicolon => 0xBA,
+            Key.OemPlus => 0xBB,
+            Key.OemComma => 0xBC,
+            Key.OemMinus => 0xBD,
+            Key.OemPeriod => 0xBE,
+            Key.OemQuestion => 0xBF,
+            Key.OemTilde => 0xC0,
+            Key.OemOpenBrackets => 0xDB,
+            Key.OemPipe => 0xDC,
+            Key.OemCloseBrackets => 0xDD,
+            Key.OemQuotes => 0xDE,
+            Key.Multiply => 0x6A,
+            Key.Add => 0x6B,
+            Key.Subtract => 0x6D,
+            Key.Decimal => 0x6E,
+            Key.Divide => 0x6F,
             Key.LeftShift => 0xA0,
             Key.RightShift => 0xA1,
             Key.LeftCtrl => 0xA2,

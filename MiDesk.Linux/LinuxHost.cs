@@ -22,12 +22,17 @@ public sealed class LinuxHost : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
 
+    private const long MaxIncomingFileBytes = 8L * 1024 * 1024 * 1024;
+    private const int MaxFileChunkBytes = 4 * 1024 * 1024;
     private const int MaxAuthFailures = 5;
     private static readonly TimeSpan AuthFailureWindow = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan AuthBlockDuration = TimeSpan.FromMinutes(1);
     private readonly object _authGate = new();
     private readonly Dictionary<string, (int Failures, DateTime First, DateTime BlockedUntil)> _authFailures = new();
     private readonly object _incomingGate = new();
+    // Conexiones LAN atendidas a la vez: sin tope, cualquiera de la red puede abrir
+    // conexiones lentas que retienen TLS y protocolo hasta agotar memoria/hilos.
+    private readonly SemaphoreSlim _lanSlots = new(8, 8);
     private int _incomingCount;
     private string _incomingId = "";
     private string _incomingAlias = "";
@@ -97,9 +102,11 @@ public sealed class LinuxHost : IAsyncDisposable
 
     private static string AuthKey(string label, string id)
     {
-        var raw = label.StartsWith("udp:", StringComparison.OrdinalIgnoreCase) ? label[4..] : label;
-        var host = raw.Split(':')[0];
-        if (IPAddress.TryParse(host, out var address)) return address.ToString();
+        // Usa la misma normalización que el host Windows: IP real (también IPv6) y
+        // una sola clave «relay» para todos los intentos por relay (el token de la
+        // etiqueta es único por intento y rotarlo no debe evitar el bloqueo).
+        var key = AuthThrottle.KeyFor(label);
+        if (!key.StartsWith("label:", StringComparison.Ordinal)) return key;
         return "id:" + IdentityService.NormalizeId(id);
     }
 
@@ -144,6 +151,9 @@ public sealed class LinuxHost : IAsyncDisposable
 
     /// <summary>Devuelve los permisos concedidos o null si se rechaza la solicitud.</summary>
     public Func<string, string, string, Task<Permissions?>>? IncomingConsent { get; set; }
+
+    /// <summary>Si la ventana de MiDesk está visible (para AccessMode = visible).</summary>
+    public Func<bool>? HostVisible { get; set; }
     public event Action<string>? ChatReceived;
     public event Action<string>? Status;
 
@@ -203,18 +213,31 @@ public sealed class LinuxHost : IAsyncDisposable
             {
                 var tcp = await listener.AcceptTcpClientAsync(ct);
                 var label = tcp.Client.RemoteEndPoint?.ToString() ?? "desconocido";
+                if (!_lanSlots.Wait(0, CancellationToken.None))
+                {
+                    Log.Write($"Host Linux: demasiadas conexiones LAN a la vez; se rechaza {label}.");
+                    tcp.Dispose();
+                    continue;
+                }
                 _ = Task.Run(async () =>
                 {
-                    using (tcp)
+                    try
                     {
-                        try
+                        using (tcp)
                         {
-                            await HandleStreamAsync(tcp.GetStream(), label, ct);
+                            try
+                            {
+                                await HandleStreamAsync(tcp.GetStream(), label, ct);
+                            }
+                            catch (Exception ex)
+                            {
+                                Log.Write($"Host Linux ({label}): {ex.Message}");
+                            }
                         }
-                        catch (Exception ex)
-                        {
-                            Log.Write($"Host Linux ({label}): {ex.Message}");
-                        }
+                    }
+                    finally
+                    {
+                        _lanSlots.Release();
                     }
                 }, ct);
             }
@@ -254,6 +277,12 @@ public sealed class LinuxHost : IAsyncDisposable
                     new RejectInfo { Reason = "el equipo no acepta conexiones" }, ct: cts.Token);
                 return;
             }
+            if (_config.AccessMode == "visible" && HostVisible is not null && !HostVisible())
+            {
+                await Protocol.SendAsync(stream, "rejected",
+                    new RejectInfo { Reason = "la ventana de MiDesk no está visible en el host" }, ct: cts.Token);
+                return;
+            }
 
             var authKey = AuthKey(label, hi.Id);
             if (IsAuthBlocked(authKey))
@@ -265,7 +294,9 @@ public sealed class LinuxHost : IAsyncDisposable
             }
 
             var needPassword = IdentityService.HasPassword(_config);
-            var need2fa = _config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret);
+            // Si el 2FA está activado sin secreto se pide igualmente y falla al verificar
+            // (falla cerrado en vez de omitir el segundo factor).
+            var need2fa = _config.TwoFactorEnabled;
             await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
             {
                 Salt = _config.PasswordSalt,
@@ -294,7 +325,7 @@ public sealed class LinuxHost : IAsyncDisposable
                     new RejectInfo { Reason = "contraseña incorrecta" }, ct: cts.Token);
                 return;
             }
-            if (need2fa && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow))
+            if (need2fa && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow, preventReplay: true))
             {
                 var delay = RegisterAuthFailure(authKey);
                 try { await Task.Delay(delay, cts.Token); } catch { }
@@ -305,7 +336,10 @@ public sealed class LinuxHost : IAsyncDisposable
             lock (_authGate) _authFailures.Remove(authKey);
 
             var trusted = ConfigStore.IsTrustedId(_config, hi.Id);
-            var auto = (_config.Unattended && _config.AccessMode == "always" && needPassword) || trusted;
+            // Igual que en Windows: un ID de confianza solo entra sin diálogo si hay
+            // contraseña configurada (el ID es un dato público y no es autenticación).
+            var auto = (_config.Unattended && _config.AccessMode == "always" && needPassword) ||
+                       (trusted && needPassword);
             Permissions permissions;
             if (auto)
             {
@@ -418,7 +452,7 @@ public sealed class LinuxHost : IAsyncDisposable
                 {
                     using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
                     var captureTask = Task.Run(() =>
-                        CaptureLoopAsync(stream, sendLock, capture, monitor, sessionCts.Token), sessionCts.Token);
+                        CaptureLoopAsync(stream, sendLock, capture, monitor, perms, sessionCts.Token), sessionCts.Token);
                     try
                     {
                         await ReceiveLoopAsync(stream, sendLock, monitor, perms, sessionCts.Token);
@@ -445,8 +479,10 @@ public sealed class LinuxHost : IAsyncDisposable
     }
 
     private async Task CaptureLoopAsync(Stream stream, SemaphoreSlim sendLock,
-        ILinuxCapture capture, MonitorDto monitor, CancellationToken ct)
+        ILinuxCapture capture, MonitorDto monitor, Permissions perms, CancellationToken ct)
     {
+        // Sin permiso de pantalla no se envía ningún fotograma al invitado.
+        if (!perms.Screen) return;
         var frame = new FrameInfo { Monitor = 0, Width = capture.Width, Height = capture.Height };
         while (!ct.IsCancellationRequested)
         {
@@ -497,6 +533,9 @@ public sealed class LinuxHost : IAsyncDisposable
         var shellGate = new object();
         TaskCompletionSource<long>? fileGetDecision = null;
         var fileGetDecisionGate = new object();
+        // Una sola descarga (file_get) a la vez: dos peticiones simultáneas comparten la
+        // decisión file_ok/file_resume y mezclarían las tramas.
+        var fileGetGate = new SemaphoreSlim(1, 1);
 
         async Task PumpTunnelAsync(TcpClient target, string id)
         {
@@ -582,7 +621,7 @@ public sealed class LinuxHost : IAsyncDisposable
                     case "input":
                     {
                         var ev = env.Get<InputEvent>();
-                        if (ev is not null && _config.ApplyRemoteInput) ApplyInput(ev, monitor);
+                        if (ev is not null && perms.Control && _config.ApplyRemoteInput) ApplyInput(ev, monitor);
                         break;
                     }
                     case "quality":
@@ -604,7 +643,7 @@ public sealed class LinuxHost : IAsyncDisposable
                     case "clipboard":
                     {
                         var clip = env.Get<ChatMsg>();
-                        if (clip is not null && _config.ApplyRemoteClipboard)
+                        if (clip is not null && perms.Clipboard && _config.ApplyRemoteClipboard)
                         {
                             try { await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                                 TopLevelClipboard.SetTextAsync(clip.Text)); } catch { }
@@ -628,6 +667,19 @@ public sealed class LinuxHost : IAsyncDisposable
                             : _config.DownloadDirectory;
                         try
                         {
+                            // Mismas cuotas que el host Windows: tamaño válido, máximo y espacio libre.
+                            if (start.Size < 0) throw new InvalidDataException("tamaño de archivo no válido");
+                            if (start.Size > MaxIncomingFileBytes)
+                                throw new InvalidDataException("el archivo supera el tamaño máximo (8 GB)");
+                            long? free = null;
+                            try
+                            {
+                                var root = Path.GetPathRoot(Path.GetFullPath(dir));
+                                if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace;
+                            }
+                            catch { }
+                            if (free is { } available && available < start.Size)
+                                throw new InvalidDataException("no hay espacio libre suficiente");
                             var transfer = IncomingFileTransfer.Begin(dir, start, out var offset);
                             incoming = transfer;
                             incomingTotal = start.Size;
@@ -677,6 +729,13 @@ public sealed class LinuxHost : IAsyncDisposable
                         var chunk = env.Get<FileChunkDto>();
                         if (incoming is not null && chunk is not null && env.Binary is { Length: > 0 })
                         {
+                            if (env.Binary.Length > MaxFileChunkBytes)
+                            {
+                                Log.Write("Host Linux archivo entrante: fragmento demasiado grande.");
+                                incoming.Abort(keepPartial: false);
+                                incoming = null;
+                                break;
+                            }
                             if (chunk.Offset != incomingTransferred ||
                                 (incomingTotal >= 0 && chunk.Offset > incomingTotal - env.Binary.Length))
                             {
@@ -724,6 +783,9 @@ public sealed class LinuxHost : IAsyncDisposable
                         // mismo bucle de recepción y no se puede esperar de forma síncrona.
                         _ = Task.Run(async () =>
                         {
+                            await fileGetGate.WaitAsync();
+                            try
+                            {
                             var decision = new TaskCompletionSource<long>(
                                 TaskCreationOptions.RunContinuationsAsynchronously);
                             lock (fileGetDecisionGate) fileGetDecision = decision;
@@ -742,7 +804,7 @@ public sealed class LinuxHost : IAsyncDisposable
                                 try
                                 {
                                     startOffset = await decision.Task.WaitAsync(
-                                        TimeSpan.FromMilliseconds(800), ct);
+                                        TimeSpan.FromSeconds(5), ct);
                                 }
                                 catch (TimeoutException)
                                 {
@@ -789,6 +851,11 @@ public sealed class LinuxHost : IAsyncDisposable
                                     if (ReferenceEquals(fileGetDecision, decision))
                                         fileGetDecision = null;
                                 }
+                            }
+                            }
+                            finally
+                            {
+                                fileGetGate.Release();
                             }
                         }, CancellationToken.None);
                         break;
@@ -1087,7 +1154,16 @@ public sealed class LinuxHost : IAsyncDisposable
             foreach (var arg in command.Args) psi.ArgumentList.Add(arg);
             using var process = Process.Start(psi)
                 ?? throw new InvalidOperationException("No se pudo ejecutar " + command.File);
-            await process.WaitForExitAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                return new SystemActionResult { Action = action, Ok = false, Message = "La acción tardó demasiado." };
+            }
             var ok = process.ExitCode == 0;
             return new SystemActionResult
             {

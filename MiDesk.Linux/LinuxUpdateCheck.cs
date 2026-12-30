@@ -8,8 +8,8 @@ using MiDesk.Services;
 
 namespace MiDesk.Linux;
 
-/// <summary>Versión publicada en GitHub y enlace al paquete .deb, si lo hay.</summary>
-public sealed record LinuxRelease(string Tag, string? DebUrl);
+/// <summary>Versión publicada en GitHub, enlace al paquete .deb y a su SHA-256, si los hay.</summary>
+public sealed record LinuxRelease(string Tag, string? DebUrl, string? DebSha256Url = null);
 
 /// <summary>
 /// Comprueba si hay una versión nueva de MiDesk en GitHub, avisa con una
@@ -31,7 +31,14 @@ public static class LinuxUpdateCheck
     }
 
     /// <summary>Última versión publicada (etiqueta y .deb), o null si no se pudo consultar.</summary>
-    public static async Task<LinuxRelease?> LatestReleaseAsync(CancellationToken ct = default)
+    public static async Task<LinuxRelease?> LatestReleaseAsync(CancellationToken ct = default) =>
+        (await FetchLatestAsync(ct).ConfigureAwait(false)).Release;
+
+    /// <summary>Resultado de consultar GitHub: el release o el motivo del fallo (red, JSON…).</summary>
+    public sealed record LatestResult(LinuxRelease? Release, string? Error);
+
+    /// <summary>Consulta el último release distinguiendo «no hay» de «no se pudo consultar».</summary>
+    public static async Task<LatestResult> FetchLatestAsync(CancellationToken ct = default)
     {
         try
         {
@@ -41,7 +48,8 @@ public static class LinuxUpdateCheck
                 $"https://api.github.com/repos/{Repository}/releases/latest", ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("tag_name", out var tagElement)) return null;
+            if (!root.TryGetProperty("tag_name", out var tagElement))
+                return new LatestResult(null, "la respuesta de GitHub no trae versión");
             var tag = tagElement.GetString() ?? "";
             string? debUrl = null;
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
@@ -57,11 +65,26 @@ public static class LinuxUpdateCheck
                     }
                 }
             }
-            return new LinuxRelease(tag, debUrl);
+            // La release publica <asset>.sha256 junto a cada archivo (deploy/Release-All.ps1):
+            // se busca el del mismo nombre que el .deb para verificar la descarga.
+            string? debShaUrl = null;
+            if (debUrl is not null && root.TryGetProperty("assets", out var allAssets) && allAssets.ValueKind == JsonValueKind.Array)
+            {
+                var debName = Path.GetFileName(new Uri(debUrl).AbsolutePath);
+                foreach (var asset in allAssets.EnumerateArray())
+                {
+                    var name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                    if (!name.Equals(debName + ".sha256", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (asset.TryGetProperty("browser_download_url", out var url))
+                        debShaUrl = url.GetString();
+                    break;
+                }
+            }
+            return new LatestResult(new LinuxRelease(tag, debUrl, debShaUrl), null);
         }
-        catch
+        catch (Exception ex)
         {
-            return null;
+            return new LatestResult(null, ex.Message);
         }
     }
 
@@ -89,9 +112,29 @@ public static class LinuxUpdateCheck
             var path = Path.Combine(dir, name);
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("MiDesk-Linux-Updater");
-            await using var source = await http.GetStreamAsync(release.DebUrl, ct).ConfigureAwait(false);
-            await using var target = File.Create(path);
-            await source.CopyToAsync(target, ct).ConfigureAwait(false);
+            await using (var source = await http.GetStreamAsync(release.DebUrl, ct).ConfigureAwait(false))
+            await using (var target = File.Create(path))
+            {
+                await source.CopyToAsync(target, ct).ConfigureAwait(false);
+            }
+            // Igual que en Windows: si no hay SHA-256 publicado no se instala nada (falla cerrado).
+            if (string.IsNullOrWhiteSpace(release.DebSha256Url))
+            {
+                try { File.Delete(path); } catch { }
+                Log.Write("Actualización Linux: el release no publica el .sha256 del .deb; no se instala.");
+                return null;
+            }
+            var expectedText = await http.GetStringAsync(release.DebSha256Url, ct).ConfigureAwait(false);
+            var expected = expectedText.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            await using var check = File.OpenRead(path);
+            var actual = Convert.ToHexString(await System.Security.Cryptography.SHA256
+                .HashDataAsync(check, ct).ConfigureAwait(false));
+            if (expected.Length == 0 || !actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(path); } catch { }
+                Log.Write("Actualización Linux: el .deb no coincide con el SHA-256 publicado.");
+                return null;
+            }
             return path;
         }
         catch (Exception ex)

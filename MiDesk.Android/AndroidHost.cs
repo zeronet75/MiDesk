@@ -50,6 +50,7 @@ public sealed class AndroidHost
         var sendLock = new SemaphoreSlim(1, 1);
         Channel<(byte[] Jpeg, int Width, int Height)>? frames = null;
         Action<byte[], int, int>? onFrame = null;
+        var acquired = false;
         try
         {
             using (var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
@@ -67,20 +68,32 @@ public sealed class AndroidHost
             }
             var hi = hello.Get<HelloInfo>() ?? new HelloInfo();
 
+            if (_config.AccessMode == "never")
+            {
+                await Protocol.SendAsync(stream, "rejected",
+                    new RejectInfo { Reason = "el equipo no acepta conexiones" }, ct: cts.Token);
+                return;
+            }
+
             // Una sola sesión activa: el estado de entrada (botones, mayúsculas, cursor)
             // es de esta instancia y dos invitados a la vez se lo pisaban entre sí.
-            if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            // Solo se libera en el `finally` si esta conexión fue la que lo adquirió.
+            acquired = Interlocked.CompareExchange(ref _busy, 1, 0) == 0;
+            if (!acquired)
             {
                 await Protocol.SendAsync(stream, "rejected",
                     new RejectInfo { Reason = "ya hay una sesión activa" }, ct: cts.Token);
                 return;
             }
 
+            // Si el 2FA está activado sin secreto se pide igualmente y falla al verificar
+            // (falla cerrado en vez de omitir el segundo factor).
+            var need2fa = _config.TwoFactorEnabled;
             await Protocol.SendAsync(stream, "challenge", new ChallengeInfo
             {
                 Salt = _config.PasswordSalt,
                 NeedPassword = IdentityService.HasPassword(_config),
-                NeedTwoFactor = false
+                NeedTwoFactor = need2fa
             }, ct: cts.Token);
 
             var auth = await Protocol.ReceiveAsync(stream, maxJson: 8 * 1024, maxBinary: 0, ct: cts.Token);
@@ -111,6 +124,13 @@ public sealed class AndroidHost
                     return;
                 }
                 _authThrottle.Reset(authKey);
+            }
+            if (need2fa && !TotpService.Verify(_config.TwoFactorSecret, ah.Code, DateTime.UtcNow, preventReplay: true))
+            {
+                var delay = _authThrottle.RegisterFailure(authKey);
+                try { await Task.Delay(delay, cts.Token); } catch { }
+                await Protocol.SendAsync(stream, "rejected", new RejectInfo { Reason = "código 2FA incorrecto" }, ct: cts.Token);
+                return;
             }
 
             var handler = Incoming;
@@ -194,10 +214,14 @@ public sealed class AndroidHost
                 new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
             var queue = frames;
             onFrame = (jpeg, w, h) => queue.Writer.TryWrite((jpeg, w, h));
-            ScreenShareService.FrameReady += onFrame;
-            // Si la pantalla no cambia, el espectador nuevo se quedaría en negro:
-            // se le reenvía el último fotograma en cuanto se suscribe.
-            ScreenShareService.Current?.ResendLastFrame();
+            // Sin permiso de pantalla no se envían fotogramas.
+            if (perms.Screen)
+            {
+                ScreenShareService.FrameReady += onFrame;
+                // Si la pantalla no cambia, el espectador nuevo se quedaría en negro:
+                // se le reenvía el último fotograma en cuanto se suscribe.
+                ScreenShareService.Current?.ResendLastFrame();
+            }
 
             _ = Task.Run(async () =>
             {
@@ -232,7 +256,8 @@ public sealed class AndroidHost
                     case "input":
                         // Se mapea con el tamaño real del fotograma, que es el espacio
                         // de coordenadas que ve el invitado (no el DisplayMetrics inicial).
-                        if (msg.Get<InputEvent>() is { } input)
+                        // Sin permiso de control no se inyecta entrada.
+                        if (perms.Control && msg.Get<InputEvent>() is { } input)
                             ApplyInput(input);
                         break;
                     case "chat":
@@ -240,7 +265,7 @@ public sealed class AndroidHost
                             Dispatcher.UIThread.Post(() => ChatReceived?.Invoke(chat.Text));
                         break;
                     case "clipboard":
-                        if (msg.Get<ChatMsg>() is { } clip)
+                        if (perms.Clipboard && msg.Get<ChatMsg>() is { } clip)
                         {
                             // El portapapeles remoto se aplica directamente en este equipo.
                             SetClipboard(clip.Text);
@@ -259,11 +284,14 @@ public sealed class AndroidHost
         }
         finally
         {
-            SendChatAsync = null;
-            if (onFrame is not null) ScreenShareService.FrameReady -= onFrame;
-            frames?.Writer.TryComplete();
+            if (acquired)
+            {
+                SendChatAsync = null;
+                if (onFrame is not null) ScreenShareService.FrameReady -= onFrame;
+                frames?.Writer.TryComplete();
+                Interlocked.Exchange(ref _busy, 0);
+            }
             sendLock.Dispose();
-            Interlocked.Exchange(ref _busy, 0);
         }
     }
 

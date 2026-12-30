@@ -255,12 +255,22 @@ public partial class MainView : UserControl
             _relay = null;
             _ = DisposeRelayAsync(relay);
         }
+        // Al cerrar la vista no queda viva ni una solicitud entrante ni la sesión saliente.
+        ResolveIncoming(false);
+        var guest = _guest;
+        CleanupGuest();
+        if (guest is not null) _ = DisposeGuestAsync(guest);
         base.OnDetachedFromVisualTree(e);
     }
 
     private static async Task DisposeRelayAsync(RelayPool relay)
     {
         try { await relay.DisposeAsync(); } catch { }
+    }
+
+    private static async Task DisposeGuestAsync(RemoteGuest guest)
+    {
+        try { await guest.DisposeAsync(); } catch { }
     }
 
     /// <summary>Aplica el idioma configurado a la pantalla ya cargada.</summary>

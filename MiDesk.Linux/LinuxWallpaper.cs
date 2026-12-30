@@ -83,10 +83,20 @@ public static class LinuxWallpaper
             };
             using var process = Process.Start(psi);
             if (process is null) return null;
-            var output = process.StandardOutput.ReadToEnd().Trim();
-            process.StandardError.ReadToEnd();
-            if (!process.WaitForExit(3000) || process.ExitCode != 0) return null;
-            return output.Trim('\'').Trim('"');
+            var output = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            using var cts = new CancellationTokenSource(3000);
+            try
+            {
+                process.WaitForExitAsync(cts.Token).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                return null;
+            }
+            if (process.ExitCode != 0) return null;
+            return output.GetAwaiter().GetResult().Trim().Trim('\'').Trim('"');
         }
         catch
         {
