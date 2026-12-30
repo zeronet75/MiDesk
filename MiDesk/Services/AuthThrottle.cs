@@ -42,6 +42,9 @@ public sealed class AuthThrottle
         if (IPAddress.TryParse(host, out var address)) return address.ToString();
         var normalized = raw.Trim().ToLowerInvariant();
         if (normalized.Length > 128) normalized = normalized[..128];
+        // La etiqueta del relay es `relay:<token>` (token único por intento): todos los
+        // intentos por relay comparten la clave para que el bloqueo tras 5 fallos funcione.
+        if (normalized.StartsWith("relay:", StringComparison.OrdinalIgnoreCase)) return "relay";
         if (normalized.StartsWith("label:relay:", StringComparison.OrdinalIgnoreCase)) return "relay";
         return "label:" + normalized;
     }

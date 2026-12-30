@@ -81,6 +81,38 @@ public static class ConfigStore
 
     public static AppConfig Config { get; private set; } = new();
 
+    /// <summary>
+    /// En Unix (Linux/Android) deja un archivo de datos del usuario legible solo por su dueño.
+    /// En Windows no hace nada (los secretos van con DPAPI).
+    /// </summary>
+    internal static void RestrictFile(string path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch
+        {
+            // Sistema de archivos sin permisos POSIX: nada que hacer
+        }
+    }
+
+    /// <summary>En Unix deja la carpeta de datos accesible solo por su dueño.</summary>
+    internal static void RestrictDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            if (Directory.Exists(path))
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        catch
+        {
+            // Sistema de archivos sin permisos POSIX: nada que hacer
+        }
+    }
+
     internal static void WriteAllTextAtomic(string path, string content)
     {
         var directory = Path.GetDirectoryName(path);
@@ -89,7 +121,9 @@ public static class ConfigStore
         try
         {
             File.WriteAllText(temp, content);
+            RestrictFile(temp);
             File.Move(temp, path, overwrite: true);
+            RestrictFile(path);
         }
         finally
         {
@@ -122,6 +156,7 @@ public static class ConfigStore
         lock (Gate)
         {
             Directory.CreateDirectory(DataDir);
+            RestrictDirectory(DataDir);
             Config = LoadConfigFromFile(ConfigPath);
 
             IdentityService.EnsureIdentity(Config);

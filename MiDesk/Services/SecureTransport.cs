@@ -77,6 +77,7 @@ public static class SecureTransport
                 var cert = request.CreateSelfSigned(
                     DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddYears(5));
                 File.WriteAllBytes(CertPath, cert.Export(X509ContentType.Pfx));
+                ConfigStore.RestrictFile(CertPath);
 
                 // Reimportar: Schannel no admite claves efímeras; así la clave queda persistida.
                 _cert = LoadCertificate(CertPath);

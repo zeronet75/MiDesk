@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Juan Ramon Martin <zerotools@hotmail.com>
 // Licencia MIT. Ver el fichero LICENSE en la raiz del proyecto.
 
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace MiDesk.Services;
@@ -57,11 +59,24 @@ public static class UpnpPortMapper
         return null;
     }
 
+    /// <summary>XML sin DTD (evita expansión de entidades) y con tamaño acotado.</summary>
+    private static XDocument ParseXml(string xml)
+    {
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = 1024 * 1024
+        };
+        using var reader = XmlReader.Create(new StringReader(xml), settings);
+        return XDocument.Load(reader);
+    }
+
     private static async Task<UpnpMapping?> TryMapLocationAsync(string location, int localPort,
         string localIp, CancellationToken ct)
     {
         var xml = await Http.GetStringAsync(location, ct);
-        var document = XDocument.Parse(xml);
+        var document = ParseXml(xml);
         var service = FindService(document, new Uri(location));
         if (service is null)
         {
@@ -92,7 +107,7 @@ public static class UpnpPortMapper
             try
             {
                 var xml = await Http.GetStringAsync(location, ct);
-                var document = XDocument.Parse(xml);
+                var document = ParseXml(xml);
                 var service = FindService(document, new Uri(location));
                 if (service is null) continue;
                 await DeleteMappingAsync(service, externalPort, ct);
@@ -231,6 +246,10 @@ public static class UpnpPortMapper
                 continue;
 
             if (!Uri.TryCreate(location, control, out var controlUri)) continue;
+            // El controlURL debe estar en el mismo equipo que describió el servicio
+            // (o ser la pasarela local): nada de enviar SOAP a un host arbitrario.
+            if (!string.Equals(controlUri.Host, location.Host, StringComparison.OrdinalIgnoreCase) &&
+                !IsLocalGateway(controlUri)) continue;
             return new UpnpService(controlUri, type);
         }
 
@@ -248,7 +267,7 @@ public static class UpnpPortMapper
         var response = await PostAsync(service, "GetExternalIPAddress",
             string.Format(body, service.ServiceType), ct);
         if (response is null) return "";
-        var document = XDocument.Parse(response);
+        var document = ParseXml(response);
         return document.Descendants()
             .FirstOrDefault(element => element.Name.LocalName == "NewExternalIPAddress")?.Value ?? "";
     }

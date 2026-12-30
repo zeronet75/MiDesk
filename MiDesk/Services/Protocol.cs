@@ -36,6 +36,8 @@ public static class Protocol
 
     public const int DefaultMaxJson = 4_000_000;
     public const int DefaultMaxBinary = 64_000_000;
+    /// <summary>Tope de texto de chat o portapapeles: por encima, la trama JSON superaría DefaultMaxJson y cerraría la sesión.</summary>
+    public const int MaxTextChars = 256 * 1024;
 
     public static async Task<Envelope> ReceiveAsync(Stream s, int maxJson = DefaultMaxJson,
         int maxBinary = DefaultMaxBinary, CancellationToken ct = default)

@@ -47,6 +47,8 @@ public sealed class AppConfig
     public string ProxyServer { get; set; } = "";
     public int ProxyPort { get; set; }
     public string ProxyUser { get; set; } = "";
+    // La contraseña del proxy es un secreto: se cifra igual que el resto.
+    [System.Text.Json.Serialization.JsonConverter(typeof(MiDesk.Services.ProtectedStringConverter))]
     public string ProxyPassword { get; set; } = "";
     public bool P2pUpnp { get; set; } = false;
     public string P2pPublicIp { get; set; } = "";

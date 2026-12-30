@@ -65,6 +65,8 @@ public sealed class RemoteGuest : IAsyncDisposable
         try
         {
             await tcp.ConnectAsync(host, port, ct);
+            // Keepalive TCP en el socket real (antes de envolverlo en TLS).
+            NetUtil.EnableKeepAlive(tcp.GetStream());
             using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
             var sslStream = await SecureTransport.ClientAsync(tcp.GetStream(), fingerprint, tlsCts.Token);
@@ -89,6 +91,8 @@ public sealed class RemoteGuest : IAsyncDisposable
         Stream? ssl = null;
         try
         {
+            // Keepalive TCP en el flujo crudo (el SslStream que se pasa a AttachAsync no es NetworkStream).
+            NetUtil.EnableKeepAlive(stream);
             using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             tlsCts.CancelAfter(TimeSpan.FromSeconds(15));
             var sslStream = await SecureTransport.ClientAsync(stream, fingerprint, tlsCts.Token);
@@ -117,6 +121,7 @@ public sealed class RemoteGuest : IAsyncDisposable
     private TaskCompletionSource<long>? _fileStartDecision;
     private volatile bool _hostRejectedFile;
     private const int MaxFileChunkBytes = 4 * 1024 * 1024;
+    private const long MaxIncomingFileBytes = 8L * 1024 * 1024 * 1024;
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
     // El host puede tardar en decidir el reinicio de una transferencia (disco lento, parte
     // grande): con un plazo corto el invitado empezaría en 0 y el host rechazaría los trozos.
@@ -241,11 +246,11 @@ public sealed class RemoteGuest : IAsyncDisposable
                         break;
                     case "chat":
                         var chat = env.Get<ChatMsg>();
-                        if (chat is not null) ChatReceived?.Invoke(chat.Text);
+                        if (chat is not null) ChatReceived?.Invoke(chat.Text ?? "");
                         break;
                     case "clipboard":
                         var clip = env.Get<ChatMsg>();
-                        if (clip is not null) ClipboardReceived?.Invoke(clip.Text);
+                        if (clip is not null) ClipboardReceived?.Invoke(clip.Text ?? "");
                         break;
                     case "tunnel_ok":
                     {
@@ -330,6 +335,18 @@ public sealed class RemoteGuest : IAsyncDisposable
                                     "Downloads", "MiDesk")
                                 : ConfigStore.Config.DownloadDirectory;
                             Directory.CreateDirectory(directory);
+                            // Mismas cuotas que el host Windows: tamaño máximo y espacio libre.
+                            if (start.Size > MaxIncomingFileBytes)
+                                throw new InvalidDataException("el archivo supera el tamaño máximo (8 GB)");
+                            long? free = null;
+                            try
+                            {
+                                var root = Path.GetPathRoot(Path.GetFullPath(directory));
+                                if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace;
+                            }
+                            catch { }
+                            if (free is { } available && available < start.Size)
+                                throw new InvalidDataException("no hay espacio libre suficiente");
 
                             var stream = IncomingFileTransfer.Begin(directory, start, out var offset);
                             _incoming = stream;
@@ -624,8 +641,17 @@ public sealed class RemoteGuest : IAsyncDisposable
         SendAsync("input", new InputEvent { Kind = down ? "down" : "up", Button = button, X = x, Y = y });
     public Task SendWheel(int delta) => SendAsync("input", new InputEvent { Kind = "wheel", Delta = delta });
     public Task SendKey(int vk, bool down) => SendAsync("input", new InputEvent { Kind = "key", Vk = vk, Down = down });
-    public Task SendChat(string text) => SendAsync("chat", new ChatMsg { Text = text });
-    public Task SendClipboard(string text) => SendAsync("clipboard", new ChatMsg { Text = text });
+    public Task SendChat(string text) => SendAsync("chat", new ChatMsg { Text = ClampText(text) });
+    public Task SendClipboard(string text) => SendAsync("clipboard", new ChatMsg { Text = ClampText(text) });
+
+    /// <summary>Recorta textos enormes para no superar DefaultMaxJson (eso cerraría la sesión).</summary>
+    internal static string ClampText(string? text)
+    {
+        var value = text ?? "";
+        if (value.Length <= Protocol.MaxTextChars) return value;
+        Log.Write($"Texto de {value.Length} caracteres recortado a {Protocol.MaxTextChars} antes de enviarlo.");
+        return value[..Protocol.MaxTextChars];
+    }
     public Task SendPrivacy(bool enabled) => SendAsync("privacy", new PrivacyMsg { Enabled = enabled });
 
     public Task SendTunnelOpen(string id, string host, int port) =>

@@ -60,9 +60,16 @@ public sealed class HostSession
         {
             var bye = Task.Run(async () =>
             {
-                await _send.WaitAsync();
-                try { await Protocol.SendAsync(_stream, "bye", new { }); }
-                finally { _send.Release(); }
+                try
+                {
+                    await _send.WaitAsync();
+                    try { await Protocol.SendAsync(_stream, "bye", new { }); }
+                    finally { _send.Release(); }
+                }
+                catch
+                {
+                    // el stream puede estar ya cerrado: no dejar la tarea fallando sin observar
+                }
             });
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await bye.WaitAsync(timeout.Token);
@@ -78,6 +85,7 @@ public sealed class HostSession
     public async Task SendChatAsync(string text)
     {
         if (string.IsNullOrEmpty(text)) return;
+        text = RemoteGuest.ClampText(text);
         await _send.WaitAsync();
         try { await Protocol.SendAsync(_stream, "chat", new ChatMsg { Text = text }); }
         finally { _send.Release(); }
@@ -85,6 +93,7 @@ public sealed class HostSession
 
     public async Task SendClipboardAsync(string text)
     {
+        text = RemoteGuest.ClampText(text);
         await _send.WaitAsync();
         try { await Protocol.SendAsync(_stream, "clipboard", new ChatMsg { Text = text }); }
         finally { _send.Release(); }
@@ -133,6 +142,9 @@ public sealed class RemoteHost : IAsyncDisposable
     public HostSession? ActiveSession => Volatile.Read(ref _activeSession);
     private HostSession? _activeSession;
     private int _sessionBusy;
+    // Conexiones LAN atendidas a la vez: cada una puede retener TLS (15 s) y protocolo
+    // (150 s) antes de autenticarse; sin tope se agotan sockets, tareas y memoria.
+    private readonly SemaphoreSlim _lanSlots = new(32, 32);
 
     /// <summary>La UI indica si la ventana principal está visible (modo de acceso «visible»).</summary>
     public Func<bool>? HostVisible { get; set; }
@@ -216,12 +228,25 @@ public sealed class RemoteHost : IAsyncDisposable
             {
                 var tcp = await listener.AcceptTcpClientAsync(ct);
                 var label = tcp.Client.RemoteEndPoint?.ToString() ?? "desconocido";
+                if (!_lanSlots.Wait(0))
+                {
+                    Log.Write($"Demasiadas conexiones LAN a la vez; se rechaza {label}.");
+                    tcp.Dispose();
+                    continue;
+                }
                 _ = Task.Run(async () =>
                 {
-                    using (tcp)
+                    try
                     {
-                        try { await HandleStreamAsync(tcp.GetStream(), label, outer: ct); }
-                        catch (Exception ex) { Log.Write($"Sesión {label}: {ex.Message}"); }
+                        using (tcp)
+                        {
+                            try { await HandleStreamAsync(tcp.GetStream(), label, outer: ct); }
+                            catch (Exception ex) { Log.Write($"Sesión {label}: {ex.Message}"); }
+                        }
+                    }
+                    finally
+                    {
+                        _lanSlots.Release();
                     }
                 }, ct);
             }
@@ -292,7 +317,9 @@ public sealed class RemoteHost : IAsyncDisposable
         {
             Salt = _config.PasswordSalt,
             NeedPassword = IdentityService.HasPassword(_config),
-            NeedTwoFactor = _config.TwoFactorEnabled && !string.IsNullOrEmpty(_config.TwoFactorSecret)
+            // Si el 2FA está activado sin secreto, se pide igualmente y la verificación falla
+            // (falla cerrado en vez de omitir el segundo factor).
+            NeedTwoFactor = _config.TwoFactorEnabled
         }, ct: cts.Token);
 
         var auth = await Protocol.ReceiveAsync(stream, maxJson: 8 * 1024, maxBinary: 0,
@@ -597,20 +624,24 @@ public sealed class RemoteHost : IAsyncDisposable
                             var chat = env.Get<ChatMsg>();
                             if (chat is not null)
                             {
-                                ChatReceived?.Invoke(chat.Text);
-                                session.RaiseChat(chat.Text);
+                                // Un JSON con `text: null` no debe provocar NullReferenceException
+                                // y tumbar la sesión: se normaliza en el límite de red.
+                                var chatText = chat.Text ?? "";
+                                ChatReceived?.Invoke(chatText);
+                                session.RaiseChat(chatText);
                             }
                             break;
                         case "clipboard":
                             var clip = env.Get<ChatMsg>();
                             if (clip is not null && perms.Clipboard)
                             {
-                                ClipboardReceived?.Invoke(clip.Text);
+                                var clipText = clip.Text ?? "";
+                                ClipboardReceived?.Invoke(clipText);
                                 if (_config.ApplyRemoteClipboard)
                                 {
-                                    var applied = ClipboardNative.TrySetText(clip.Text);
-                                    _lastAppliedClip = clip.Text;
-                                    Log.Write($"Portapapeles: recibidos {clip.Text.Length} caracteres, aplicado={applied}.");
+                                    var applied = ClipboardNative.TrySetText(clipText);
+                                    _lastAppliedClip = clipText;
+                                    Log.Write($"Portapapeles: recibidos {clipText.Length} caracteres, aplicado={applied}.");
                                 }
                                 else
                                 {
@@ -866,8 +897,10 @@ public sealed class RemoteHost : IAsyncDisposable
                                     long startOffset;
                                     try
                                     {
+                                        // Mismo plazo que espera el invitado (RemoteGuest.FileStartDecisionTimeout):
+                                        // con un plazo más corto se empezaba en 0 y los trozos se rechazaban.
                                         startOffset = await decision.Task.WaitAsync(
-                                            TimeSpan.FromMilliseconds(800), token);
+                                            TimeSpan.FromSeconds(5), token);
                                     }
                                     catch (TimeoutException)
                                     {
@@ -1359,6 +1392,11 @@ public sealed class RemoteHost : IAsyncDisposable
                     !string.IsNullOrEmpty(text) && text != last && text != _lastAppliedClip)
                 {
                     last = text;
+                    if (text.Length > Protocol.MaxTextChars)
+                    {
+                        Log.Write($"Portapapeles: {text.Length} caracteres supera el máximo; no se envía.");
+                        continue;
+                    }
                     Log.Write($"Portapapeles: enviando {text.Length} caracteres al invitado.");
                     await session.SendClipboardAsync(text);
                 }

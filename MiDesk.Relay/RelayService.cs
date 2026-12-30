@@ -18,8 +18,10 @@ internal sealed class RelayService : ServiceBase
 
     private readonly int _port;
     private readonly object _gate = new();
+    private static readonly object LogGate = new();
     private Process? _child;
     private Timer? _watchdog;
+    private bool _stopping;
 
     public RelayService(int port)
     {
@@ -37,6 +39,7 @@ internal sealed class RelayService : ServiceBase
 
     protected override void OnStop()
     {
+        lock (_gate) { _stopping = true; }
         _watchdog?.Dispose();
         _watchdog = null;
         lock (_gate)
@@ -53,6 +56,7 @@ internal sealed class RelayService : ServiceBase
     {
         lock (_gate)
         {
+            if (_stopping) return;
             if (_child is { HasExited: false }) return;
 
             try
@@ -90,8 +94,11 @@ internal sealed class RelayService : ServiceBase
         if (string.IsNullOrWhiteSpace(line)) return;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-            File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {line}{Environment.NewLine}");
+            lock (LogGate)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+                File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {line}{Environment.NewLine}");
+            }
         }
         catch
         {

@@ -11,7 +11,12 @@ using System.Text;
 // Modo servicio de Windows: el servicio arranca este mismo ejecutable como hijo.
 if (args.Length > 0 && args[0] == "--service")
 {
-    var servicePort = args.Length > 1 && int.TryParse(args[1], out var parsedServicePort) ? parsedServicePort : 7080;
+    var servicePort = 7080;
+    if (args.Length > 1 && (!int.TryParse(args[1], out servicePort) || servicePort is < 1 or > 65535))
+    {
+        Console.Error.WriteLine($"Puerto no válido para el servicio: '{args[1]}' (usa 1-65535).");
+        Environment.Exit(1);
+    }
     if (OperatingSystem.IsWindows())
     {
         RunWindowsService(servicePort);
@@ -27,7 +32,13 @@ if (args.Length > 0 && args[0] == "--service")
 static void RunWindowsService(int port) =>
     System.ServiceProcess.ServiceBase.Run(new MiDesk.Relay.RelayService(port));
 
-var port = args.Length > 0 && int.TryParse(args[0], out var p) ? p : 7080;
+var port = 7080;
+// 0 = que el sistema elija un puerto libre (lo usan los tests); el resto, 1-65535.
+if (args.Length > 0 && (!int.TryParse(args[0], out port) || port is < 0 or > 65535))
+{
+    Console.Error.WriteLine($"Puerto no válido: '{args[0]}' (usa 0-65535).");
+    Environment.Exit(1);
+}
 var listener = new TcpListener(IPAddress.Any, port);
 listener.Start();
 var boundPort = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -240,14 +251,24 @@ async Task HandleAsync(TcpClient client)
                     try { old.Client.Dispose(); } catch { }
                 }
                 var entry = new HostEntry(client, fingerprint, port, lanIp, publicIp);
-                hosts[id] = entry;
+                // Escribe OK y publica el host bajo su cerrojo de escritura: un CONNECT
+                // concurrente no puede intercalar un RING antes del OK en el socket de control.
+                await entry.WriteLock.WaitAsync();
+                try
+                {
+                    await WriteLineAsync(stream, "OK");
+                    hosts[id] = entry;
+                }
+                finally
+                {
+                    entry.WriteLock.Release();
+                }
                 Console.WriteLine($"[REG] {id} desde {publicIp} puerto={port} fp={fingerprint}");
 
                 // Mantener viva la conexión de control hasta que el equipo se desconecte.
                 // Además admite líneas UDPINFO <ip|-> <puertoPúblico> <puertoLocal>.
                 try
                 {
-                    await WriteLineAsync(stream, "OK");
                     while (true)
                     {
                         var controlLine = await ReadLineAsync(stream, CancellationToken.None);
