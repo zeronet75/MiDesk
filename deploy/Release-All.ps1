@@ -20,7 +20,7 @@ param(
     [switch]$SkipDeploy,
     [switch]$SkipLocal,
     [switch]$SkipRelease,
-    [string]$WindowsLaptop = 'jose@192.168.1.50',
+    [string]$WindowsLaptop = '',
     [string]$Zorin = 'portatil',
     [string]$Key = "$env:USERPROFILE\.ssh\id_ed25519"
 )
@@ -146,7 +146,7 @@ try {
             Start-Process 'C:\Program Files\MiDesk\MiDesk.exe'
         }
     }
-    if (-not $SkipWindows) {
+    if (-not $SkipWindows -and $WindowsLaptop) {
         Step "Despliegue Windows en $WindowsLaptop"
         $zip = Join-Path $env:TEMP 'midesk-update.zip'
         if (Test-Path $zip) { Remove-Item $zip -Force }
